@@ -7156,6 +7156,15 @@ class App {
         });
         // 이미 0.5mm 안으로 앉아 있으면 그대로 둔다 — 다른 이음의 배관을 끌어오지 않게.
         if (!best || best.d <= 0.0005) return;
+        // 접합면 **바로 앞뒤**에 놓인 배관 끝만 옮긴다 — 면을 옆으로 스치는 다른 배관은 건드리지 않는다.
+        const q = best.q;
+        const ax = f.axis || { x: 0, y: 0, z: 0 };
+        const dxq = q.x - f.tip.x;
+        const dyq = q.y - f.tip.y;
+        const dzq = q.z - f.tip.z;
+        const along = dxq * ax.x + dyq * ax.y + dzq * ax.z;   // 면 법선 방향(음수 = 엘보 안쪽)
+        const lat = Math.hypot(dxq - along * ax.x, dyq - along * ax.y, dzq - along * ax.z);
+        if (Math.abs(along) > dims.face * 1.2 + 0.005 || lat > dims.face * 0.5) return;
         const pts = best.en.pipe.points;
         const other = pts[best.en.i === 0 ? 1 : pts.length - 2];
         if (!other || Math.hypot(f.tip.x - other.x, f.tip.y - other.y, f.tip.z - other.z) < 0.02) return;
