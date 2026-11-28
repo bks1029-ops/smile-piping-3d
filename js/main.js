@@ -17,14 +17,14 @@ import {
   applyTankPreset, tankWallFit, tankHeightSpan, tankLatScale, tankDepthScale,
   equipPorts, teePorts, flangedPorts, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
-} from './store.js?v=85';
-import { buildScene } from './builders.js?v=85';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=85';
-import { buildOBJ } from './obj.js?v=85';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=85';
-import { parseCommand, CMD_HELP } from './cmd.js?v=85';
-import { buildDimItems } from './dims.js?v=85';
-import { buildAiImageParts } from './zoom.js?v=85';
+} from './store.js?v=86';
+import { buildScene } from './builders.js?v=86';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=86';
+import { buildOBJ } from './obj.js?v=86';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=86';
+import { parseCommand, CMD_HELP } from './cmd.js?v=86';
+import { buildDimItems } from './dims.js?v=86';
+import { buildAiImageParts } from './zoom.js?v=86';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -6393,6 +6393,7 @@ class App {
   // 끝나면 커서를 다음 명령이 이어 쓸 수 있게 남겨 둔다.
   execOps(ops, opts) {
     if (!ops || !ops.length) return null;
+    this.lastBlocked = '';                  // 이번 명령에서 그리지 못한 이유(있으면 안내 문구)
     let cursor = { ...this.cmdCursor };
     let bore = this.cmdBore;
     let material = this.cmdMaterial;
@@ -6443,8 +6444,14 @@ class App {
           const ux = (B.x - A.x) / len;
           const uy = (B.y - A.y) / len;
           const uz = (B.z - A.z) / len;
-          if (ux * back.x + uy * back.y + uz * back.z < 0.9) continue;
-          return { points, at: c.at, inn: c.inn, len, ux, uy, uz, local, spec };
+          // 그린 방향과 **같거나 반대**로 놓인 배관을 모두 받는다 (v86).
+          //  · 끝점이 꼭짓점이면 u = 그 배관의 진행 방향(같은 쪽, dot +1)
+          //  · 시작점이 꼭짓점이면 u = 몸통에서 꼭짓점으로 나오는 방향(반대 쪽, dot −1)
+          //  예전에는 같은 쪽만 받아서, 배관 '시작점'에서 이어 그릴 때 앞 배관을 못 찾고
+          //  엘보를 꼭짓점에 그대로 세워 배관이 엘보 안으로 파고들었다(2026-11-28 `32527`).
+          const dirDot = ux * back.x + uy * back.y + uz * back.z;
+          if (dirDot < 0.9 && dirDot > -0.9) continue;
+          return { points, at: c.at, inn: c.inn, len, ux, uy, uz, local, spec, dirDot };
         }
         return null;
       };
@@ -6519,14 +6526,53 @@ class App {
     };
 
     // 꺾이는 꼭짓점: 각도에 맞는 엘보를 놓고 배관을 접합면에서 끊는다.
+    //  · 각도는 **배관이 놓인 자리**로 잰다 — 앞 배관의 몸통 쪽으로 들어가는 방향(into)과
+    //    새로 그리는 방향(next) 사이의 각. 135°면 45° 엘보, 90°면 엘보.
+    //    (예전에는 '마지막으로 그린 방향(prev)'만 봐서는 배관 '시작점'에서 이어 그릴 때
+    //     몸통이 반대쪽에 있는데도 135°로 재 45° 엘보를 빠뜨렸다 — 2026-11-28 `32527`)
     const cornerJoin = (next, prev) => {
-      const dot = prev.x * next.x + prev.y * next.y + prev.z * next.z;
-      const bend = THREE.MathUtils.radToDeg(Math.acos(Math.max(-1, Math.min(1, dot))));
-      const auto = bend > 80 && bend < 100 ? 'elbow' : (bend > 30 && bend < 60 ? 'elbow45' : null);
+      const seg0 = prevPipeEnd(cursor, prev);
+      // 앞 배관 몸통 쪽으로 들어가는 방향 — 엘보 다리는 이 방향으로 뻗는다.
+      const into = seg0
+        ? { x: -seg0.ux, y: -seg0.uy, z: -seg0.uz }
+        : { x: -prev.x, y: -prev.y, z: -prev.z };
+      // 꼭짓점으로 '들어오는' 진행 방향 — 엘보를 접합면 바깥에 세울 때 이쪽으로 밀어낸다.
+      const arrive = { x: -into.x, y: -into.y, z: -into.z };
+      const dot = into.x * next.x + into.y * next.y + into.z * next.z;
+      const legs = THREE.MathUtils.radToDeg(Math.acos(Math.max(-1, Math.min(1, dot))));
+      const auto = (legs > 120 && legs < 150) ? 'elbow45' : ((legs > 80 && legs < 100) ? 'elbow' : null);
+      if (!auto && legs > 30 && legs < 60) {
+        // 두 배관이 같은 쪽으로 접혀(다리 사이 45°) 엘보 하나로는 이을 수 없는 꺾임.
+        // 비스듬히 겹쳐 놓으면 파고든 것처럼 보이므로 그리지 않고 방향을 알려 준다.
+        wantElbow = null;
+        this.lastBlocked = '이 꺾임은 45° 엘보 하나로 이을 수 없습니다 — 앞 배관 반대쪽으로 그려 주세요.';
+        this.toast(this.lastBlocked, { type: 'err' });
+        return { face: 0, fixed: false, abort: true };
+      }
       const type = auto || wantElbow;
       wantElbow = null;
       if (!type) return { face: 0, fixed: false };
       const dims = elbowDims(type, bore);
+      // 엘보 다리 방향 — 엘보45는 두 다리가 into와 **135°**, 90° 엘보는 90° 벌어져 있다.
+      //  · w = into에 수직인 성분(next 쪽) → 45° 엘보 다리 둘째 = 0.707·(w − into), 90° 엘보 = w
+      //  · 그은 방향이 딱 45°면 outLeg = next 그대로다(각도가 조금 틀어져도 관은 이 면 위에서 시작한다).
+      const perp = {
+        x: next.x - dot * into.x,
+        y: next.y - dot * into.y,
+        z: next.z - dot * into.z,
+      };
+      const pl = Math.hypot(perp.x, perp.y, perp.z);
+      const w = pl > 1e-6
+        ? { x: perp.x / pl, y: perp.y / pl, z: perp.z / pl }
+        : { x: next.x, y: next.y, z: next.z };
+      const c22 = Math.SQRT1_2;
+      const outLeg = type === 'elbow45'
+        ? {
+          x: c22 * (w.x - into.x),
+          y: c22 * (w.y - into.y),
+          z: c22 * (w.z - into.z),
+        }
+        : { x: w.x, y: w.y, z: w.z };
       // 엘보는 **플랜지·노즐·배관 시작점을 뚫고 뒤로 넘어가면 안 된다** (2026-11-27 `32270`).
       //  · 접합면 위에서 꺾으면 → 그 면 바깥에 세운다.
       //  · 앞 배관이 짧거나(len <= face+20mm) 피팅값 자동계산 OFF면 → 배관은 그대로 두고
@@ -6534,74 +6580,92 @@ class App {
       //  · 자동계산 ON + 배관이 충분히 길 때만 → 중심선 기준으로 face만큼 당겨 자르고 꼭짓점에 앉힌다.
       const elbowAt = () => putEquip(type, {
         bore,
-        inDir: [-prev.x, -prev.y, -prev.z],
-        outDir: [next.x, next.y, next.z],
+        inDir: [r3(into.x), r3(into.y), r3(into.z)],
+        outDir: [r3(outLeg.x), r3(outLeg.y), r3(outLeg.z)],
         rot: this.rotForDir(next, rot),
       });
       const note = (suffix) => notes.push(
         (type === 'elbow45' ? '45° 엘보 ' : '엘보 ') + suffix,
       );
+      // 새 구간이 시작할 자리 — **엘보 출구 면 위**의 점(중심 + outLeg×face).
+      //  직관을 꼭짓점에서 outLeg 대신 그은 방향(next)으로 띄우면 각도가 조금만
+      //  어긋나도 엘보 끝면 안쪽에서 시작해 파고든 것처럼 보인다(2026-11-28 `32527`).
+      const done = (fixed) => ({
+        face: dims.face,
+        fixed,
+        startAt: put({
+          x: cursor.x + outLeg.x * dims.face,
+          y: cursor.y + outLeg.y * dims.face,
+          z: cursor.z + outLeg.z * dims.face,
+        }),
+      });
       // ① 꺾임점이 플랜지·노즐 접합면 위 → 엘보를 그 면 바깥(면 + 진행방향×face)에 세운다.
       //    입구 면이 접합면에 0mm로 앉고, 새 구간은 엘보 출구 면에서 시작한다.
       //    커서가 면에 살짝 물려 있어도 **실제 접합면(tip)**을 기준으로 세워 판을 뚫지 않는다.
       //    (2026-11-26 `31611` — 손 그리기·플랜지 위에서 꺾으면 엘보 몸통이 판을 뚫고 들어갔다)
-      const atFace = portBase(cursor, 0.025, prev);
+      const atFace = portBase(cursor, 0.025, arrive);
       if (atFace) {
         flush();
         cursor = put({
-          x: atFace.x + prev.x * dims.face,
-          y: atFace.y + prev.y * dims.face,
-          z: atFace.z + prev.z * dims.face,
+          x: atFace.x + arrive.x * dims.face,
+          y: atFace.y + arrive.y * dims.face,
+          z: atFace.z + arrive.z * dims.face,
         });
         elbowAt();
         note('(접합면 밖)');
-        return { face: dims.face, fixed: true };   // 접합면 밖 배치는 고정 — 짧은 구간이라도 줄이지 않는다
+        return done(true);   // 접합면 밖 배치는 고정 — 짧은 구간이라도 줄이지 않는다
       }
       // ② 배관 끝에서 꺾임 — 앞 배관을 당겨 자를 수 있을 때만 자른다.
-      const seg = prevPipeEnd(cursor, prev);
+      const seg = seg0;
       if (seg && this.fitAuto && seg.len > dims.face + 0.02) {
         trimPipeEnd(seg, dims.face);
         flush();
         elbowAt();
         note('자동');
-        return { face: dims.face, fixed: false };
+        return done(false);
       }
       flush();
       if (!seg) {
         // 앞 배관을 찾지 못했다 — 예전처럼 꼭짓점에 앉힌다.
         elbowAt();
         note('자동');
-        return { face: dims.face, fixed: false };
+        return done(false);
       }
       // 앞 배관은 그대로 두고, 엘보 입구 면을 배관 끝에 0mm로 맞춰 붙인다.
       cursor = put({
-        x: cursor.x + prev.x * dims.face,
-        y: cursor.y + prev.y * dims.face,
-        z: cursor.z + prev.z * dims.face,
+        x: cursor.x + arrive.x * dims.face,
+        y: cursor.y + arrive.y * dims.face,
+        z: cursor.z + arrive.z * dims.face,
       });
       elbowAt();
       note('(배관 끝)');
-      return { face: dims.face, fixed: true };
+      return done(true);
     };
 
     // 한 구간을 그린다. 방향이 바뀌는 꼭짓점이면 엘보를 자동으로 앉힌다.
+    let aborted = false;                      // 엘보로 이을 수 없는 꺾임 — 이 명령의 나머지 구간도 그리지 않는다
     const drawSegment = (v, meters) => {
       const prevV = prevDir || this.lastDirV;
       let face = 0;
       let fixed = false;
+      let startAt = null;
       if (prevV) {
         const dot = prevV.x * v.x + prevV.y * v.y + prevV.z * v.z;
         if (dot < 0.999) {
           const r = cornerJoin(v, prevV) || { face: 0, fixed: false };
+          if (r.abort) { aborted = true; return; }   // 엘보 하나로 이을 수 없는 꺾임 — 그리지 않는다
           face = r.face || 0;
           fixed = !!r.fixed;
+          startAt = r.startAt || null;
         } else if (wantElbow) wantElbow = null; // 일직선에는 꺾임이 없다
       }
-      // 접합면 밖에 세운 엘보는 그 출구 면에서 시작해야 하므로 짧은 구간이라도 줄이지 않는다.
-      if (this.fitAuto && !fixed) face = meters > face + 1e-6 ? face : Math.min(face, meters * 0.45);
-      const from = face > 0
-        ? put({ x: cursor.x + v.x * face, y: cursor.y + v.y * face, z: cursor.z + v.z * face })
-        : { ...cursor };
+      // 접합면 밖에 세운 엘보·엘보 출구 면(startAt)은 그 자리에서 시작해야 하므로 짧은 구간이라도 줄이지 않는다.
+      if (this.fitAuto && !fixed && !startAt) face = meters > face + 1e-6 ? face : Math.min(face, meters * 0.45);
+      const from = startAt
+        ? put(startAt)
+        : (face > 0
+          ? put({ x: cursor.x + v.x * face, y: cursor.y + v.y * face, z: cursor.z + v.z * face })
+          : { ...cursor });
       // 피팅값 자동계산(ON) — 입력한 길이는 **중심선 기준**이라 엘보가 차지한 face만큼 빼고
       //   실제 직관을 그린다 (200A 엘보 304.8mm + `500` → 직관 195.2mm).
       //   꺾임 없이 티·레듀샤의 접합면에서 바로 이어 그리는 경우에도 그 부속의
@@ -6619,9 +6683,7 @@ class App {
           fitHit = hit;
         }
       }
-      const run = this.fitAuto
-        ? (fixed ? Math.max(0.02, meters - face) : meters - face - fitOff)
-        : meters;
+      const run = this.fitAuto ? Math.max(0.02, meters - face - fitOff) : meters;
       if (fitHit) notes.push(`${fitHit.label} ${Math.round(fitHit.value * 1000)}mm 빼고 직관 ${Math.round(run * 1000)}mm`);
       const to = put({ x: from.x + v.x * run, y: from.y + v.y * run, z: from.z + v.z * run });
       if (!pts) pts = [from];
@@ -6632,6 +6694,7 @@ class App {
     };
 
     for (let i = 0; i < ops.length; i += 1) {
+      if (aborted) break;
       const op = ops[i];
       if (op.op === 'bore') { bore = op.bore; continue; }
       if (op.op === 'material') { material = op.material; continue; }
@@ -6944,9 +7007,10 @@ class App {
 
     if (!pipes.length && !equip.length) {
       const tail = `커서 (${fmt(cursor.x)}, ${fmt(cursor.y)}, ${fmt(cursor.z)})m`;
-      this.toast(notes.length
+      this.toast(this.lastBlocked || (notes.length
         ? `${notes.join(' · ')} · ${tail}`
-        : `다음 배관: ${bore} ${MATERIALS[material].label} · ${tail}`);
+        : `다음 배관: ${bore} ${MATERIALS[material].label} · ${tail}`),
+      this.lastBlocked ? { type: 'err' } : undefined);
       return { cursor };
     }
 
@@ -6973,7 +7037,9 @@ class App {
     }
     if (notes.length) bits.push(notes.join(' · '));
     if (fitNote) bits.push(fitNote);
-    this.toast(`${bits.join(' · ')} · ${bore} · 커서 (${fmt(cursor.x)}, ${fmt(cursor.y)}, ${fmt(cursor.z)})m`);
+    if (this.lastBlocked) bits.push(this.lastBlocked);
+    this.toast(`${bits.join(' · ')} · ${bore} · 커서 (${fmt(cursor.x)}, ${fmt(cursor.y)}, ${fmt(cursor.z)})m`,
+      this.lastBlocked ? { type: 'err' } : undefined);
     return { cursor };
   }
 
@@ -6989,6 +7055,9 @@ class App {
     }
     if (pipes.length) this.state.pipes.push(...pipes);
     if (equip.length) this.state.equipment.push(...equip);
+    // 엘보 접합면 ↔ 직관 끝을 **0mm** 로 마무리한다 (v86).
+    //  어떤 경로로 그렸든(fitAuto ON/OFF·연속 꺾기·손 그리기·이어 그리기) 틈이나 파고듦을 남기지 않는다.
+    this.repairJoints(pipes, equip);
     // 계기는 방금 그린 배관 외벽에 바로 붙인다(니쁠이 배관 중심을 향해 직각으로 꽂힘).
     equip.forEach((e) => {
       if (e.type === 'gauge') attachGaugeToPipe(this.state.pipes, e);
@@ -6998,6 +7067,101 @@ class App {
     // 연속으로 명령을 칠 수 있게 선택은 비워 둔다 (모바일에서 속성 패널이 명령창을 가리는 것 방지)
     this.selection = null;
     this.rebuild();
+  }
+
+  // ── 엘보 ↔ 직관 끝면 0mm 마무리 (v86) ───────────────────────────────
+  // fitAuto ON/OFF·연속 꺾기 어느 쪽이든, 엘보가 섰으면 그 **양쪽 접합면 위에** 배관 끝이
+  // 정확히 앉아야 한다(사용자 2026-11-29 `32544`·`32546`·`32548` — 엘보가 빠지거나 뒤집혀
+  // 직관을 파고들고, 앞뒤로 빈 틈이 생김). 엘보는 그대로 두고, 아주 가까운(face×1.6+20mm)
+  // 배관 끝만 접합면 위로 옮겨 붙인다 — 옮기는 거리는 한 face 이내라 배관 방향은 그대로다.
+  repairJoints(pipes, equips) {
+    const all = (this.state.pipes || []).slice();
+    (pipes || []).forEach((p) => {
+      if (p && Array.isArray(p.points) && !all.includes(p)) all.push(p);
+    });
+    if (!all.length) return;
+    const pipeEnds = () => {
+      const out = [];
+      all.forEach((p) => {
+        const pts = p && p.points;
+        if (!Array.isArray(pts) || pts.length < 2) return;
+        out.push({ pipe: p, i: 0 }, { pipe: p, i: pts.length - 1 });
+      });
+      return out;
+    };
+    const elbowList = () => (this.state.equipment || [])
+      .concat((equips || []).filter((e) => e && !this.state.equipment.includes(e)))
+      .filter((e) => e && (e.type === 'elbow' || e.type === 'elbow45'));
+    // 이번 명령에서 새로 그린 배관 — 예전에 그려 둔 이음은 건드리지 않는다.
+    const fresh = new Set((pipes || []).filter((p) => p && Array.isArray(p.points)));
+    // ── ① 엘보 없이 맞닿은 배관 끝 — 두 배관의 사잇각에 맞는 엘보를 세운다 ──
+    //   (45° 꺾임 → 45° 엘보, 90° 꺾임 → 90° 엘보. 어느 경로로 그렸든 빈 이음을 남기지 않는다)
+    const ends0 = pipeEnds();
+    const made = [];                      // 이 함수에서 새로 세운 엘보
+    const hasElbowAt = (p) => elbowList().some((e) =>
+      Math.hypot(e.x - p.x, e.y - p.y, e.z - p.z) < 0.3);
+    const outward = (en) => {
+      const pts = en.pipe.points;
+      const q = pts[en.i];
+      const o = pts[en.i === 0 ? 1 : pts.length - 2];
+      const l = Math.hypot(o.x - q.x, o.y - q.y, o.z - q.z) || 1;
+      return { x: (o.x - q.x) / l, y: (o.y - q.y) / l, z: (o.z - q.z) / l };
+    };
+    for (let i = 0; i < ends0.length; i += 1) {
+      for (let j = i + 1; j < ends0.length; j += 1) {
+        const A = ends0[i];
+        const B = ends0[j];
+        if (A.pipe === B.pipe) continue;
+        if (!fresh.has(A.pipe) && !fresh.has(B.pipe)) continue;
+        const pa = A.pipe.points[A.i];
+        const pb = B.pipe.points[B.i];
+        const gap = Math.hypot(pa.x - pb.x, pa.y - pb.y, pa.z - pb.z);
+        if (gap > 0.002 || hasElbowAt(pa)) continue;
+        const intoA = outward(A);
+        const intoB = outward(B);
+        const dot = intoA.x * intoB.x + intoA.y * intoB.y + intoA.z * intoB.z;
+        const legs = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI;
+        const type = (legs > 120 && legs < 150) ? 'elbow45' : ((legs > 78 && legs < 102) ? 'elbow' : null);
+        if (!type) continue;
+        const bore = BORES[A.pipe.bore] ? A.pipe.bore : (BORES[B.pipe.bore] ? B.pipe.bore : '100A');
+        const dims = elbowDims(type, bore);
+        const same = this.state.equipment.filter((e) => e.type === type).length;
+        const spec = makeEquipment(type, {
+          name: `${EQUIP_TYPES[type].short}-${100 + same + 1} ${EQUIP_TYPES[type].label}`,
+          x: r3(pa.x), y: Math.max(0, r3(pa.y)), z: r3(pa.z), bore,
+          inDir: [r3(intoA.x), r3(intoA.y), r3(intoA.z)],
+          outDir: [r3(intoB.x), r3(intoB.y), r3(intoB.z)],
+          rot: this.rotForDir(intoB, this.cmdRot),
+        });
+        this.state.equipment.push(spec);
+        made.push(spec);
+      }
+    }
+    // ── ② 이번 명령에서 세운 엘보의 양쪽 접합면에 배관 끝을 0mm로 앉힌다 ──
+    const els = (equips || []).concat(made)
+      .filter((e) => e && (e.type === 'elbow' || e.type === 'elbow45'));
+    if (!els.length) return;
+    const ends = pipeEnds();
+    els.forEach((e) => {
+      const bore = BORES[e.bore] ? e.bore : '100A';
+      const dims = elbowDims(e.type, bore);
+      const reach = dims.face * 1.35 + 0.01;
+      equipConnectFaces(e).forEach((f) => {
+        let best = null;
+        ends.forEach((en) => {
+          const q = en.pipe.points[en.i];
+          const d = Math.hypot(f.tip.x - q.x, f.tip.y - q.y, f.tip.z - q.z);
+          if (d > reach) return;
+          if (!best || d < best.d) best = { d, en, q };
+        });
+        // 이미 0.5mm 안으로 앉아 있으면 그대로 둔다 — 다른 이음의 배관을 끌어오지 않게.
+        if (!best || best.d <= 0.0005) return;
+        const pts = best.en.pipe.points;
+        const other = pts[best.en.i === 0 ? 1 : pts.length - 2];
+        if (!other || Math.hypot(f.tip.x - other.x, f.tip.y - other.y, f.tip.z - other.z) < 0.02) return;
+        pts[best.en.i] = { x: r3(f.tip.x), y: Math.max(0, r3(f.tip.y)), z: r3(f.tip.z) };
+      });
+    });
   }
 
   // ── 모바일 보기 바: '등각 ▲' 1개로 접혀 있다가, 누르면 위로 펼쳐진다 ────────
@@ -9829,9 +9993,11 @@ class App {
   }
 
   // ── 모달 ────────────────────────────────────────────────
-  openModal({ title, body, actions }) {
+  openModal({ title, body, actions, wide }) {
     $('#modalTitle').textContent = title || '';
     $('#modalBody').innerHTML = body || '';
+    const card = document.querySelector('#modalRoot .modal-card');
+    if (card) card.classList.toggle('wide', !!wide);
     const host = $('#modalActions');
     host.innerHTML = '';
     (actions || []).forEach((a) => {
@@ -9898,22 +10064,95 @@ class App {
   openHelp() {
     this.openModal({
       title: '사용 방법',
+      wide: true,
       body: `
-        <ol>
-          <li><b>현장 사진·도면 올리기</b> — [AI] 탭에서 이미지를 올리면 3D 바닥에 반투명으로 깔립니다. 크기·회전·투명도를 맞춰 스케일을 잡으세요.</li>
-          <li><b>장비 배치</b> — [장비] 탭에서 열교환기·펌프·탱크·제어반·게이트밸브를 추가하고, 속성 패널에서 위치·크기·회전을 숫자로 다듬습니다.</li>
-          <li><b>배관 긋기</b> — [배관] 탭에서 구경·재질을 고르고 <b>3D에서 배관 그리기</b> → 바닥을 터치해 점을 찍습니다. 높이는 HUD의 숫자로 바꿀 수 있어 수직 상승·엘보가 그대로 표현됩니다.</li>
-          <li><b>보기</b> — 한 손가락(마우스 왼쪽) 회전, 두 손가락(휠) 확대, 두 손가락 이동. 상단·하단의 등각/위에서/정면/리셋 버튼.</li>
-          <li><b>한 줄 명령</b> — 화면 아래 입력창에 <code>50a 오른쪽으로 1000 위로 1500</code>처럼 쓰고 <b>실행</b>을 누르면 mm 단위로 배관이 이어집니다. 부속·장비 이름(<code>플렌지</code>, <code>버터</code>, <code>엘보</code> 등)을 함께 쓰면 그 자리에 배치됩니다.</li>
-          <li><b>✏️ 손 그리기</b> — 보기 바의 <b>✏️ 손 그리기</b>를 켜고 화면을 끌면, 끄는 방향에 가장 가까운 3D 축(+X/−X/+Y/−Y/+Z/−Z)으로 배관이 그려집니다. 길이는 100mm 단위로 반올림되고 미리보기에 표시됩니다. 방향이 꺾이면 엘보가 자동으로 들어가고, 손을 떼면 그 자리에서 다음 구간을 이어 그립니다(두 점을 톡톡 눌러도 됨). 두 손가락은 그대로 확대·이동입니다.</li>
-          <li><b>치수 고치기</b> — 화면의 치수 라벨(<code>1000mm (50A)</code>)을 누르면 그 구간 길이를 mm 숫자로 정확히 고칠 수 있습니다. 뒤로 이어진 배관·장비도 함께 움직입니다.</li>
-          <li><b>↔️ 위치 이동</b> — 장비·부속·배관을 고르면 속성 패널에 방향 버툰(←/→/앞/뒤/↑/↓)과 보폭 <code>10 · 50 · 100 · 500 · 1000mm</code>가 있습니다. <b>배관도 모든 점이 통째로</b> 옮겨지고, <b>✋ 드래그 이동</b>을 켜면 3D 바닥을 끌어 옮깁니다(실행취소 한 번이면 되돌림).</li>
-          <li><b>✂️ 중간에 끼워넣기</b> — 배관을 고르면 속성 패널에 <b>✂️ 중간에 끼워넣기</b>가 있습니다. 티·밸브·플랜지·레듀샤·벨로우즈 신축관을 고르면 그 배관이 가운데(또는 지정한 mm 지점)에서 둘로 나뉘고, 부속이 같은 관경·같은 축으로 양쪽 0mm 밀착해 앉습니다. 끼워넣은 부속을 <b>↔️ 위치 이동</b>이나 <b>✋ 드래그 이동</b>으로 배관 축 방향으로 옮기면 한쪽 배관은 길어지고 반대쪽은 짧아져 틈이 생기지 않습니다(양쪽 최소 50mm).</li>
-          <li><b>☑️ 여러 개 선택</b> — 속성 패널 맨 위의 <b>☑️ 여러 개 선택</b>을 켜면 3D에서 다른 장비·부속·배관을 톡톡 누를 때마다 선택에 더하고 뻐며, <b>🔗 연결된 것 모두</b>로 이어진 밸브·배관 한 줄을 한 번에 잡습니다. 그러면 <b>↔️ 같이 이동</b> — 방향 버툰·보폭·드래그 어느 쪽이든 고른 것 전부가 같은 거리만큼 함께 움직입니다.</li>
-          <li><b>내보내기</b> — [파일] 탭에서 JSON 저장·불러오기, <b>Fusion 360 .py</b>, <b>.obj</b>.</li>
-          <li><b>🖨️ 도면 인쇄 · 컷 담기</b> — 상단 <b>내보내기</b> 또는 ☰ → 파일 → <b>🖨️ 도면 인쇄 · 컷 담기</b>. 3D를 원하는 구역으로 옮겨 <b>📷 현재 화면 컷 담기</b>를 누를 때마다 컷이 쌓입니다(컷마다 제목·메모, PNG 저장, 삭제). 기본은 <b>흰 배경</b>이라 인쇄에 잉크가 덜 들고, 버튼·조이스틱·명령창은 그림에 들어가지 않습니다. <b>🖨️ A4 도면 인쇄 / PDF 저장</b>을 누르면 컷마다 <b>A4 가로</b> 한 장을 가득 채워 크게 인쇄되고(또는 한 장에 2컷), <b>자재 수량표</b>는 체크했을 때만 마지막 장에 붙습니다. 인쇄 창에서 “PDF로 저장”을 고르면 PDF가 됩니다.</li>
-        </ol>
-        <p class="hint">작업은 이 브라우저에 자동 저장됩니다. 되돌리기는 오른쪽 위 알림의 “되돌리기” 또는 <code>Ctrl+Z</code>.</p>`,
+        <p class="help-lead">현장 사진·도면 위에 장비와 배관 루트를 3D로 잡고, 그대로 A4 도면으로 인쇄합니다.</p>
+        <div class="help-grid">
+          <section class="help-sec">
+            <h4>① 도면·사진 깔기</h4>
+            <ul>
+              <li><b>AI</b> 탭에서 사진·도면을 올리면 3D 바닥에 반투명으로 깔립니다. 크기·회전·투명도를 맞춰 스케일을 잡으세요.</li>
+              <li>도면은 <b>도면 기준</b>으로, 사진은 대략적인 배치로 쓰면 좋습니다.</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>② 관경·방향 고르기</h4>
+            <ul>
+              <li><b>배관</b> 탭에서 관경(15A~600A)·재질·연결방식을 고릅니다. 조이스틱 아래 줄에도 지금 설정이 보입니다.</li>
+              <li><b>내 시점 기준</b>을 켜면 화면에서 보는 방향대로, 끄면 도면 축(X·Z)대로 그립니다.</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>③ 조이스틱으로 긋기</h4>
+            <ul>
+              <li>방향(<b>← ↑ → 앞 ↓ 뒤</b>)을 누르고 <b>길이(mm)</b>를 입력해 <b>실행</b>하면 그 방향으로 배관이 이어집니다. 방향만 누르면 기본 길이로 바로 그립니다.</li>
+              <li>방향이 꺾이면 <b>엘보가 저절로</b> 앉고, 앞 배관은 엘보 면만큼 잘려 틈·파고듦이 없습니다.</li>
+              <li><b>45°</b>를 켜면 <b>↗ 위45° · ↘ 아래45° · ⤢ 수평45°</b> 줄이 나옵니다. 위/아래는 고른 방향으로 오르내리고, 수평은 높이 그대로 바닥면 대각선입니다(버튼 글자가 ↙↗↖↘로 바뀜).</li>
+              <li>45° 엘보는 표준값(예: 100A 63.5mm)으로 앉고, 꺾임마다 <b>45° 엘보</b>가 자동으로 들어갑니다. 앞 배관 쪽으로 되돌아가는 45°는 엘보 하나로 이을 수 없어 그리지 않고 안내합니다.</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>한 줄 명령 · 음성</h4>
+            <ul>
+              <li>아래 입력창에 <code>50a 오른쪽 1000 위로 1500</code>처럼 쓰고 <b>실행</b>.</li>
+              <li><code>45도 오른쪽 1000</code> → 45° 경사, <code>오프셋 500 오른쪽</code> → 45° 오프셋 두 번 꺾기.</li>
+              <li><code>플렌지</code>·<code>버터</code>·<code>엘보</code>처럼 부속 이름을 함께 쓰면 그 자리에 배치됩니다. 🎤로 말해도 됩니다.</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>📐 피팅값 자동계산 (ON/OFF)</h4>
+            <ul>
+              <li><b>ON</b> — 입력한 길이를 <b>중심선</b>으로 보고 엘보·티·레듀샤가 차지하는 값(KS·ASME B16.9 표준)을 빼고 직관을 그립니다.</li>
+              <li><b>OFF</b> — 엘보 면에서부터 입력한 길이를 그대로 직관으로 그립니다. 그리는 사람 취향대로 고르세요(설정은 브라우저에 기억됩니다).</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>✂ 직관 절단 길이 · 45° 오프셋</h4>
+            <ul>
+              <li>배관을 고르면 속성 패널에 <b>구간별 ✂ 직관 절단 길이</b>(중심선·양 끝 부속값)가 나옵니다. 치수 라벨도 <code>✂580mm</code>로 보입니다.</li>
+              <li><b>45° 오프셋 계산기</b>에 오프셋(mm)을 넣으면 빗변과 양쪽 45° 엘보를 뺀 <b>절단 길이</b>가 계산되고, <b>45° 오프셋 그리기</b>로 바로 그릴 수 있습니다.</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>🔗 잇기 · 🧲 자석 · 정렬선</h4>
+            <ul>
+              <li><b>🔗 잇기</b>를 켜고 다른 배관 끝·부속·노즐을 누르면 현재 커서에서 자동으로 연결합니다. 45°가 켜져 있으면 <b>45° 엘보 + 경사</b>로 잇습니다.</li>
+              <li><b>🧲 자석</b>은 60mm 안의 접합면에서만 붙고, 끌어 옮길 때 <b>정렬 점선·배지</b>는 45mm 안에서 표시만 합니다(좌표를 강제로 당기지 않음).</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>✏️ 손 그리기</h4>
+            <ul>
+              <li>보기 바의 <b>✏️ 손 그리기</b>를 켜고 화면을 끌면 끄는 방향에 가장 가까운 3D 축으로 그려집니다. 길이는 100mm 단위, 미리보기에 표시됩니다.</li>
+              <li>이미 있는 배관 끝·몸통·노즐·플랜지에 손끝을 대면 그 자리에서 이어 그립니다(관경도 물려받음).</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>고치기 · 옮기기</h4>
+            <ul>
+              <li>치수 라벨(<code>1000mm (50A)</code>)을 누르면 그 구간 길이를 숫자로 고칩니다. 뒤에 이어진 배관도 함께 움직입니다.</li>
+              <li>속성 패널의 <b>↔️ 위치 이동</b>(10·50·100·500·1000mm)·<b>✋ 드래그 이동</b>으로 배관·부속·장비를 옮깁니다.</li>
+              <li><b>✂️ 중간에 끼워넣기</b>로 이미 그린 배관 중간에 티·밸브·플랜지·레듀샤를 넣고, 옮기면 좌우 배관이 자동으로 늘고 줍니다.</li>
+              <li><b>☑️ 여러 개 선택</b>·<b>🔗 연결된 것 모두</b>로 여러 개를 한 번에 옮기고, 펌프·탱크는 <b>📋 복사 · 📌 붙여넣기</b>로 복제합니다.</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>🖨️ 도면 인쇄 · 컷 담기</h4>
+            <ul>
+              <li>상단 <b>내보내기</b> 또는 ☰ → 파일 → <b>🖨️ 도면 인쇄 · 컷 담기</b>. 3D를 원하는 구역으로 옮겨 <b>📷 현재 화면 컷 담기</b>를 누를 때마다 컷이 쌓입니다(컷마다 제목·메모).</li>
+              <li><b>A4 가로/세로</b>, 한 장에 <b>1·2·4컷</b>을 고르고, <b>자재·배관 수량표</b>·<b>직관 절단표</b>를 켜면 마지막 장에 붙습니다. <b>업체명</b>을 넣으면 머리글·바닥글에 들어갑니다(비우면 없이 인쇄).</li>
+              <li>기본은 <b>흰 배경</b>이라 잉크가 덜 들고, 버튼·조이스틱·명령창은 그림에 들어가지 않습니다. 인쇄 창에서 “PDF로 저장”을 고르면 PDF가 됩니다.</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>보기 조작 · 저장</h4>
+            <ul>
+              <li>한 손가락(마우스 왼쪽) 회전, 두 손가락(휠) 확대, 두 손가락 이동. 상단·하단의 <b>등각·위에서·정면·리셋</b>.</li>
+              <li>작업은 이 브라우저에 자동 저장됩니다. 되돌리기는 알림의 <b>되돌리기</b> 또는 <code>Ctrl+Z</code>.</li>
+              <li>[파일] 탭에서 <b>JSON 저장·불러오기</b>(도면을 나눠 그리기), <b>Fusion 360 .py</b>, <b>.obj</b>로 내보냅니다.</li>
+            </ul>
+          </section>
+        </div>`,
       actions: [{ label: '확인', cls: 'accent' }],
     });
   }
