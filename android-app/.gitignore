@@ -1,0 +1,17 @@
+# 빌드 산출물
+build/
+.gradle/
+local.properties
+*.iml
+.idea/
+
+# 릴리스 서명 키 — 절대 커밋하지 않는다. 잃어버리면 같은 앱으로 업데이트할 수 없다.
+keystore.properties
+.signing/
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# 웹앱을 assets 로 복사한 결과(빌드 때 syncWebAssets 가 다시 채운다)
+app/src/main/assets/

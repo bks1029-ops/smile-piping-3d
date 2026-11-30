@@ -17,14 +17,14 @@ import {
   applyTankPreset, tankWallFit, tankHeightSpan, tankLatScale, tankDepthScale,
   equipPorts, teePorts, flangedPorts, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
-} from './store.js?v=88';
-import { buildScene } from './builders.js?v=88';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=88';
-import { buildOBJ } from './obj.js?v=88';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=88';
-import { parseCommand, CMD_HELP } from './cmd.js?v=88';
-import { buildDimItems } from './dims.js?v=88';
-import { buildAiImageParts } from './zoom.js?v=88';
+} from './store.js?v=89';
+import { buildScene } from './builders.js?v=89';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=89';
+import { buildOBJ } from './obj.js?v=89';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=89';
+import { parseCommand, CMD_HELP } from './cmd.js?v=89';
+import { buildDimItems } from './dims.js?v=89';
+import { buildAiImageParts } from './zoom.js?v=89';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -10135,24 +10135,31 @@ class App {
       title: '사용 방법',
       wide: true,
       body: `
-        <p class="help-lead">현장 사진·도면 위에 장비와 배관 루트를 3D로 잡고, 그대로 A4 도면으로 인쇄합니다.</p>
+        <p class="help-lead">이지배관 — 현장 사진·도면 위에 장비와 배관 루트를 3D로 잡고, 그대로 A4 도면으로 인쇄합니다.</p>
         <div class="help-grid">
           <section class="help-sec">
-            <h4>① 도면·사진 깔기</h4>
+            <h4>① 내 업체명 등록</h4>
+            <ul>
+              <li>앱을 처음 열면 <b>업체명</b>을 한 번 묻습니다(회원가입 없음). 입력한 이름이 도면 인쇄의 <b>머리글·바닥글</b>에 자동으로 들어갑니다.</li>
+              <li>바꾸려면 <b>🖨️ 도면 인쇄 · 컷 담기</b>의 <b>업체명</b> 칸에서 언제든 고치세요. 비우면 업체명 없이 깔끔하게 인쇄됩니다.</li>
+            </ul>
+          </section>
+          <section class="help-sec">
+            <h4>② 도면·사진 깔기</h4>
             <ul>
               <li><b>AI</b> 탭에서 사진·도면을 올리면 3D 바닥에 반투명으로 깔립니다. 크기·회전·투명도를 맞춰 스케일을 잡으세요.</li>
               <li>도면은 <b>도면 기준</b>으로, 사진은 대략적인 배치로 쓰면 좋습니다.</li>
             </ul>
           </section>
           <section class="help-sec">
-            <h4>② 관경·방향 고르기</h4>
+            <h4>③ 관경·방향 고르기</h4>
             <ul>
               <li><b>배관</b> 탭에서 관경(15A~600A)·재질·연결방식을 고릅니다. 조이스틱 아래 줄에도 지금 설정이 보입니다.</li>
               <li><b>내 시점 기준</b>을 켜면 화면에서 보는 방향대로, 끄면 도면 축(X·Z)대로 그립니다.</li>
             </ul>
           </section>
           <section class="help-sec">
-            <h4>③ 조이스틱으로 긋기</h4>
+            <h4>④ 조이스틱으로 긋기</h4>
             <ul>
               <li>방향(<b>← ↑ → 앞 ↓ 뒤</b>)을 누르고 <b>길이(mm)</b>를 입력해 <b>실행</b>하면 그 방향으로 배관이 이어집니다. 방향만 누르면 기본 길이로 바로 그립니다.</li>
               <li>방향이 꺾이면 <b>엘보가 저절로</b> 앉고, 앞 배관은 엘보 면만큼 잘려 틈·파고듦이 없습니다.</li>
@@ -10209,7 +10216,7 @@ class App {
             <h4>🖨️ 도면 인쇄 · 컷 담기</h4>
             <ul>
               <li>상단 <b>내보내기</b> 또는 ☰ → 파일 → <b>🖨️ 도면 인쇄 · 컷 담기</b>. 3D를 원하는 구역으로 옮겨 <b>📷 현재 화면 컷 담기</b>를 누를 때마다 컷이 쌓입니다(컷마다 제목·메모).</li>
-              <li><b>A4 가로/세로</b>, 한 장에 <b>1·2·4컷</b>을 고르고, <b>자재·배관 수량표</b>·<b>직관 절단표</b>를 켜면 마지막 장에 붙습니다. <b>업체명</b>을 넣으면 머리글·바닥글에 들어갑니다(비우면 없이 인쇄).</li>
+              <li><b>A4 가로/세로</b>, 한 장에 <b>1·2·4컷</b>을 고르고, <b>자재·배관 수량표</b>·<b>직관 절단표</b>를 켜면 마지막 장에 붙습니다. <b>업체명</b>은 처음 등록한 내 업체명이 그대로 들어가고, 칸에서 언제든 바꿀 수 있습니다(비우면 없이 인쇄).</li>
               <li>기본은 <b>흰 배경</b>이라 잉크가 덜 들고, 버튼·조이스틱·명령창은 그림에 들어가지 않습니다. 인쇄 창에서 “PDF로 저장”을 고르면 PDF가 됩니다.</li>
             </ul>
           </section>
@@ -10217,8 +10224,10 @@ class App {
             <h4>보기 조작 · 저장</h4>
             <ul>
               <li>한 손가락(마우스 왼쪽) 회전, 두 손가락(휠) 확대, 두 손가락 이동. 상단·하단의 <b>등각·위에서·정면·리셋</b>.</li>
-              <li>작업은 이 브라우저에 자동 저장됩니다. 되돌리기는 알림의 <b>되돌리기</b> 또는 <code>Ctrl+Z</code>.</li>
+              <li>작업은 이 기기에 자동 저장됩니다(브라우저·앱 모두). 되돌리기는 알림의 <b>되돌리기</b> 또는 <code>Ctrl+Z</code>.</li>
               <li>[파일] 탭에서 <b>JSON 저장·불러오기</b>(도면을 나눠 그리기), <b>Fusion 360 .py</b>, <b>.obj</b>로 내보냅니다.</li>
+              <li>안드로이드 앱에서는 사진을 고를 때 <b>사진첩(포토 피커)</b>이 바로 열리고, 내려받은 PNG·JSON·.py·.obj 는 <b>Downloads</b> 폴더에 저장됩니다. 인쇄는 안드로이드 <b>인쇄/PDF 저장</b> 창으로 열립니다.</li>
+              <li>🎤 음성 명령은 마이크 권한을 허용하면 됩니다(앱은 🎤를 처음 누를 때 묻습니다).</li>
             </ul>
           </section>
         </div>`,

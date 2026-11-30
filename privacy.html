@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>이지배관 · 개인정보처리방침</title>
+<meta name="description" content="이지배관(EasyPipe) 앱의 개인정보처리방침 — 기기에만 저장되는 데이터, 선택 권한(사진·마이크·인터넷) 안내, 파기 방법과 문의처" />
+<meta name="theme-color" content="#0d1014" />
+<style>
+  :root {
+    --bg: #0d1014;
+    --card: #161b22;
+    --surface: #1c232c;
+    --text: #e6edf3;
+    --sub: #8b98a9;
+    --line: #2a323d;
+    --accent: #f5a623;
+    --accent-soft: #3a2a10;
+    --blue: #8fb6ff;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.72;
+    font-size: 15px;
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 22px 18px 56px; }
+
+  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .mark {
+    width: 34px; height: 34px; border-radius: 10px; flex: 0 0 auto;
+    background: #0d1014; border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .mark svg { display: block; }
+  .brand { display: flex; flex-direction: column; line-height: 1.25; }
+  .brand b { font-size: 16px; font-weight: 800; letter-spacing: -0.2px; }
+  .brand span { font-size: 11.5px; color: var(--sub); }
+
+  .hero {
+    background: radial-gradient(130% 100% at 0% 0%, #24303d 0%, #161b22 58%, #161b22 100%);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 22px 20px;
+    margin-bottom: 18px;
+  }
+  .hero h1 { font-size: 22px; font-weight: 800; margin: 0 0 6px; letter-spacing: -0.5px; }
+  .hero p { margin: 0; font-size: 13.5px; color: var(--sub); }
+  .hero .date { display: inline-block; margin-top: 12px; font-size: 12px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 4px 11px; }
+
+  .summary {
+    display: grid; gap: 8px; margin: 0 0 22px;
+  }
+  .sum-item {
+    display: flex; gap: 10px; align-items: flex-start;
+    background: var(--card); border: 1px solid var(--line); border-radius: 13px;
+    padding: 12px 14px; font-size: 13.5px;
+  }
+  .sum-item .ico { flex: 0 0 auto; font-size: 15px; line-height: 1.5; }
+  .sum-item b { color: var(--text); }
+
+  section.card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 20px 18px;
+    margin-bottom: 12px;
+  }
+  section.card h2 {
+    font-size: 16.5px; font-weight: 800; margin: 0 0 10px; letter-spacing: -0.3px;
+    display: flex; align-items: baseline; gap: 8px;
+  }
+  section.card h2 .no { font-size: 12px; font-weight: 800; color: var(--accent); letter-spacing: 0.5px; }
+  section.card h3 { font-size: 14px; font-weight: 800; margin: 16px 0 5px; color: #f8c979; }
+  section.card p { margin: 0 0 9px; }
+  section.card p:last-child { margin-bottom: 0; }
+  section.card ul { margin: 0 0 9px; padding-left: 19px; }
+  section.card li { margin-bottom: 5px; }
+  section.card li:last-child { margin-bottom: 0; }
+  .muted { color: var(--sub); font-size: 13px; }
+  b, strong { color: #fff; font-weight: 700; }
+  a { color: var(--blue); text-decoration: none; border-bottom: 1px solid rgba(143, 182, 255, 0.35); }
+
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 10px; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 9px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); font-weight: 800; color: #f8c979; white-space: nowrap; }
+  td.k { background: var(--surface); font-weight: 700; white-space: nowrap; width: 34%; }
+
+  .note {
+    background: var(--surface); border-left: 3px solid var(--accent);
+    border-radius: 0 10px 10px 0; padding: 11px 13px; font-size: 13px; margin: 10px 0 0;
+  }
+
+  .contact {
+    background: linear-gradient(135deg, #1e2732, #161b22);
+    border: 1px solid var(--line);
+    border-radius: 16px; padding: 18px; margin-bottom: 12px;
+  }
+  .contact h2 { font-size: 15.5px; font-weight: 800; margin: 0 0 8px; }
+  .contact p { margin: 0 0 4px; font-size: 13.5px; }
+
+  footer { text-align: center; font-size: 12px; color: var(--sub); margin-top: 20px; line-height: 1.9; }
+  footer a { color: #f8c979; border: 0; }
+
+  @media (max-width: 380px) {
+    body { font-size: 14.5px; }
+    .hero h1 { font-size: 20px; }
+    table { font-size: 12.5px; }
+    th, td { padding: 8px; }
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f4f6f9; --card: #ffffff; --surface: #f2f5f9; --text: #16202b;
+      --sub: #5f6c7c; --line: #e2e8f0; --accent: #b26a00; --accent-soft: #fff3dd; --blue: #1f5fd0;
+    }
+    html { background: var(--bg); }
+    .mark { background: #0d1014; }
+    .hero { background: linear-gradient(160deg, #fff6e6 0%, #ffffff 62%); }
+    b, strong { color: #0b1219; }
+    section.card h3, th { color: #9a5c00; }
+    .contact { background: linear-gradient(135deg, #ffffff, #f7f9fc); }
+    footer a { color: #9a5c00; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <div class="mark" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 64 64">
+        <path d="M12 44V28h10v16" fill="none" stroke="#f5a623" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M22 34h12v10" fill="none" stroke="#8fb6ff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="44" cy="24" r="8" fill="none" stroke="#3fb950" stroke-width="6"/>
+      </svg>
+    </div>
+    <div class="brand">
+      <b>이지배관</b>
+      <span>EasyPipe · 3D 배관 레이아웃</span>
+    </div>
+  </div>
+
+  <div class="hero">
+    <h1>개인정보처리방침</h1>
+    <p>이지배관(이하 “앱”)은 회원가입도, 서버 저장도 없이 기기 안에서만 동작하는 배관 레이아웃 앱입니다. 이 방침은 앱이 어떤 정보를 어디에 두고, 어떤 권한을 언제 쓰는지 알려 드립니다.</p>
+    <span class="date">시행일 2026년 11월 30일</span>
+  </div>
+
+  <div class="summary">
+    <div class="sum-item"><span class="ico">🔒</span><span><b>수집·전송하지 않습니다.</b> 개발자는 앱 이용자의 개인정보를 서버로 받아 보관하지 않습니다.</span></div>
+    <div class="sum-item"><span class="ico">📱</span><span><b>작업 내용은 기기에만</b> 저장됩니다(도면·업체명·설정 → 기기 저장소, localStorage).</span></div>
+    <div class="sum-item"><span class="ico">✦</span><span><b>AI 분석은 직접 요청할 때만</b> — 이용자가 넣은 Gemini API 키로 Google에 사진·도면을 보냅니다.</span></div>
+  </div>
+
+  <section class="card">
+    <h2><span class="no">01</span>앱 기본 정보</h2>
+    <table>
+      <tr><td class="k">앱 이름</td><td>이지배관 (EasyPipe)</td></tr>
+      <tr><td class="k">패키지명</td><td>com.smile.easypipe</td></tr>
+      <tr><td class="k">제공자</td><td>스마일산업 (대표 박기성)</td></tr>
+      <tr><td class="k">문의</td><td><a href="mailto:bks1029@gmail.com">bks1029@gmail.com</a></td></tr>
+      <tr><td class="k">시행일</td><td>2026년 11월 30일</td></tr>
+    </table>
+    <p class="muted">앱은 현장 사진·도면 위에 장비와 배관 루트를 3D로 잡고, 치수·절단 길이를 계산해 A4 도면으로 인쇄하거나 Fusion 360용 스크립트로 내보내는 도구입니다.</p>
+  </section>
+
+  <section class="card">
+    <h2><span class="no">02</span>기기에 저장되는 정보</h2>
+    <p>앱은 <b>별도 회원가입이 없고, 개발자 서버로 아무것도 보내지 않습니다.</b> 아래 정보는 이용자의 기기 안(앱의 브라우저 저장소, localStorage)에만 저장되며, 앱을 지우면 함께 지워집니다.</p>
+    <table>
+      <tr><th>항목</th><th>내용</th></tr>
+      <tr><td>작업 도면</td><td>장비·배관·부속의 위치와 치수, 도면 이름, 바닥에 깐 현장 사진·도면 이미지</td></tr>
+      <tr><td>업체명</td><td>도면 인쇄 머리글·바닥글에 넣을 이름(처음 한 번 묻고, 인쇄 설정에서 변경)</td></tr>
+      <tr><td>화면 설정</td><td>보기 방향, 치수 표시, 자석·피팅값 자동계산, 인쇄 옵션(A4 방향·컷 수·배경) 등</td></tr>
+      <tr><td>AI 설정</td><td>이용자가 직접 입력한 Gemini API 키와 선택한 모델 이름</td></tr>
+    </table>
+    <div class="note">사진을 골라 AI 분석에 쓰는 순간의 이미지는 <b>메모리에서만</b> 처리되고, 분석용 사진을 저장소에 쌓지 않습니다. 바닥에 깐 도면·사진만 작업 도면의 일부로 기기에 저장됩니다.</div>
+  </section>
+
+  <section class="card">
+    <h2><span class="no">03</span>앱 권한과 사용 목적</h2>
+    <p>앱이 요청하는 권한은 모두 <b>선택</b>이며, 허용하지 않아도 나머지 기능은 그대로 쓸 수 있습니다.</p>
+
+    <h3>① 사진 및 동영상 (Android 포토 피커)</h3>
+    <ul>
+      <li><b>언제:</b> 현장 사진이나 도면을 바닥에 깔거나 AI 분석에 첨부할 때, 이용자가 버튼을 눌렀을 때만</li>
+      <li><b>무엇을:</b> 이용자가 사진첩에서 <b>직접 고른 이미지</b>만 읽습니다. 사진첩 전체를 훑거나 다른 사진을 가져오지 않습니다.</li>
+      <li>Android 13 이상에서는 사진·동영상 접근 권한을 요구하지 않고, 시스템 포토 피커가 고른 사진 1건만 앱에 건넵니다.</li>
+    </ul>
+
+    <h3>② 마이크 (RECORD_AUDIO)</h3>
+    <ul>
+      <li><b>언제:</b> 명령창의 🎤 버튼을 눌러 <b>음성 명령</b>을 쓸 때만. 처음 누를 때 권한을 묻습니다.</li>
+      <li><b>무엇을:</b> “50에이 오른쪽 1000” 같은 명령을 알아듣기 위한 음성만 처리하며, <b>녹음 파일을 저장하지 않습니다.</b></li>
+      <li>음성 인식은 기기의 음성 인식 서비스(Android의 경우 Google 음성 인식)를 거칠 수 있고, 그 처리는 해당 서비스의 개인정보처리방침을 따릅니다.</li>
+    </ul>
+
+    <h3>③ 인터넷</h3>
+    <ul>
+      <li><b>언제:</b> 이용자가 직접 넣은 Gemini API 키로 <b>AI 도면/사진 분석을 요청할 때만</b> Google Gemini API(<span class="muted">generativelanguage.googleapis.com</span>)와 통신합니다.</li>
+      <li>그 밖에 도움말의 외부 링크(Google AI Studio 등)를 눌렀을 때 브라우저가 열릴 수 있습니다.</li>
+      <li>AI 기능을 쓰지 않으면 앱은 <b>인터넷 없이도</b> 완전히 동작합니다.</li>
+    </ul>
+
+    <h3>④ 저장공간 (Android 9 이하만)</h3>
+    <ul>
+      <li>이용자가 <b>내보내기</b>를 눌렀을 때 만든 PNG·JSON·.py·.obj 파일을 <b>Downloads 폴더</b>에 저장하기 위해서만 씁니다. Android 10 이상에서는 이 권한 없이 시스템 저장 기능을 씁니다.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2><span class="no">04</span>AI 분석과 Google Gemini</h2>
+    <p>AI 자동 분석은 <b>이용자가 자신의 Gemini API 키를 넣고 직접 요청했을 때만</b> 동작합니다.</p>
+    <ul>
+      <li><b>보내는 것:</b> 이용자가 고른 현장 사진·도면 이미지와, 분석을 위해 입력한 짧은 설명(및 한 줄 명령의 문장)</li>
+      <li><b>보내는 곳:</b> Google LLC의 Gemini API (HTTPS로 암호화되어 전송)</li>
+      <li><b>보내지 않는 것:</b> 이름·전화번호·연락처·위치·기기 식별자 등 이용자를 알아볼 수 있는 정보</li>
+      <li><b>API 키:</b> 이용자 기기에만 저장되며 개발자에게 전달되지 않습니다. 키는 Google AI Studio에서 무료로 발급받고, 언제든 설정에서 지울 수 있습니다.</li>
+    </ul>
+    <p class="muted">Google의 데이터 처리 방식은 <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google 개인정보처리방침</a>과 <a href="https://ai.google.dev/gemini-api/terms" target="_blank" rel="noopener">Gemini API 약관</a>을 참고하세요.</p>
+  </section>
+
+  <section class="card">
+    <h2><span class="no">05</span>제3자 제공·처리 위탁</h2>
+    <p>앱은 이용자의 개인정보를 <b>제3자에게 판매하거나 제공하지 않습니다.</b> 광고·분석(애널리틱스)·추적 도구를 넣지 않았습니다.</p>
+    <p>다만 이용자가 AI 분석이나 음성 명령을 직접 실행할 때, 그 요청의 처리에 필요한 범위에서 아래 서비스로 데이터가 전달됩니다.</p>
+    <table>
+      <tr><th>서비스</th><th>전달되는 것</th><th>시점</th></tr>
+      <tr><td>Google LLC<br>Gemini API</td><td>이용자가 고른 사진·도면 이미지, 분석 요청 문장</td><td>✨ AI 자동 분석을 누를 때</td></tr>
+      <tr><td>음성 인식 서비스<br>(기기 기본, 보통 Google)</td><td>🎤로 말한 음성</td><td>음성 명령을 쓸 때</td></tr>
+    </table>
+    <p class="muted">앱이 만든 도면·사진·파일은 이용자가 직접 저장하거나 공유(카카오톡·메일 등)할 때만 기기 밖으로 나갑니다.</p>
+  </section>
+
+  <section class="card">
+    <h2><span class="no">06</span>보유 기간과 파기 방법</h2>
+    <p>개발자는 이용자의 정보를 보관하지 않으므로 보관 기간이 없습니다. 기기에 저장된 정보는 아래 방법으로 <b>이용자가 직접, 즉시</b> 지울 수 있습니다.</p>
+    <ul>
+      <li><b>작업 도면만 지우기:</b> ☰ → 파일 → <b>씬 비우기</b> (실행취소 한 번으로 되돌릴 수 있음)</li>
+      <li><b>바닥에 깐 도면·사진 지우기:</b> ☰ → 도면 → <b>도면 지우기</b></li>
+      <li><b>API 키 지우기:</b> ⚙ 설정 → 키 입력칸을 비우고 저장</li>
+      <li><b>모두 지우기:</b> 기기 설정 → 앱 → 이지배관 → <b>저장공간 → 데이터 삭제</b>(또는 앱 삭제)</li>
+    </ul>
+    <p class="muted">삭제한 자료는 복구할 수 없습니다. 필요한 도면은 미리 <b>JSON 저장</b>이나 <b>PNG 인쇄</b>로 보관해 두세요.</p>
+  </section>
+
+  <section class="card">
+    <h2><span class="no">07</span>이용자의 권리</h2>
+    <ul>
+      <li>앱이 가진 정보는 모두 이용자 기기 안에 있으므로, <b>조회·수정·삭제를 앱에서 직접</b> 할 수 있습니다.</li>
+      <li>권한은 언제든 기기 설정 → 앱 → 이지배관 → 권한에서 끌 수 있고, 꺼도 해당 기능만 쓰지 못할 뿐 나머지는 정상 동작합니다.</li>
+      <li>AI 분석을 쓰지 않으면 앱은 어떤 정보도 기기 밖으로 보내지 않습니다.</li>
+      <li>문의·삭제 요청은 아래 문의처로 보내 주시면 <b>7일 이내</b>에 답변드립니다.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2><span class="no">08</span>안전성 확보 조치</h2>
+    <ul>
+      <li>외부 통신은 모두 <b>HTTPS</b>로 암호화합니다.</li>
+      <li>앱은 기기 저장소 밖의 파일에 접근하지 않으며, 이용자가 고른 사진 1건만 읽습니다.</li>
+      <li>API 키는 기기 저장소에만 두고 화면·로그·개발자 서버로 내보내지 않습니다.</li>
+      <li>광고·분석 SDK가 없어 제3자가 앱 안의 정보를 수집할 통로가 없습니다.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2><span class="no">09</span>아동의 개인정보</h2>
+    <p>앱은 만 14세 미만 아동을 대상으로 하지 않으며, 아동의 개인정보를 알면서 수집하지 않습니다. 아동이 앱을 쓴 사실을 알게 되면 관련 자료를 지울 수 있도록 안내해 드립니다.</p>
+  </section>
+
+  <section class="card">
+    <h2><span class="no">10</span>방침의 변경</h2>
+    <p>앱 기능이나 관련 법령이 바뀌면 이 방침을 개정할 수 있습니다. 개정 시 <b>이 페이지에 시행일과 바뀐 내용</b>을 표시하며, 이용자에게 불리한 변경은 시행 7일 전에 알립니다.</p>
+  </section>
+
+  <div class="contact">
+    <h2>문의처</h2>
+    <p><b>스마일산업</b> · 대표 박기성</p>
+    <p>이메일 <a href="mailto:bks1029@gmail.com">bks1029@gmail.com</a></p>
+    <p class="muted">개인정보 처리에 관한 문의, 열람·삭제 요청은 위 이메일로 보내 주세요.</p>
+  </div>
+
+  <footer>
+    이지배관 (EasyPipe) · com.smile.easypipe<br />
+    시행일 2026년 11월 30일 · <a href="./index.html">앱으로 돌아가기</a>
+  </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,515 @@
+package com.smile.easypipe
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.provider.MediaStore
+import android.util.Base64
+import android.util.Log
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewAssetLoader
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * 이지배관 — 3D 배관 웹앱(projects/smile-piping-3d)을 앱 안에서 그대로 띄운다.
+ *
+ * · 로컬 애셋: https://appassets.androidplatform.net/assets/index.html (WebViewAssetLoader)
+ *   — ES 모듈(importmap)·localStorage·Three.js 가 http(s) 출처에서 정상 동작한다.
+ * · 사진첩: <input type="file" accept="image/…"> 는 Android Photo Picker 로 바로 연다.
+ * · 인쇄: 웹의 window.print() 를 PrintManager 인쇄/PDF 저장 창으로 연결한다.
+ * · 저장: PNG·JSON·Fusion(.py/.obj) 내려받기를 기기 Downloads 폴더에 저장하고 공유 시트로 넘긴다.
+ * · 마이크: 음성 명령(RECORD_AUDIO) 권한을 요청·허용한다.
+ */
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var container: FrameLayout
+    private lateinit var webView: WebView
+    private lateinit var assetLoader: WebViewAssetLoader
+
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var audioRequest: PermissionRequest? = null
+    private var pendingSave: PendingSave? = null
+
+    private data class PendingSave(val name: String, val mime: String, val bytes: ByteArray)
+
+    // ── 사진첩(Android Photo Picker) ─────────────────────────────
+    private val pickSingleImage = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        deliverPicked(if (uri == null) null else listOf(uri))
+    }
+    private val pickMultipleImages =
+        registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_PICK_IMAGES)) { uris ->
+            deliverPicked(uris)
+        }
+    private val pickDocument =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            deliverPicked(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)?.toList())
+        }
+
+    // ── 권한 ─────────────────────────────────────────────────────
+    private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val request = audioRequest
+        audioRequest = null
+        if (granted) {
+            request?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+        } else {
+            request?.deny()
+            showToast("마이크 권한을 허용해야 음성 명령을 쓸 수 있습니다")
+        }
+    }
+
+    private val storagePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val save = pendingSave
+        pendingSave = null
+        if (save == null) return@registerForActivityResult
+        if (!granted) {
+            showToast("저장 권한이 없어 파일을 저장하지 못했습니다")
+            return@registerForActivityResult
+        }
+        afterSave(writeToDownloads(save), save.name, save.mime)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        container = findViewById(R.id.web_container)
+        setupInsets()
+        setupWebView()
+        webView.loadUrl(ENTRY_URL)
+
+        // 휴대폰 뒤로가기 — 웹앱의 창 닫기(popstate)를 먼저 쓰고, 더 갈 곳이 없으면 앱을 닫는다.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+    }
+
+    /** Android 15+ 는 edge-to-edge 가 강제된다 — 상태바·내비게이션바·키보드 높이만큼 여백을 준다. */
+    private fun setupInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            WindowInsetsCompat.CONSUMED
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWebView() {
+        webView = WebView(this)
+        webView.setBackgroundColor(Color.parseColor("#0e1116"))
+        container.addView(
+            webView,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+
+        assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
+
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true          // localStorage — 도면 자동 저장에 필수
+            databaseEnabled = true
+            allowFileAccess = false
+            allowContentAccess = true
+            javaScriptCanOpenWindowsAutomatically = false
+            mediaPlaybackRequiresUserGesture = false
+            setSupportZoom(false)             // 3D 화면은 앱이 직접 손가락을 다룬다
+            builtInZoomControls = false
+            displayZoomControls = false
+            textZoom = 100                    // 기기 글자 크기로 레이아웃이 깨지지 않게
+            cacheMode = WebSettings.LOAD_DEFAULT
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                return assetLoader.shouldInterceptRequest(request.url)
+            }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val url = request.url
+                if (url.host == "appassets.androidplatform.net") return false
+                // 앱 밖 링크는 브라우저로 — 앱 화면이 다른 사이트로 바뀌지 않게 한다.
+                return try {
+                    startActivity(Intent(Intent.ACTION_VIEW, url))
+                    true
+                } catch (e: Exception) {
+                    true
+                }
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                injectNativeShim()
+            }
+        }
+
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
+
+                val accept = fileChooserParams?.acceptTypes
+                    ?.map { it.trim().lowercase() }
+                    ?.filter { it.isNotEmpty() }
+                    ?: emptyList()
+                // accept="image/*" — 내 파일 탐색기 대신 사진첩(포토 피커)을 바로 연다.
+                val imagesOnly = accept.isNotEmpty() && accept.all { it.startsWith("image/") }
+                val multiple = fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+
+                if (imagesOnly) {
+                    return try {
+                        val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        if (multiple) pickMultipleImages.launch(request) else pickSingleImage.launch(request)
+                        true
+                    } catch (e: Exception) {
+                        Log.w(TAG, "포토 피커를 열지 못했습니다", e)
+                        launchDocumentPicker(accept, multiple)
+                    }
+                }
+                // .json 도면 불러오기 등 이미지가 아닌 입력은 일반 파일 선택기
+                return launchDocumentPicker(accept, multiple)
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                if (request == null) return
+                runOnUiThread {
+                    if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
+                        if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                        } else {
+                            audioRequest = request
+                            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    } else {
+                        request.deny()
+                    }
+                }
+            }
+
+            override fun onConsoleMessage(message: android.webkit.ConsoleMessage?): Boolean {
+                message?.let { Log.d(TAG, "[web] ${it.message()}") }
+                return true
+            }
+        }
+
+        // http(s) 파일은 시스템 브라우저로 (blob:/data: 는 아래 JS 브리지가 받는다)
+        webView.setDownloadListener { url, _, _, _, _ ->
+            if (url.startsWith("http")) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (e: Exception) {
+                    showToast("파일을 열 수 없습니다")
+                }
+            }
+        }
+
+        webView.addJavascriptInterface(NativeBridge(), BRIDGE_NAME)
+    }
+
+    private fun launchDocumentPicker(accept: List<String>, multiple: Boolean): Boolean {
+        val mimes = accept.filter { it.contains("/") }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = if (mimes.size == 1) mimes[0] else "*/*"
+            if (mimes.isNotEmpty()) putExtra(Intent.EXTRA_MIME_TYPES, mimes.toTypedArray())
+            if (multiple) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        return try {
+            pickDocument.launch(Intent.createChooser(intent, "도면 파일 선택"))
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "파일 선택기를 열지 못했습니다", e)
+            failChooser()
+        }
+    }
+
+    private fun failChooser(): Boolean {
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
+        showToast("파일 선택 창을 열 수 없습니다")
+        return false
+    }
+
+    private fun deliverPicked(uris: List<Uri>?) {
+        val callback = filePathCallback ?: return
+        filePathCallback = null
+        callback.onReceiveValue(if (uris.isNullOrEmpty()) null else uris.toTypedArray())
+    }
+
+    // ── 웹 ↔ 네이티브 다리 ───────────────────────────────────────
+    inner class NativeBridge {
+        /** blob:/data: 로 내려받는 PNG·JSON·.py·.obj 를 기기 Downloads 폴더에 저장한다. */
+        @JavascriptInterface
+        fun saveBase64(name: String?, base64: String?, mime: String?) {
+            if (base64.isNullOrEmpty()) return
+            val bytes = try {
+                Base64.decode(base64, Base64.DEFAULT)
+            } catch (e: Exception) {
+                return
+            }
+            val safeName = safeFileName(name)
+            val safeMime = if (mime.isNullOrBlank()) guessMime(safeName) else mime
+            val save = PendingSave(safeName, safeMime, bytes)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                hasPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            ) {
+                val uri = writeToDownloads(save)
+                runOnUiThread { afterSave(uri, safeName, safeMime) }
+            } else {
+                pendingSave = save
+                runOnUiThread { storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) }
+            }
+        }
+
+        /** 웹의 window.print() — 안드로이드 인쇄/PDF 저장 창을 띄운다. */
+        @JavascriptInterface
+        fun printPage(landscape: Boolean) {
+            runOnUiThread { doPrint(landscape) }
+        }
+
+        /** 🎤 음성 명령 — 마이크 권한을 요청한다. */
+        @JavascriptInterface
+        fun requestMic() {
+            runOnUiThread {
+                if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                    showToast("마이크 준비됨 — 🎤 버튼을 누르고 말하세요")
+                } else {
+                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun toast(message: String?) {
+            if (!message.isNullOrBlank()) runOnUiThread { showToast(message) }
+        }
+    }
+
+    /** 웹앱의 window.print() 와 내려받기(a[download])를 네이티브로 넘기는 얇은 JS 조각. */
+    private fun injectNativeShim() {
+        val js = """
+            (function(){
+              if (window.__easyPipeNative) return;
+              var B = window.EasyPipe;
+              if (!B) return;
+              window.__easyPipeNative = true;
+              window.print = function(){
+                var o = document.getElementById('ppOrient');
+                B.printPage(!o || o.value !== 'portrait');
+              };
+              function send(blob, name){
+                var fr = new FileReader();
+                fr.onload = function(){
+                  var s = String(fr.result || '');
+                  var i = s.indexOf(',');
+                  if (i < 0) { B.toast('파일을 저장하지 못했습니다'); return; }
+                  B.saveBase64(name, s.slice(i + 1), blob.type || 'application/octet-stream');
+                };
+                fr.onerror = function(){ B.toast('파일을 저장하지 못했습니다'); };
+                fr.readAsDataURL(blob);
+              }
+              document.addEventListener('click', function(e){
+                var t = e.target;
+                var a = (t && t.closest) ? t.closest('a[download]') : null;
+                if (!a) return;
+                var href = a.getAttribute('href') || '';
+                if (!/^(blob:|data:)/.test(href)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                var name = a.getAttribute('download') || 'easypipe-file';
+                fetch(href).then(function(r){ return r.blob(); })
+                  .then(function(b){ send(b, name); })
+                  .catch(function(){ B.toast('파일을 저장하지 못했습니다'); });
+              }, true);
+              document.addEventListener('click', function(e){
+                var t = e.target;
+                if (t && t.closest && t.closest('#cmdMic')) B.requestMic();
+              }, true);
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
+    // ── 인쇄 ─────────────────────────────────────────────────────
+    private fun doPrint(landscape: Boolean) {
+        try {
+            val manager = getSystemService(Context.PRINT_SERVICE) as PrintManager
+            val jobName = "이지배관_도면"
+            val attrs = PrintAttributes.Builder()
+                .setMediaSize(
+                    if (landscape) PrintAttributes.MediaSize.ISO_A4.asLandscape()
+                    else PrintAttributes.MediaSize.ISO_A4.asPortrait()
+                )
+                .build()
+            manager.print(jobName, webView.createPrintDocumentAdapter(jobName), attrs)
+        } catch (e: Exception) {
+            Log.w(TAG, "인쇄 창을 열지 못했습니다", e)
+            showToast("인쇄 창을 열지 못했습니다")
+        }
+    }
+
+    // ── 파일 저장 ────────────────────────────────────────────────
+    private fun writeToDownloads(save: PendingSave): Uri? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, save.name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, save.mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val resolver = applicationContext.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    ?: return null
+                resolver.openOutputStream(uri)?.use { it.write(save.bytes) } ?: return null
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                uri
+            } else {
+                @Suppress("DEPRECATION")
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                if (!dir.exists()) dir.mkdirs()
+                val file = File(dir, save.name)
+                FileOutputStream(file).use { it.write(save.bytes) }
+                Uri.fromFile(file)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "파일을 저장하지 못했습니다", e)
+            null
+        }
+    }
+
+    private fun afterSave(uri: Uri?, name: String, mime: String) {
+        if (isFinishing || isDestroyed) return
+        if (uri == null) {
+            showToast("파일을 저장하지 못했습니다 — 저장 공간을 확인해 주세요")
+            return
+        }
+        showToast("Downloads/$name 저장했습니다")
+        if (mime.startsWith("image/")) return      // PNG 컷은 여러 장 저장하므로 창을 띄우지 않는다
+        try {
+            AlertDialog.Builder(this)
+                .setTitle("저장 완료")
+                .setMessage("Downloads/$name\n\n카카오톡·메일로 바로 보낼까요?")
+                .setPositiveButton("공유") { _, _ -> shareUri(uri, name, mime) }
+                .setNegativeButton("닫기", null)
+                .show()
+        } catch (e: Exception) {
+            Log.w(TAG, "저장 완료 창을 열지 못했습니다", e)
+        }
+    }
+
+    private fun shareUri(uri: Uri, name: String, mime: String) {
+        try {
+            val shareable = if (uri.scheme == "file") {
+                FileProvider.getUriForFile(this, "$packageName.fileprovider", File(uri.path!!))
+            } else {
+                uri
+            }
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, shareable)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, name))
+        } catch (e: Exception) {
+            Log.w(TAG, "공유 시트를 열지 못했습니다", e)
+            showToast("공유할 앱을 찾지 못했습니다")
+        }
+    }
+
+    // ── 도우미 ───────────────────────────────────────────────────
+    private fun hasPermission(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun showToast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun safeFileName(name: String?): String {
+        val base = (name ?: "").trim().ifEmpty { "easypipe-file" }
+        val cleaned = base.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").take(120)
+        return if (cleaned.contains('.')) cleaned else "$cleaned.bin"
+    }
+
+    private fun guessMime(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"
+        "json" -> "application/json"
+        "py" -> "text/x-python"
+        "obj" -> "text/plain"
+        "pdf" -> "application/pdf"
+        else -> "application/octet-stream"
+    }
+
+    override fun onPause() {
+        super.onPause()
+        // 앱을 내리기 직전에 웹앱의 대기 중 저장(도면)을 바로 기록한다.
+        webView.evaluateJavascript(
+            "(function(){try{window.__app&&window.__app.flushPendingSave&&window.__app.flushPendingSave();}catch(e){}})()",
+            null
+        )
+    }
+
+    override fun onDestroy() {
+        try {
+            container.removeView(webView)
+            webView.destroy()
+        } catch (e: Exception) {
+            Log.w(TAG, "웹뷰를 정리하지 못했습니다", e)
+        }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val TAG = "EasyPipe"
+        private const val ENTRY_URL = "https://appassets.androidplatform.net/assets/index.html"
+        private const val BRIDGE_NAME = "EasyPipe"
+        private const val MAX_PICK_IMAGES = 10
+    }
+}
