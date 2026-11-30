@@ -17,14 +17,14 @@ import {
   applyTankPreset, tankWallFit, tankHeightSpan, tankLatScale, tankDepthScale,
   equipPorts, teePorts, flangedPorts, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
-} from './store.js?v=87';
-import { buildScene } from './builders.js?v=87';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=87';
-import { buildOBJ } from './obj.js?v=87';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=87';
-import { parseCommand, CMD_HELP } from './cmd.js?v=87';
-import { buildDimItems } from './dims.js?v=87';
-import { buildAiImageParts } from './zoom.js?v=87';
+} from './store.js?v=88';
+import { buildScene } from './builders.js?v=88';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=88';
+import { buildOBJ } from './obj.js?v=88';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=88';
+import { parseCommand, CMD_HELP } from './cmd.js?v=88';
+import { buildDimItems } from './dims.js?v=88';
+import { buildAiImageParts } from './zoom.js?v=88';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -290,6 +290,9 @@ class App {
     // 탭을 닫거나 뒤로 가도 마지막 이동이 사라지지 않게 (v81)
     window.addEventListener('pagehide', () => this.flushPendingSave());
     window.addEventListener('beforeunload', () => this.flushPendingSave());
+
+    // 첫 실행 — 업체명을 아직 정하지 않았으면 한 번만 묻는다(v88). 인쇄·저장에 바로 쓰인다.
+    this.maybeAskCompany();
   }
 
   restore() {
@@ -8075,11 +8078,7 @@ class App {
     on('#ppBgDark', 'click', () => this.setPrintBg('dark'));
     on('#ppDims', 'change', (e) => { this.ppDims = !!e.target.checked; this.persistPrintOptions(); });
     on('#ppCompany', 'input', (e) => {
-      this.ppCompany = String(e.target.value || '');
-      try { localStorage.setItem('smilePiping3D.printCompany', this.ppCompany); } catch (err) { /* ignore */ }
-      // 입력하는 대로 시트를 다시 맞춘다 — 인쇄 버튼을 누르는 순간 이미 반영돼 있게.
-      if (this.ppCompanyTimer) clearTimeout(this.ppCompanyTimer);
-      this.ppCompanyTimer = setTimeout(() => { this.refreshPrintSheet(); }, 200);
+      this.applyPrintCompany(e.target.value);
     });
     on('#ppBom', 'change', (e) => {
       this.ppBom = !!e.target.checked;
@@ -8122,6 +8121,18 @@ class App {
     this.syncPrintOptions();
     this.applyPrintPageStyle();
     this.renderCutList();
+  }
+
+  // 인쇄 업체명 적용(v88) — 인쇄 설정 입력칸과 첫 실행 업체명 팝업이 함께 쓴다.
+  // 비우면 업체명 없이 인쇄하고, 저장해 둔 값이 다음 실행에도 그대로 남는다.
+  applyPrintCompany(value) {
+    this.ppCompany = String(value == null ? '' : value).slice(0, 20);
+    try { localStorage.setItem('smilePiping3D.printCompany', this.ppCompany); } catch (err) { /* ignore */ }
+    const co = $('#ppCompany');
+    if (co && document.activeElement !== co) co.value = this.ppCompany;
+    // 입력하는 대로 시트를 다시 맞춘다 — 인쇄 버튼을 누르는 순간 이미 반영돼 있게.
+    if (this.ppCompanyTimer) clearTimeout(this.ppCompanyTimer);
+    this.ppCompanyTimer = setTimeout(() => { this.refreshPrintSheet(); }, 200);
   }
 
   // 인쇄 용지 방향(v83) — @page는 클래스로 못 바꾸므로 인쇄 직전에 규칙 한 줄을 갈아 끼운다.
@@ -10028,6 +10039,54 @@ class App {
     $('#modalRoot').hidden = true;
     $('#modalBody').innerHTML = '';
     this.releaseOverlayEntry();
+  }
+
+  // ── 첫 실행 업체명 묻기 (v88) ─────────────────────────────
+  // 회원가입 없이, 아직 업체명을 정하지 않은 기기에서 **한 번만** 가볍게 묻는다.
+  // 저장한 값은 인쇄 업체명(smilePiping3D.printCompany)으로 들어가 도면 머리글·바닥글에 쓰인다.
+  companyAsked() {
+    try { return localStorage.getItem('smilePiping3D.companyAsked') === '1'; } catch (e) { return true; }
+  }
+
+  maybeAskCompany() {
+    let saved = null;
+    try { saved = localStorage.getItem('smilePiping3D.printCompany'); } catch (e) { /* ignore */ }
+    if (saved != null || this.companyAsked()) return false;
+    this.openModal({
+      title: '업체명을 알려주세요',
+      body: `
+        <p class="hint">도면 인쇄·저장에 들어갈 업체명을 입력해 주세요 (인쇄 설정에서 언제든 바꿀 수 있어요)</p>
+        <label class="field">업체명
+          <input type="text" id="companyAskInput" maxlength="20" autocomplete="off"
+                 placeholder="예) 스마일산업 / 개인 이름" aria-label="도면 인쇄에 넣을 업체명">
+        </label>`,
+      actions: [
+        { label: '건너뛰기', cls: 'ghost', onClick: () => this.finishCompanyAsk(null) },
+        {
+          label: '저장하고 시작', cls: 'accent',
+          onClick: () => this.finishCompanyAsk($('#companyAskInput') ? $('#companyAskInput').value : ''),
+        },
+      ],
+    });
+    const input = $('#companyAskInput');
+    if (input) {
+      // 저장하고 시작 — 엔터로도 끝낼 수 있게(키보드가 올라온 폰에서 한 번에)
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); this.finishCompanyAsk(input.value); }
+      });
+      setTimeout(() => { try { input.focus(); } catch (e) { /* ignore */ } }, 120);
+    }
+    return true;
+  }
+
+  // value == null(건너뛰기) 또는 빈 입력 → 기본 업체명 '이지배관'. 어느 쪽이든 다시 묻지 않는다.
+  finishCompanyAsk(value) {
+    const co = value == null ? '' : String(value).trim().replace(/\s+/g, ' ').slice(0, 20);
+    this.applyPrintCompany(co || '이지배관');
+    try { localStorage.setItem('smilePiping3D.companyAsked', '1'); } catch (e) { /* ignore */ }
+    this.closeModal();
+    if (co) this.toast(`업체명 ‘${co}’ — 도면 인쇄에 넣습니다. 인쇄 설정에서 바꿀 수 있어요`);
+    else this.toast('업체명 없이 시작합니다 — 인쇄 설정에서 언제든 넣을 수 있어요');
   }
 
   openSettings(notice) {
