@@ -1,6 +1,6 @@
-// 스마일산업 3D 배관 — Fusion 360 스크립트(.py) 생성기
+// 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis } from './store.js?v=86';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis } from './store.js?v=87';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -28,7 +28,7 @@ function pyString(text) {
 
 export function buildFusionScript(state) {
   const scene = {
-    name: state.name || '스마일산업 배관 도면',
+    name: state.name || '이지배관 도면',
     equipment: state.equipment.map((e) => {
       const item = {
         type: e.type, name: e.name, x: e.x, y: e.y, z: e.z,
@@ -83,14 +83,14 @@ export function buildFusionScript(state) {
 
   return `# -*- coding: utf-8 -*-
 # =============================================================================
-#  스마일산업 3D 배관 → Autodesk Fusion 360 자동 생성 스크립트
-#  생성: 스마일산업 3D 배관 웹앱 · ${counts}
+#  이지배관 → Autodesk Fusion 360 자동 생성 스크립트
+#  생성: 이지배관 3D 배관 앱 · ${counts}
 #
 #  사용법
 #   1) Fusion 360 실행 → 도구(Tools) → 스크립트 및 추가기능(Scripts and Add-Ins)
 #   2) 스크립트 탭 → 생성(Create) → 스크립트(Script)
-#   3) 언어: Python, 이름: SmilePiping3D 로 만든 뒤,
-#      생성된 폴더의 SmilePiping3D.py 를 이 파일로 덮어쓰기
+#   3) 언어: Python, 이름: EasyPipe 로 만든 뒤,
+#      생성된 폴더의 EasyPipe.py 를 이 파일로 덮어쓰기
 #   4) 스크립트 목록에서 선택 → 실행(Run)
 #
 #  좌표: 웹앱의 1m = Fusion 100cm(내부 단위). Fusion 화면 단위는 mm로 맞춰 두면
@@ -1239,7 +1239,7 @@ def run(context):
         except Exception:
             pass
 
-        msg = ('스마일산업 3D 배관\\n\\n'
+        msg = ('이지배관\\n\\n'
                '문서: %s\\n'
                '장비: %d개\\n'
                '배관: %d개\\n'
@@ -1251,7 +1251,7 @@ def run(context):
         ui.messageBox(msg)
     except Exception:
         if ui:
-            ui.messageBox('스마일산업 3D 배관 스크립트 오류:\\n{}'.format(traceback.format_exc()))
+            ui.messageBox('이지배관 스크립트 오류:\\n{}'.format(traceback.format_exc()))
 
 
 if __name__ == '__main__':

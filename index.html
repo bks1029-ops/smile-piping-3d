@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0e1116">
-<title>스마일산업 3D 배관</title>
-<meta name="description" content="현장 사진·도면을 바탕으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 스마일산업 배관 레이아웃 프로토타입">
+<title>이지배관</title>
+<meta name="description" content="이지배관 — 현장 사진·도면으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 배관 레이아웃 앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./css/style.css?v=86">
+<link rel="stylesheet" href="./css/style.css?v=87">
 <!-- 인쇄 용지 방향은 인쇄 시점에 이 한 줄을 바꿔 정한다(v83) — @page는 클래스로 못 바꾼다. -->
 <style id="printPageStyle">@media print { @page { size: A4 landscape; margin: 12mm 13mm; } }</style>
 <script type="importmap">
@@ -19,10 +19,10 @@
 
   <header id="topbar">
     <div class="brand">
-      <span class="mark">S</span>
+      <span class="mark">E</span>
       <div class="brand-text">
-        <strong>스마일산업 3D 배관</strong>
-        <span>Piping Layout Prototype</span>
+        <strong>이지배관</strong>
+        <span>3D 배관 레이아웃</span>
       </div>
     </div>
 
@@ -202,7 +202,7 @@
           </div>
           <label class="pp-check"><input type="checkbox" id="ppDims" checked> 치수 라벨 함께 담기</label>
           <label class="pp-company">업체명<input type="text" id="ppCompany" maxlength="20"
-            placeholder="스마일산업" value="스마일산업" aria-label="인쇄 도면에 넣을 업체명"></label>
+            placeholder="이지배관" value="이지배관" aria-label="인쇄 도면에 넣을 업체명"></label>
           <!-- 자재·배관 수량표는 원할 때만 — 기본 해제(v82) -->
           <label class="pp-check"><input type="checkbox" id="ppBom"> 자재·배관 수량표 함께 인쇄</label>
           <div class="pp-quick">
@@ -378,6 +378,6 @@
 
 <!-- AI 사진 첨부 입력은 AI 분석 창 안에서 만든다(#aiPhotos, multiple) -->
 
-<script type="module" src="./js/main.js?v=86"></script>
+<script type="module" src="./js/main.js?v=87"></script>
 </body>
 </html>

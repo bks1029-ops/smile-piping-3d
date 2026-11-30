@@ -1,4 +1,4 @@
-// 스마일산업 3D 배관 — 데이터 모델 & 샘플 씬
+// 이지배관 — 데이터 모델 & 샘플 씬
 // 단위: 미터(m). Y축이 높이.
 
 // KS 표준 배관 관경 15A~600A 외경(2026-11-21 전체 반영 — 대구경 350A~600A 포함)
@@ -2683,7 +2683,7 @@ export function emptyState() {
     version: 1,
     // v70: 배관 연결 방식 3단계(none/flange/forged) 저장 형식.
     connV: 2,
-    name: '스마일산업 배관 도면',
+    name: '이지배관 도면',
     equipment: [],
     pipes: [],
     floorPlan: {

@@ -1,4 +1,4 @@
-// 스마일산업 3D 배관 — Gemini 이미지 분석 (선택 기능)
+// 이지배관 — Gemini 이미지 분석 (선택 기능)
 
 // 구형 모델은 신규 API 키에서 거절된다(예: models/gemini-2.5-flash → "no longer available to new users").
 // 그래서 기본은 최신 flash 모델로 두고, 실패하면 최신 모델로 자동 재시도하고,

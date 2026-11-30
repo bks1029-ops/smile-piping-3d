@@ -1,4 +1,4 @@
-// 스마일산업 3D 배관 — OBJ 메쉬 내보내기
+// 이지배관 — OBJ 메쉬 내보내기
 import * as THREE from 'three';
 
 function f(n) {
@@ -11,7 +11,7 @@ function safeName(name) {
 
 export function buildOBJ(root, title) {
   const out = [];
-  out.push(`# ${title || '스마일산업 3D 배관'}`);
+  out.push(`# ${title || '이지배관'}`);
   out.push('# 단위: 미터(m) / Y축이 위쪽');
   out.push(`# 생성: ${new Date().toISOString()}`);
 

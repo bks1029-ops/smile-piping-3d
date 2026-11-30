@@ -1,4 +1,4 @@
-// 스마일산업 3D 배관 — 메인 앱
+// 이지배관 — 메인 앱
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -17,14 +17,14 @@ import {
   applyTankPreset, tankWallFit, tankHeightSpan, tankLatScale, tankDepthScale,
   equipPorts, teePorts, flangedPorts, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
-} from './store.js?v=86';
-import { buildScene } from './builders.js?v=86';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=86';
-import { buildOBJ } from './obj.js?v=86';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=86';
-import { parseCommand, CMD_HELP } from './cmd.js?v=86';
-import { buildDimItems } from './dims.js?v=86';
-import { buildAiImageParts } from './zoom.js?v=86';
+} from './store.js?v=87';
+import { buildScene } from './builders.js?v=87';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=87';
+import { buildOBJ } from './obj.js?v=87';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=87';
+import { parseCommand, CMD_HELP } from './cmd.js?v=87';
+import { buildDimItems } from './dims.js?v=87';
+import { buildAiImageParts } from './zoom.js?v=87';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -8061,11 +8061,12 @@ class App {
     this.ppPerPage = [1, 2, 4].includes(this.ppPerPage) ? this.ppPerPage : 1;
     // 자재·배관 수량표는 기본 해제(v82) — 저장해 두지 않고 매번 꺼진 상태로 시작한다.
     this.ppBom = false;
-    // 인쇄 업체명(v84) — localStorage에 저장, 기본값 '스마일산업'. 비우면 업체명 없이 인쇄.
+    // 인쇄 업체명(v84) — localStorage에 저장, 기본값 '이지배관'. 비우면 업체명 없이 인쇄.
+    // v87: 이름 변경 전 기본값('스마일산업')이 저장돼 있으면 새 기본값으로 옮긴다.
     try {
       const co = localStorage.getItem('smilePiping3D.printCompany');
-      this.ppCompany = co == null ? '스마일산업' : String(co);
-    } catch (e) { this.ppCompany = '스마일산업'; }
+      this.ppCompany = (co == null || co === '스마일산업') ? '이지배관' : String(co);
+    } catch (e) { this.ppCompany = '이지배관'; }
 
     const on = (sel, ev, fn) => { const el = $(sel); if (el) el.addEventListener(ev, fn); };
     on('#ppClose', 'click', () => this.closePrintPanel());
