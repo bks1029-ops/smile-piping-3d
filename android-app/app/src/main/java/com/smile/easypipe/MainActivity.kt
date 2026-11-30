@@ -14,6 +14,7 @@ import android.os.Environment
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
 import android.util.Base64
 import android.util.Log
 import android.webkit.JavascriptInterface
@@ -37,6 +38,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
@@ -59,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var audioRequest: PermissionRequest? = null
     private var pendingSave: PendingSave? = null
+    private var pendingVoiceAfterPermission = false
 
     private data class PendingSave(val name: String, val mime: String, val bytes: ByteArray)
 
@@ -75,12 +78,26 @@ class MainActivity : AppCompatActivity() {
             deliverPicked(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)?.toList())
         }
 
-    // ── 권한 ─────────────────────────────────────────────────────
+    // ── 음성 명령 — 안드로이드 음성 인식(ko-KR) 결과를 웹앱 명령창으로 넘긴다 ──
+    private val speechRecognizer =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (result.resultCode == android.app.Activity.RESULT_OK && !text.isNullOrBlank()) {
+                runVoiceCommand(text)
+            } else if (result.resultCode == android.app.Activity.RESULT_OK) {
+                showToast("말씀이 잘 들리지 않았습니다 — 🎤를 다시 눌러 주세요")
+            }
+        }
+
+    // ── 권한 ────────────────────────────────────────────────────
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val request = audioRequest
         audioRequest = null
+        val forVoice = pendingVoiceAfterPermission
+        pendingVoiceAfterPermission = false
         if (granted) {
             request?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            if (forVoice) launchVoiceRecognizer()
         } else {
             request?.deny()
             showToast("마이크 권한을 허용해야 음성 명령을 쓸 수 있습니다")
@@ -311,7 +328,19 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread { doPrint(landscape) }
         }
 
-        /** 🎤 음성 명령 — 마이크 권한을 요청한다. */
+        /** 🎤 음성 명령 — 마이크 권한을 요청하고, 허용되면 안드로이드 음성 인식을 연다. */
+        @JavascriptInterface
+        fun startVoice() {
+            runOnUiThread {
+                if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                    launchVoiceRecognizer()
+                } else {
+                    pendingVoiceAfterPermission = true
+                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        }
+
         @JavascriptInterface
         fun requestMic() {
             runOnUiThread {
@@ -367,7 +396,11 @@ class MainActivity : AppCompatActivity() {
               }, true);
               document.addEventListener('click', function(e){
                 var t = e.target;
-                if (t && t.closest && t.closest('#cmdMic')) B.requestMic();
+                if (!t || !t.closest || !t.closest('#cmdMic')) return;
+                // 웹앱은 WebView 에서 음성 인식을 지원하지 않는다 — 네이티브 인식으로 넘긴다.
+                e.preventDefault();
+                e.stopPropagation();
+                B.startVoice();
               }, true);
             })();
         """.trimIndent()
@@ -375,6 +408,28 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ── 인쇄 ─────────────────────────────────────────────────────
+    private fun launchVoiceRecognizer() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "배관 명령을 말하세요 (예: 50에이 오른쪽 1000)")
+        }
+        try {
+            speechRecognizer.launch(intent)
+        } catch (e: Exception) {
+            Log.w(TAG, "음성 인식을 열지 못했습니다", e)
+            showToast("음성 인식을 사용할 수 없습니다 — 기기의 음성 인식 앱을 확인해 주세요")
+        }
+    }
+
+    private fun runVoiceCommand(text: String) {
+        val js = "(function(){try{window.__app && window.__app.runCommandLine(" +
+            JSONObject.quote(text) + ");}catch(e){}})()"
+        webView.evaluateJavascript(js, null)
+        showToast("🎤 $text")
+    }
+
     private fun doPrint(landscape: Boolean) {
         try {
             val manager = getSystemService(Context.PRINT_SERVICE) as PrintManager
