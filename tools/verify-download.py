@@ -74,7 +74,7 @@ MEASURE = r'''() => {
 }'''
 
 
-def run(ua, mobile, tag, shot=None, full=False, w=390, h=844):
+def run(ua, mobile, tag, shot=None, full=False, w=390, h=844, url=URL):
     with sync_playwright() as p:
         b = p.chromium.launch(args=['--no-sandbox'])
         ctx = b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=2,
@@ -83,8 +83,8 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844):
         errs = []
         pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
         pg.on('pageerror', lambda e: errs.append(str(e)))
-        resp = pg.goto(URL, wait_until='networkidle')
-        check(f'[{tag}] HTTP {resp.status} download.html', resp.status == 200, URL)
+        resp = pg.goto(url, wait_until='networkidle')
+        check(f'[{tag}] HTTP {resp.status} download.html', resp.status == 200, url)
         pg.wait_for_timeout(250)
         m = pg.evaluate(MEASURE)
         print(f'[{tag}] {m["doc"]} primary={m["primary"]} dev={m["devClass"]!r}')
@@ -153,6 +153,8 @@ run(UA_PC, False, 'pc', shot='/workspace/tmp/download-pc.png')
 run(UA_IPAD, True, 'ipad', w=834, h=1112)
 run(UA_KAKAO, True, 'kakao', shot='/workspace/tmp/download-kakao.png')
 run(UA_ANDROID, True, 'small360', w=360, h=640)
+# 깃허브 페이지스 라이브 확인 (반영 후 실제 서버에서 같은 문구 검사)
+run(UA_ANDROID, True, 'live', url='https://bks1029-ops.github.io/smile-piping-3d/download.html')
 
 httpd.shutdown()
 bad = [r for r in results if not r[1]]
