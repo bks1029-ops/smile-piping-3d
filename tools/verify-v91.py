@@ -134,6 +134,16 @@ def click_action(page, label):
                          ".find((x) => x.textContent.trim() === label); if (!b) return false; b.click(); return true; }", label)
 
 
+def mark_ok(page, timeout=5000):
+    """가이드 바의 ✓ 했어요 표시가 뜰 때까지 기다린다(700ms 주기 갱신 + 라이브 지연 여유)."""
+    try:
+        page.wait_for_function("() => { const m = document.querySelector('#tutMark');"
+                               " return !!m && !m.hidden && /했어요/.test(m.textContent); }", timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
 def type_cmd(page, text):
     # 실제 사용자처럼 명령창을 눌러 초점을 주고 키보드로 친다(모달이 덮여 있어도 초점만 잡는다).
     page.evaluate("() => { const i = document.querySelector('#cmdInput'); i.value = ''; i.focus(); }")
@@ -272,7 +282,7 @@ def main():
             d1 = page.evaluate(STATE)
             check('D. 명령창에 「펌프」를 치고 실행하면 원심펌프가 놓인다',
                   [e['type'] for e in d1['eq']] == ['pump'], json.dumps([e['type'] for e in d1['eq']], ensure_ascii=False))
-            check('D. 1단계가 ✓ 로 바뀐다', '했어요' in (d1['bar']['mark'] or ''), d1['bar']['mark'])
+            check('D. 1단계가 ✓ 로 바뀐다', mark_ok(page), d1['bar']['mark'])
             check('D. 명령창이 비고 초점이 남는다(연달아 칠 수 있게)', d1['cmd']['value'] == '', repr(d1['cmd']['value']))
 
             # 2단계 — 3D에서 흡입 노즐 끝 터치
@@ -301,7 +311,7 @@ def main():
             check('D. 3D에서 흡입(IN) 노즐 끝을 터치하면 커서가 그 노즐 끝으로 간다',
                   bool(tap) and pump is not None and d2['cursor']['y'] > 0.2 and abs(d2['cursor']['z']) > 0.2,
                   json.dumps({'tap': tap, 'cursor': d2['cursor']}, ensure_ascii=False))
-            check('D. 2단계가 ✓ 로 바뀐다', '했어요' in (d2['bar']['mark'] or ''), d2['bar']['mark'])
+            check('D. 2단계가 ✓ 로 바뀐다', mark_ok(page), d2['bar']['mark'])
             check('D. 노즐 관경(200A)을 이어받는다', d2['bore'] == '200A', d2['bore'])
 
             # 3단계 — 명령창 '스트레이너'
@@ -317,7 +327,7 @@ def main():
             check('D. 스트레이너가 흡입 노즐 끝 커서 자리에 앉는다', near,
                   json.dumps({'cur': cur0, 'yv': yv and [yv['x'], yv['y'], yv['z']]}, ensure_ascii=False))
             check('D. 스트레이너 관경이 노즐 그대로 200A', bool(yv) and yv['bore'] == '200A', yv and yv['bore'])
-            check('D. 3단계가 ✓ 로 바뀐다', '했어요' in (d3['bar']['mark'] or ''), d3['bar']['mark'])
+            check('D. 3단계가 ✓ 로 바뀐다', mark_ok(page), d3['bar']['mark'])
 
             # 4단계 — 3D에서 스트레이너 터치 → 3축 회전 ⟳ +45°
             page.evaluate("() => document.querySelector('#tutNext').click()")
@@ -342,7 +352,7 @@ def main():
             yv4 = next((e for e in d4['eq'] if e['type'] == 'yvalve'), None)
             check('D. ⟳ +45° 를 누르면 스트레이너가 45° 돌아간다', bool(yv4) and yv4['roll'] == 45,
                   json.dumps(yv4 and {'roll': yv4['roll']}, ensure_ascii=False))
-            check('D. 4단계가 ✓ 로 바뀐다', '했어요' in (d4['bar']['mark'] or ''), d4['bar']['mark'])
+            check('D. 4단계가 ✓ 로 바뀐다', mark_ok(page), d4['bar']['mark'])
 
             # 5단계 — 게이트밸브 → 플랜지
             page.evaluate("() => document.querySelector('#tutNext').click()")
@@ -361,7 +371,7 @@ def main():
             flange = next((e for e in d5['eq'] if e['type'] == 'flange'), None)
             gap = abs(valve['z'] - flange['z']) if valve and flange else 99
             check('D. 게이트밸브·플랜지가 줄줄이 붙어 있다(간격 < 0.4m)', gap < 0.4, f'{gap:.3f}')
-            check('D. 5단계가 ✓ 로 바뀐다', '했어요' in (d5['bar']['mark'] or ''), d5['bar']['mark'])
+            check('D. 5단계가 ✓ 로 바뀐다', mark_ok(page), d5['bar']['mark'])
 
             # 6단계 — 1000
             page.evaluate("() => document.querySelector('#tutNext').click()")
@@ -370,7 +380,7 @@ def main():
             d6 = page.evaluate(STATE)
             check('D. 명령창에 「1000」을 치면 1000mm 배관이 그려진다',
                   [p['mm'] for p in d6['pipes']] == [1000], json.dumps([p['mm'] for p in d6['pipes']]))
-            check('D. 6단계가 ✓ 로 바뀐다', '했어요' in (d6['bar']['mark'] or ''), d6['bar']['mark'])
+            check('D. 6단계가 ✓ 로 바뀐다', mark_ok(page), d6['bar']['mark'])
             before_elbow = d6['pipes'][0]['pts']
 
             # 7단계 — 엘보 왼쪽
@@ -391,7 +401,7 @@ def main():
                 outb = el['outDir']
                 perp = abs(inb[0] * outb[0] + inb[1] * outb[1] + inb[2] * outb[2]) < 0.05
             check('D. 엘보 입구·출구가 정확히 90° 이다', perp, json.dumps(el and {'in': el['inDir'], 'out': el['outDir']}))
-            check('D. 7단계가 ✓ 로 바뀐다', '했어요' in (d7['bar']['mark'] or ''), d7['bar']['mark'])
+            check('D. 7단계가 ✓ 로 바뀐다', mark_ok(page), d7['bar']['mark'])
 
             # 8단계 — 500
             page.evaluate("() => document.querySelector('#tutNext').click()")
@@ -409,8 +419,10 @@ def main():
                 and abs(p500['pts'][-1][2] - p500['pts'][0][2]) < 0.01
             check('D. 500mm 가 엘보에서 직각으로 꺾여 나간다(X축)', turn,
                   json.dumps({'p1000': p1000 and p1000['pts'], 'p500': p500 and p500['pts']}, ensure_ascii=False))
-            check('D. 8단계가 ✓ 이고 버튼이 완료', '했어요' in (d8['bar']['mark'] or '') and d8['bar']['next'].startswith('완료'),
-                  json.dumps({'mark': d8['bar']['mark'], 'next': d8['bar']['next']}, ensure_ascii=False))
+            ok8 = mark_ok(page)
+            d8b = page.evaluate(STATE)
+            check('D. 8단계가 ✓ 이고 버튼이 완료', ok8 and d8b['bar']['next'].startswith('완료'),
+                  json.dumps({'mark': d8b['bar']['mark'], 'next': d8b['bar']['next']}, ensure_ascii=False))
             check('D. 결과가 예시 도면과 같은 구성(펌프·스트레이너·밸브·플랜지·엘보)',
                   [e['type'] for e in d8['eq']] == ['pump', 'yvalve', 'valve', 'flange', 'elbow'],
                   json.dumps([e['type'] for e in d8['eq']], ensure_ascii=False))
@@ -600,9 +612,11 @@ def main():
             el = next((x for x in f1['eq'] if x['type'] == 'elbow'), None)
             check('F. 시연 엘보도 수평으로 꺾인다', el and abs(el['outDir'][1]) < 0.05,
                   json.dumps(el and el['outDir']))
+            okf = mark_ok(page)
+            f1b = page.evaluate(STATE)
             check('F. 시연 뒤 8단계 ✓ · 완료 버튼',
-                  '했어요' in (f1['bar']['mark'] or '') and f1['bar']['next'].startswith('완료'),
-                  json.dumps({'mark': f1['bar']['mark'], 'next': f1['bar']['next']}, ensure_ascii=False))
+                  okf and f1b['bar']['next'].startswith('완료'),
+                  json.dumps({'mark': f1b['bar']['mark'], 'next': f1b['bar']['next']}, ensure_ascii=False))
             page.screenshot(path=os.path.join(ROOT, f'preview-v91-{PREFIX}demo.png'))
             page.evaluate("() => window.__app.closeTutorial()")
             page.wait_for_timeout(300)
