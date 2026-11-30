@@ -55,7 +55,11 @@ MEASURE = r'''() => {
   });
   return {
     devClass: document.body.className,
-    hint: document.getElementById('devHint').textContent,
+    hasDevHint: !!document.getElementById('devHint'),
+    badge: document.querySelector('.badge').textContent.replace(/\s+/g, ' ').trim(),
+    tagline: document.querySelector('.tagline').innerText,
+    foot: document.querySelector('.foot').innerText.replace(/\s+/g, ' ').trim(),
+    smileLeft: (document.body.innerText + document.documentElement.outerHTML).includes('스마일산업'),
     doc: {scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth,
           innerW: innerWidth, scrollH: document.documentElement.scrollHeight},
     primary: [...document.querySelectorAll('.dl-btn.primary')].map(e => e.id),
@@ -84,7 +88,14 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844):
         pg.wait_for_timeout(250)
         m = pg.evaluate(MEASURE)
         print(f'[{tag}] {m["doc"]} primary={m["primary"]} dev={m["devClass"]!r}')
-        print(f'[{tag}] hint={m["hint"]!r}')
+        print(f'[{tag}] badge={m["badge"]!r} tagline={m["tagline"]!r}')
+        check(f'[{tag}] 배지 문구 — 스마일산업 없음', m['badge'] == '배관·설비 현장', m['badge'])
+        check(f'[{tag}] 소개 문구 2줄 간결화',
+              m['tagline'].strip() == '3D 배관을 그리고\n치수와 직관 절단 길이까지 한 번에.', repr(m['tagline']))
+        check(f'[{tag}] 기기 안내 배너(devHint) 제거', not m['hasDevHint'], f"hasDevHint={m['hasDevHint']}")
+        check(f'[{tag}] 페이지 전체에 "스마일산업" 0', not m['smileLeft'], f"smileLeft={m['smileLeft']}")
+        check(f'[{tag}] 푸터 \'이지배관 · 문의 bks1029@gmail.com\'',
+              '이지배관 · 문의 bks1029@gmail.com' in m['foot'], m['foot'])
         check(f'[{tag}] 가로 넘침 0', m['doc']['scrollW'] <= m['doc']['clientW'] + 0 and not m['overflow'],
               f'scrollW={m["doc"]["scrollW"]} clientW={m["doc"]["clientW"]} over={m["overflow"]}')
         check(f'[{tag}] 앱 아이콘 로드', m['icon']['w'] == 512 and m['icon']['h'] == 512, str(m['icon']))
@@ -96,10 +107,8 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844):
             check('[android] apk 버튼 강조 + 이 기기 태그', m['primary'] == ['apkBtn']
                   and dict((a, (b2, c)) for a, b2, c in m['fit'])['apkBtn'][0] != 'none',
                   f'primary={m["primary"]} fit={m["fit"]}')
-            check('[android] 안내 문구', '안드로이드' in m['hint'], m['hint'])
         if tag == 'iphone':
             check('[iphone] 웹 버튼 강조', m['primary'] == ['webBtn'], f'primary={m["primary"]}')
-            check('[iphone] 안내 문구', '아이폰' in m['hint'], m['hint'])
             check('[iphone] 웹 버튼에 "이 기기"', dict((a, (b2, c)) for a, b2, c in m['fit'])['webBtn'][0] != 'none', str(m['fit']))
             check('[iphone] 아이폰 안내 카드가 먼저', m['cardIos']['t'] < m['cardAndroid']['t'],
                   f"ios={m['cardIos']['t']} android={m['cardAndroid']['t']}")
