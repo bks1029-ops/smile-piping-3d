@@ -63,13 +63,13 @@ def banner():
             v = 255
         gd.line([(x, 0), (x, H)], fill=v)
     canvas = Image.composite(canvas, base, grad)
-    # 왼쪽 위 브랜드 마크
-    d2 = ImageDraw.Draw(canvas)
-    d2.rounded_rectangle([40, 44, 104, 108], radius=16, fill=(20, 26, 33), outline=(42, 50, 61), width=2)
-    d2.line([(58, 92), (58, 64), (74, 64), (74, 92)], fill=(245, 166, 35), width=7, joint='curve')
-    d2.line([(74, 78), (90, 78), (90, 92)], fill=(143, 182, 255), width=7, joint='curve')
-    d2.ellipse([96, 52, 110, 66], outline=(63, 185, 80), width=4)
+    # 왼쪽 위 브랜드 마크 — 확정 앱 아이콘(3안)을 축소해 그대로 넣는다(2026-12-01 아이콘 확정 반영)
+    icon = Image.open(os.path.join(OUT, 'icon-512.png')).convert('RGB').resize((64, 64), Image.LANCZOS)
+    imask = Image.new('L', (64 * 4, 64 * 4), 0)
+    ImageDraw.Draw(imask).rounded_rectangle([0, 0, 64 * 4 - 1, 64 * 4 - 1], radius=16 * 4, fill=255)
+    canvas.paste(icon, (40, 44), imask.resize((64, 64), Image.LANCZOS))
     # 텍스트
+    d2 = ImageDraw.Draw(canvas)
     f_title = ImageFont.truetype(FONT, 66)
     f_sub = ImageFont.truetype(FONT, 26)
     f_body = ImageFont.truetype(FONT, 19)
