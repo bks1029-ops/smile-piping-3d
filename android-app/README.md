@@ -7,10 +7,11 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 버전 | versionCode `2` · versionName `1.0.1` |
+| 버전 | versionCode `4` · versionName `1.0.3` |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/이지배관-v1.0.1.apk` · `downloads/이지배관-v1.0.1.aab` |
+| 결과물 | `downloads/이지배관-v1.0.3.apk` · `downloads/이지배관-v1.0.3.aab` |
+| 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` 로 생성 |
 
 ## 빌드
 
@@ -66,9 +67,24 @@ LD_LIBRARY_PATH=/workspace/.libs/x86_64-linux-gnu:/workspace/.libs/usr/lib/x86_6
 2. `bundleRelease` 로 새 AAB 생성 → Play Console 에 업로드.
 3. 저장소 앱은 `assembleRelease` APK 를 그대로 배포해도 됩니다(같은 키로 서명되어 기존 앱 위에 설치됨).
 
+## 런처 아이콘
+
+확정 시안은 `../play-store-assets/icon-opt-3.png`(512×512, 다크 + 골드·스틸 플랜지 엘보)이고,
+`../play-store-assets/icon-512.png` 가 스토어 등록용 원본입니다.
+
+```bash
+python3 tools/make_icons_opt3.py     # mipmap-*/ic_launcher*.png + store/icon-512.png 재생성
+```
+
+- `mipmap-*/ic_launcher.png` — 둥근사각 배경(adaptive 미지원 런처용)
+- `mipmap-*/ic_launcher_round.png` — 원형
+- `mipmap-*/ic_launcher_foreground.png` — adaptive 전경 108dp. 피사체가 100dp 마스크 원(반지름 50dp) 안에 들어가게 앉힘
+- `mipmap-*/ic_launcher_monochrome.png` — 테마 아이콘용 단색 글리프(엘보 + 플랜지 판)
+- `mipmap-anydpi-v26/ic_launcher.xml` · `ic_launcher_round.xml` — 배경 `@color/ic_launcher_background`(#0D1014) + 전경 + monochrome
+
 ## 스토어 자료 (`store/`)
 
-- `icon-512.png` — Play 앱 아이콘 512×512
+- `icon-512.png` — Play 앱 아이콘 512×512 (`../play-store-assets/icon-512.png` 와 같은 그림)
 - `feature-graphic-1024x500.png` — 그래픽 이미지
 - `screenshots/01~05-*.png` — 휴대폰 스크린샷 1080×1920 (9:16)
 - `play-store-checklist.md` — 등록 절차·문구·데이터 보안 답변

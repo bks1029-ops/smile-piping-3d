@@ -1,3 +1,10 @@
+## 완료 — v1.0.3 (2026-12-01) · 앱 아이콘 확정(3안)
+- **🎨 앱 아이콘을 3안(다크 + 골드·스틸 플랜지 엘보)으로 확정**: `play-store-assets/icon-opt-3.png`(512×512)를 `play-store-assets/icon-512.png`로 확정(512×512·알파 없음).
+  - 안드로이드 런처 리소스 전면 교체(`android-app/tools/make_icons_opt3.py`): mdpi 48 … xxxhdpi 192 의 `ic_launcher.png`(둥근사각 배경)·`ic_launcher_round.png`(원형) / 108dp `ic_launcher_foreground.png`(피사체를 100dp 마스크 원 안에 앉힘) / `ic_launcher_monochrome.png`(테마 아이콘용 단색 엘보·플랜지 글리프).
+  - `mipmap-anydpi-v26/ic_launcher.xml`·`ic_launcher_round.xml` — 배경 `@color/ic_launcher_background`(#0D1014) + 전경 + monochrome.
+- **📦 v1.0.3 빌드·배포**: `versionCode 4` · `versionName "1.0.3"`. `bundleRelease` + `assembleRelease` 성공, `aapt2` 로 versionCode 4·versionName 1.0.3·릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`) v2 서명 확인, AAB 도 `jarsigner` 로 verified.
+  - APK 안 `res` 아이콘이 생성 원본과 픽셀 단위로 일치(차이 0)하는 것까지 확인. `downloads/이지배관-v1.0.3.apk` · `.aab`, 저장소 `downloads/easypipe-v1.0.3.apk`.
+
 ## 완료 — v90 (2026-11-30) · v1.0.1
 - **🧹 기본 샘플 도면(발전소 계통) 삭제**: 사용자 지적 *"첫화면 이거로 하면 안돼 발전소 들어가는 기밀 도면이야"*(`32638`). `store.js`의 `sampleScene()`과 그 데이터를 **완전히 제거**하고, 첫 실행은 `emptyState()`(**빈 그리드**)로 시작한다. 파일 메뉴의 `샘플 씬 불러오기`도 없애고, 대신 **튜토리얼 8단계 결과**를 그리는 `🎓 예시 도면 불러오기`로 바꿨다(펌프·스트레이너·밸브·플랜지·1000mm·엘보·500mm만).
   - 예전에 샘플이 자동 저장된 기기(`smilePiping3D.v1`의 이름이 `샘플 현장 …`)는 한 번 비워서 빈 그리드로 열고, 지운 내용은 `smilePiping3D.v1.backup`에 그대로 남긴다. 사용자가 그린 도면은 이름이 달라 건드리지 않는다.
