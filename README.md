@@ -4,6 +4,7 @@
 빠르게 3D로 잡고, 현장에서 돌려보며 설명하고, **Fusion 360**으로 넘길 수 있는 웹 프로토타입입니다.
 
 - 라이브: https://bks1029-ops.github.io/smile-piping-3d/
+- 앱 다운로드 페이지: https://bks1029-ops.github.io/smile-piping-3d/download.html (안드로이드 APK · 아이폰 웹앱)
 - 단위: 미터(m), 1m 격자, Y축이 높이
 - 설치 없이 브라우저에서 바로 실행 (Three.js 로컬 번들, CDN 의존 없음)
 

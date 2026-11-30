@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""download.html 검증 — 390×844 실브라우저에서 깨짐·넘침 없음 + 기기 감지 3종.
+
+로컬 정적 서버를 띄워 실제 HTTP로 연다(GitHub Pages와 같은 상대경로 동작 확인).
+"""
+import functools
+import http.server
+import socketserver
+import threading
+
+from playwright.sync_api import sync_playwright
+
+PORT = 8794
+ROOT = '/workspace/projects/smile-piping-3d'
+URL = f'http://127.0.0.1:{PORT}/download.html'
+
+UA_ANDROID = ('Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 '
+              '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36')
+UA_IPHONE = ('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 '
+             '(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1')
+UA_PC = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+         '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
+
+results = []
+
+
+def check(name, ok, detail=''):
+    results.append((name, bool(ok), detail))
+    print(('PASS ' if ok else 'FAIL ') + name + (f' — {detail}' if detail else ''))
+
+
+class Quiet(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+MEASURE = r'''() => {
+  const box = (sel) => { const el = document.querySelector(sel); if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return {l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), b: Math.round(b.bottom),
+            w: Math.round(b.width), h: Math.round(b.height), scrollW: el.scrollWidth, clientW: el.clientWidth}; };
+  const over = [];
+  document.querySelectorAll('.wrap *').forEach((n) => {
+    const b = n.getBoundingClientRect();
+    if (!b.width) return;
+    if (b.right > innerWidth + 0.5 || b.left < -0.5) over.push((n.id || n.className || n.tagName) + ' ' + Math.round(b.left) + '~' + Math.round(b.right));
+    if (n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflowX === 'visible') over.push('scroll:' + (n.id || n.className || n.tagName) + ' ' + n.scrollWidth + '>' + n.clientWidth);
+  });
+  return {
+    devClass: document.body.className,
+    hint: document.getElementById('devHint').textContent,
+    doc: {scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth,
+          innerW: innerWidth, scrollH: document.documentElement.scrollHeight},
+    primary: [...document.querySelectorAll('.dl-btn.primary')].map(e => e.id),
+    apk: (() => { const a = document.getElementById('apkBtn'); return {href: a.getAttribute('href'), download: a.getAttribute('download'), type: a.getAttribute('type'), text: a.innerText.replace(/\s+/g, ' ').trim()}; })(),
+    web: (() => { const a = document.getElementById('webBtn'); return {href: a.getAttribute('href'), text: a.innerText.replace(/\s+/g, ' ').trim()}; })(),
+    fit: [...document.querySelectorAll('.fit')].map(e => [e.closest('.dl-btn').id, getComputedStyle(e).display, e.textContent]),
+    icon: (() => { const i = document.querySelector('.app-icon'); return {src: i.currentSrc || i.src, w: i.naturalWidth, h: i.naturalHeight}; })(),
+    overflow: over.slice(0, 8),
+    cardAndroid: box('#cardAndroid'), cardIos: box('#cardIos'),
+    kakaoShown: getComputedStyle(document.getElementById('kakaoWarn')).display,
+  };
+}'''
+
+
+def run(ua, mobile, tag, shot=None, full=False):
+    with sync_playwright() as p:
+        b = p.chromium.launch(args=['--no-sandbox'])
+        ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+                            is_mobile=mobile, has_touch=mobile, user_agent=ua)
+        pg = ctx.new_page()
+        errs = []
+        pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        resp = pg.goto(URL, wait_until='networkidle')
+        check(f'[{tag}] HTTP {resp.status} download.html', resp.status == 200, URL)
+        pg.wait_for_timeout(250)
+        m = pg.evaluate(MEASURE)
+        print(f'[{tag}] {m["doc"]} primary={m["primary"]} dev={m["devClass"]!r}')
+        print(f'[{tag}] hint={m["hint"]!r}')
+        check(f'[{tag}] 가로 넘침 0', m['doc']['scrollW'] <= m['doc']['clientW'] + 0 and not m['overflow'],
+              f'scrollW={m["doc"]["scrollW"]} clientW={m["doc"]["clientW"]} over={m["overflow"]}')
+        check(f'[{tag}] 앱 아이콘 로드', m['icon']['w'] == 512 and m['icon']['h'] == 512, str(m['icon']))
+        check('[apk] href/download/type', m['apk']['href'] == './downloads/easypipe-v1.0.3.apk'
+              and m['apk']['download'] == '이지배관-v1.0.3.apk'
+              and m['apk']['type'] == 'application/vnd.android.package-archive', str(m['apk']))
+        check('[web] 링크', m['web']['href'] == 'https://bks1029-ops.github.io/smile-piping-3d/', m['web']['href'])
+        if tag == 'android':
+            check('[android] apk 버튼 강조 + 이 기기 태그', m['primary'] == ['apkBtn']
+                  and dict((a, (b2, c)) for a, b2, c in m['fit'])['apkBtn'][0] != 'none',
+                  f'primary={m["primary"]} fit={m["fit"]}')
+            check('[android] 안내 문구', '안드로이드' in m['hint'], m['hint'])
+        if tag == 'iphone':
+            check('[iphone] 웹 버튼 강조', m['primary'] == ['webBtn'], f'primary={m["primary"]}')
+            check('[iphone] 안내 문구', '아이폰' in m['hint'], m['hint'])
+            check('[iphone] 웹 버튼에 "이 기기"', dict((a, (b2, c)) for a, b2, c in m['fit'])['webBtn'][0] != 'none', str(m['fit']))
+            check('[iphone] 아이폰 안내 카드가 먼저', m['cardIos']['t'] < m['cardAndroid']['t'],
+                  f"ios={m['cardIos']['t']} android={m['cardAndroid']['t']}")
+        if tag == 'pc':
+            check('[pc] 웹 버튼 강조 + PC에서 바로', m['primary'] == ['webBtn']
+                  and dict((a, (b2, c)) for a, b2, c in m['fit'])['webBtn'][1] == 'PC에서 바로', str(m['fit']))
+        check(f'[{tag}] 카톡 안내 숨김', m['kakaoShown'] == 'none', m['kakaoShown'])
+        check(f'[{tag}] 콘솔 오류 0', not errs, '; '.join(errs[:3]))
+
+        if shot:
+            pg.screenshot(path=shot, full_page=full)
+            pg.screenshot(path='/workspace/tmp/download-full.png', full_page=True)
+            print(f'[{tag}] saved {shot}')
+        if tag == 'android':
+            pg.evaluate("document.getElementById('apkBtn').click()")
+            pg.wait_for_timeout(300)
+            note = pg.evaluate("() => { const n=document.getElementById('dlNote'); return n ? n.innerText : null; }")
+            check('[android] 다운로드 안내 문구 표시', bool(note) and '이지배관-v1.0.3.apk' in (note or ''), str(note))
+            with pg.expect_download() as dl:
+                pg.evaluate("() => { const a=document.getElementById('apkBtn'); const c=a.cloneNode(true); a.replaceWith(c); c.click(); }")
+            d = dl.value
+            print(f'[android] download suggested_filename={d.suggested_filename!r}')
+            check('[android] APK 실제 다운로드 시작', 'apk' in d.suggested_filename.lower(), d.suggested_filename)
+        b.close()
+
+
+functools.partial(Quiet, Handler)
+socketserver.TCPServer.allow_reuse_address = True
+httpd = Quiet(('127.0.0.1', PORT), functools.partial(Handler, directory=ROOT))
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+OUT = '/workspace/projects/smile-piping-3d/'
+run(UA_ANDROID, True, 'android', shot=OUT + 'preview-download-mobile.png')
+run(UA_IPHONE, True, 'iphone', shot='/workspace/tmp/download-iphone.png')
+run(UA_PC, False, 'pc', shot='/workspace/tmp/download-pc.png')
+
+httpd.shutdown()
+bad = [r for r in results if not r[1]]
+print(f'\n=== {len(results) - len(bad)}/{len(results)} PASS ===')
+for n, ok, d in results:
+    if not ok:
+        print('FAILED:', n, d)

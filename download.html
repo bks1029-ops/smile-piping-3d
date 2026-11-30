@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>이지배관 · 앱 다운로드</title>
+<meta name="description" content="이지배관 — 안드로이드 앱 설치 파일(APK) 다운로드와 아이폰·PC에서 설치 없이 바로 쓰는 웹 버전 안내. 현장 사진·도면 위에 3D 배관을 그리고 치수·직관 절단 길이까지 한 번에." />
+<meta name="theme-color" content="#0d1014" />
+<meta property="og:title" content="이지배관 · 앱 설치" />
+<meta property="og:description" content="현장 사진·도면 위에 3D 배관을 그리고 치수·직관 절단 길이까지. 안드로이드는 앱으로, 아이폰은 설치 없이 웹으로 바로 쓰세요." />
+<meta property="og:image" content="https://bks1029-ops.github.io/smile-piping-3d/play-store-assets/icon-512.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+<link rel="apple-touch-icon" href="./play-store-assets/icon-512.png" />
+<style>
+  :root {
+    --bg: #0d1014;
+    --bg2: #12171d;
+    --card: #161b22;
+    --card2: #141920;
+    --surface: #1c232c;
+    --line: #2a323d;
+    --line-soft: #202831;
+    --txt: #e6edf3;
+    --dim: #8b98a9;
+    --dim2: #6b7787;
+    --accent: #f5a623;
+    --accent-2: #ffcb6b;
+    --accent-ink: #1a1206;
+    --accent-soft: rgba(245, 166, 35, 0.12);
+    --ok: #3fb950;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { background: var(--bg); }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", "Segoe UI", system-ui, sans-serif;
+    background:
+      radial-gradient(120% 62% at 50% -8%, rgba(245, 166, 35, 0.16) 0%, rgba(245, 166, 35, 0) 62%),
+      radial-gradient(90% 50% at 108% 16%, rgba(59, 130, 246, 0.10) 0%, rgba(59, 130, 246, 0) 60%),
+      var(--bg);
+    background-attachment: fixed;
+    color: var(--txt);
+    line-height: 1.55;
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+  /* 도면 느낌의 옅은 격자 */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+    background-size: 30px 30px;
+    mask-image: linear-gradient(#000 0%, #000 55%, transparent 100%);
+    -webkit-mask-image: linear-gradient(#000 0%, #000 55%, transparent 100%);
+  }
+  .wrap {
+    position: relative;
+    max-width: 480px;
+    margin: 0 auto;
+    padding: 18px 16px 42px;
+  }
+
+  /* ── 카톡 안내 ── */
+  .kakao-warn {
+    display: none;
+    background: rgba(251, 146, 60, 0.10);
+    border: 1px solid rgba(251, 146, 60, 0.30);
+    color: #fdc38d;
+    border-radius: 14px;
+    padding: 11px 14px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    margin-bottom: 12px;
+  }
+  .kakao-warn b { color: #fed7aa; }
+
+  /* ── 히어로 ── */
+  .hero {
+    position: relative;
+    background: linear-gradient(180deg, #1a2029 0%, var(--card) 62%, #141920 100%);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    padding: 24px 18px 20px;
+    text-align: center;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    overflow: hidden;
+  }
+  .hero::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -70px;
+    width: 230px;
+    height: 230px;
+    transform: translateX(-50%);
+    background: radial-gradient(circle, rgba(245, 166, 35, 0.22) 0%, rgba(245, 166, 35, 0) 70%);
+    pointer-events: none;
+  }
+  .app-icon {
+    position: relative;
+    width: 86px;
+    height: 86px;
+    border-radius: 22px;
+    display: block;
+    margin: 0 auto 13px;
+    border: 1px solid rgba(245, 166, 35, 0.42);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55), 0 0 30px rgba(245, 166, 35, 0.16);
+    background: var(--bg);
+  }
+  .badge {
+    display: inline-block;
+    background: var(--accent-soft);
+    color: var(--accent-2);
+    border: 1px solid rgba(245, 166, 35, 0.28);
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: -0.1px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    margin-bottom: 9px;
+  }
+  h1 {
+    font-size: 27px;
+    font-weight: 900;
+    margin: 0 0 7px;
+    letter-spacing: -0.7px;
+    line-height: 1.2;
+  }
+  .tagline {
+    font-size: 13.5px;
+    color: var(--dim);
+    margin: 0 auto 14px;
+    max-width: 320px;
+    line-height: 1.62;
+  }
+  .tagline b { color: #d7e0ea; font-weight: 700; }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .chip {
+    font-size: 11px;
+    font-weight: 700;
+    color: #c7d1dd;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--line-soft);
+    border-radius: 999px;
+    padding: 3px 9px;
+    white-space: nowrap;
+  }
+  .dev-hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 20px;
+    margin: 15px 0 0;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--accent-2);
+    background: rgba(245, 166, 35, 0.09);
+    border: 1px solid rgba(245, 166, 35, 0.20);
+    border-radius: 12px;
+    padding: 8px 12px;
+    line-height: 1.45;
+  }
+
+  /* ── 다운로드 버튼 ── */
+  .btn-stack { margin-top: 14px; }
+  .dl-btn {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-decoration: none;
+    border-radius: 16px;
+    padding: 14px 15px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--txt);
+    transition: transform 0.06s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  }
+  .dl-btn + .dl-btn { margin-top: 9px; }
+  .dl-btn:active { transform: scale(0.988); }
+  .dl-btn .ico {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    line-height: 1;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .dl-btn .txt { flex: 1 1 auto; min-width: 0; text-align: left; }
+  .dl-btn .t {
+    display: block;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+    line-height: 1.3;
+  }
+  .dl-btn .s {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 600;
+    opacity: 0.72;
+    margin-top: 2px;
+    letter-spacing: -0.1px;
+  }
+  .dl-btn .arrow {
+    flex: 0 0 auto;
+    font-size: 18px;
+    opacity: 0.55;
+    font-weight: 700;
+  }
+  .dl-btn .fit {
+    display: none;
+    position: absolute;
+    top: -8px;
+    right: 12px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: -0.1px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--bg);
+    border: 1px solid rgba(245, 166, 35, 0.5);
+    color: var(--accent-2);
+  }
+  /* 자동 감지된 기기의 버튼을 골드로 강조 */
+  .dl-btn.primary {
+    background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+    border-color: rgba(255, 220, 160, 0.55);
+    color: var(--accent-ink);
+    box-shadow: 0 12px 26px rgba(245, 166, 35, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .dl-btn.primary .ico {
+    background: rgba(26, 18, 6, 0.14);
+    border-color: rgba(26, 18, 6, 0.12);
+  }
+  .dl-btn.primary .fit { display: inline-block; }
+  .dl-btn.primary .s { opacity: 0.78; }
+  .dl-btn.primary .arrow { opacity: 0.8; }
+
+  .under {
+    margin: 8px 3px 0;
+    font-size: 11.8px;
+    line-height: 1.66;
+    color: var(--dim);
+  }
+  .under b { color: #cbd5e1; font-weight: 700; }
+  /* 설치 권한 안내 — 두 줄 안내 */
+  .perm-note {
+    display: flex;
+    gap: 9px;
+    align-items: flex-start;
+    text-align: left;
+    background: rgba(245, 166, 35, 0.07);
+    border: 1px solid rgba(245, 166, 35, 0.18);
+    border-radius: 13px;
+    padding: 10px 12px;
+    margin-top: 11px;
+  }
+  .perm-note .pi { flex: 0 0 auto; font-size: 13px; line-height: 1.55; }
+  .perm-note .pl {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 11.8px;
+    line-height: 1.68;
+    color: #b9c4d1;
+  }
+  .perm-note .pl div + div { margin-top: 2px; }
+  .perm-note b { color: #edf2f7; font-weight: 700; }
+
+  /* ── 카드 ── */
+  .card {
+    background: linear-gradient(180deg, var(--card) 0%, var(--card2) 100%);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 17px 16px;
+    margin-top: 12px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  }
+  body.is-android #cardAndroid,
+  body.is-ios #cardIos { border-color: rgba(245, 166, 35, 0.32); }
+  .card h2 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 14.5px;
+    font-weight: 800;
+    letter-spacing: -0.2px;
+    margin: 0 0 11px;
+  }
+  .card h2 .em { font-size: 15px; }
+  .card h2 .tag {
+    margin-left: auto;
+    font-size: 9.5px;
+    font-weight: 800;
+    color: var(--accent-2);
+    background: var(--accent-soft);
+    border: 1px solid rgba(245, 166, 35, 0.24);
+    border-radius: 999px;
+    padding: 2px 7px;
+    white-space: nowrap;
+  }
+  .step { display: flex; gap: 11px; align-items: flex-start; padding: 6px 0; }
+  .step:first-of-type { padding-top: 0; }
+  .step:last-child { padding-bottom: 0; }
+  .num {
+    flex: 0 0 auto;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    border: 1px solid rgba(245, 166, 35, 0.26);
+    color: var(--accent-2);
+    font-size: 12px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 1px;
+  }
+  .step .t { font-size: 13.2px; font-weight: 700; line-height: 1.45; }
+  .step .s { font-size: 12.2px; color: var(--dim); line-height: 1.62; margin-top: 2px; }
+  .step .s b { color: #cbd5e1; font-weight: 700; }
+  .divider { height: 1px; background: var(--line-soft); margin: 12px 0; }
+  .note {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    background: rgba(63, 185, 80, 0.09);
+    border: 1px solid rgba(63, 185, 80, 0.26);
+    color: #a7e3b3;
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .note b { color: #d3f5da; }
+  .note .ni { flex: 0 0 auto; }
+
+  .feat { display: flex; gap: 11px; align-items: flex-start; padding: 7px 0; }
+  .feat:first-of-type { padding-top: 0; }
+  .feat:last-child { padding-bottom: 0; }
+  .feat .fi {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid var(--line-soft);
+  }
+  .feat .ft { font-size: 13.2px; font-weight: 700; }
+  .feat .fs { font-size: 12px; color: var(--dim); line-height: 1.6; margin-top: 1px; }
+
+  .meta-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    margin-top: 13px;
+    font-size: 11.5px;
+    color: var(--dim2);
+    font-weight: 600;
+  }
+  .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--dim2); }
+
+  .foot {
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--dim2);
+    margin-top: 20px;
+    line-height: 1.85;
+  }
+  .foot a { color: #d9b477; text-decoration: none; font-weight: 700; }
+  .foot a:hover { text-decoration: underline; }
+
+  @media (max-width: 380px) {
+    .wrap { padding: 14px 12px 36px; }
+    h1 { font-size: 25px; }
+    .hero { padding: 21px 14px 18px; border-radius: 21px; }
+    .app-icon { width: 78px; height: 78px; border-radius: 20px; }
+    .dl-btn { padding: 13px 13px; }
+    .dl-btn .t { font-size: 15.2px; }
+    .card { padding: 15px 13px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dl-btn { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div id="kakaoWarn" class="kakao-warn">
+    <b>💡 카톡에서 열렸을 때</b><br />
+    오른쪽 위 <b>⋮</b> 또는 <b>⋯</b>를 눌러 <b>다른 브라우저로 열기(크롬·삼성 인터넷·사파리)</b>를 선택하면 설치가 훨씬 매끄럽습니다.
+  </div>
+
+  <div class="hero">
+    <img class="app-icon" src="./play-store-assets/icon-512.png" alt="이지배관 앱 아이콘" width="86" height="86" />
+    <div class="badge">스마일산업 · 배관·설비 현장</div>
+    <h1>이지배관</h1>
+    <p class="tagline">현장 사진·도면 위에 <b>3D 배관</b>을 그리고<br />치수와 <b>직관 절단 길이</b>까지 한 번에.</p>
+    <div class="chips">
+      <span class="chip">치수·절단 자동</span>
+      <span class="chip">A4 도면 인쇄</span>
+      <span class="chip">회원가입 없음</span>
+    </div>
+    <div class="dev-hint" id="devHint">📱 안드로이드폰 — 아래 노란 버튼으로 설치하세요</div>
+
+    <div class="btn-stack">
+      <a class="dl-btn" id="apkBtn" data-dev="android"
+         href="./downloads/easypipe-v1.0.3.apk"
+         download="이지배관-v1.0.3.apk"
+         type="application/vnd.android.package-archive">
+        <span class="ico" aria-hidden="true">🤖</span>
+        <span class="txt">
+          <span class="t">안드로이드 앱 다운로드</span>
+          <span class="s">v1.0.3 · 5.2MB · Android 8.0 이상</span>
+        </span>
+        <span class="fit">이 기기</span>
+        <span class="arrow" aria-hidden="true">↓</span>
+      </a>
+      <a class="dl-btn" id="webBtn" data-dev="web"
+         href="https://bks1029-ops.github.io/smile-piping-3d/">
+        <span class="ico" aria-hidden="true">🍎</span>
+        <span class="txt">
+          <span class="t">아이폰 · 웹에서 바로 쓰기</span>
+          <span class="s">설치 없이 Safari에서 바로 열려요</span>
+        </span>
+        <span class="fit">이 기기</span>
+        <span class="arrow" aria-hidden="true">→</span>
+      </a>
+    </div>
+
+    <div class="perm-note">
+      <span class="pi" aria-hidden="true">🛡️</span>
+      <div class="pl">
+        <div>설치 중 <b>[출처를 알 수 없는 앱]</b> 안내가 나오면 <b>설정 → 허용</b>만 한 번 눌러 주세요.</div>
+        <div>기존에 설치한 분은 <b>지우지 말고 그대로 덮어쓰기</b> 하면 도면이 유지됩니다.</div>
+      </div>
+    </div>
+    <div class="meta-line">
+      <span>최신 v1.0.3</span><span class="dot"></span><span>2026.12.01</span><span class="dot"></span><span>아이폰은 설치 파일 없음</span>
+    </div>
+  </div>
+
+  <!-- 안드로이드 설치 -->
+  <div class="card" id="cardAndroid">
+    <h2><span class="em">🤖</span> 안드로이드 설치 방법 <span class="tag">3단계</span></h2>
+    <div class="step">
+      <div class="num">1</div>
+      <div>
+        <div class="t">위의 <b>안드로이드 앱 다운로드</b> 누르기</div>
+        <div class="s">5.2MB라 금방 받아집니다. 화면에 아무 변화가 없어도 <b>뒤에서 다운로드가 시작</b>된 거예요.</div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="num">2</div>
+      <div>
+        <div class="t">알림창 또는 <b>내 파일 → 다운로드</b> 열기</div>
+        <div class="s">받은 <b>이지배관-v1.0.3.apk</b>를 누르면 설치가 시작됩니다. 삼성 인터넷은 오른쪽 아래 <b>메뉴 → 다운로드</b>에서도 볼 수 있어요.</div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="num">3</div>
+      <div>
+        <div class="t"><b>[설정 → 허용]</b> 누르고 <b>[설치]</b> → <b>[열기]</b></div>
+        <div class="s">첫 화면에서 업체명을 넣으면 바로 시작합니다. 튜토리얼 8단계가 그리기 순서를 짚어 줍니다.</div>
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="note">
+      <span class="ni">✅</span>
+      <span><b>업데이트는 덮어쓰기로.</b> 예전 버전이 깔려 있어도 앱을 지우지 말고 위 버튼으로 설치하면 저장한 도면·설정이 그대로 남습니다.</span>
+    </div>
+  </div>
+
+  <!-- 아이폰 -->
+  <div class="card" id="cardIos">
+    <h2><span class="em">🍎</span> 아이폰 · 아이패드는 설치가 필요 없어요 <span class="tag">웹앱</span></h2>
+    <div class="step">
+      <div class="num">1</div>
+      <div>
+        <div class="t"><b>아이폰 · 웹에서 바로 쓰기</b> 누르기</div>
+        <div class="s">사파리(Safari)에서 이지배관이 바로 열립니다. 앱스토어에서 받을 필요가 없어요.</div>
+      </div>
+    </div>
+    <div class="step">
+      <div class="num">2</div>
+      <div>
+        <div class="t">하단 <b>공유</b> 버튼 → <b>홈 화면에 추가</b> 누르기</div>
+        <div class="s">바탕화면에 아이콘이 생겨서 다음부터는 앱처럼 바로 켤 수 있습니다.</div>
+      </div>
+    </div>
+    <p class="under" style="margin-top:11px;">
+      카톡·인스타 안에서 열렸다면 오른쪽 위 <b>⋯ → Safari로 열기</b>를 먼저 눌러 주세요.<br />
+      웹 버전은 도면이 <b>이 기기 브라우저에만</b> 저장됩니다.
+    </p>
+  </div>
+
+  <!-- 기능 -->
+  <div class="card">
+    <h2><span class="em">🔧</span> 이지배관으로 하는 일</h2>
+    <div class="feat">
+      <div class="fi">📐</div>
+      <div>
+        <div class="ft">3D 배관 그리기</div>
+        <div class="fs">조이스틱·한 줄 명령·손 그리기로 현장에서 바로. 꺾이면 90°·45° 엘보가 자동으로 앉습니다.</div>
+      </div>
+    </div>
+    <div class="feat">
+      <div class="fi">✂️</div>
+      <div>
+        <div class="ft">치수 · 직관 절단 길이</div>
+        <div class="fs">KS·ASME 표준 엘보·티·레듀샤 값을 빼서 구간별 절단 길이를 계산합니다.</div>
+      </div>
+    </div>
+    <div class="feat">
+      <div class="fi">🖨️</div>
+      <div>
+        <div class="ft">A4 도면 인쇄 · 내보내기</div>
+        <div class="fs">수량표·절단표까지 함께 인쇄하고 PDF·PNG, Fusion 360 스크립트로 내보냅니다.</div>
+      </div>
+    </div>
+    <div class="feat">
+      <div class="fi">🔒</div>
+      <div>
+        <div class="ft">회원가입 없음 · 기기에만 저장</div>
+        <div class="fs">도면·업체명·설정은 내 폰 안에만 저장되고 서버로 보내지 않습니다.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <a href="./privacy.html">개인정보처리방침</a> &nbsp;·&nbsp; <a href="./">웹 버전 열기</a><br />
+    스마일산업 · 대표 박기성 · <a href="mailto:bks1029@gmail.com">bks1029@gmail.com</a>
+  </div>
+</div>
+
+<script>
+(function () {
+  var ua = navigator.userAgent || "";
+  var isKakao = /KAKAOTALK/i.test(ua);
+  if (isKakao) document.getElementById("kakaoWarn").style.display = "block";
+
+  var isAndroid = /Android/i.test(ua);
+  var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  var dev = isAndroid ? "android" : (isIOS ? "ios" : "pc");
+
+  document.body.classList.add("is-" + dev);
+
+  var hint = document.getElementById("devHint");
+  if (dev === "android") {
+    hint.textContent = "📱 안드로이드폰 — 아래 노란 버튼으로 설치하세요";
+  } else if (dev === "ios") {
+    hint.textContent = "🍎 아이폰 — 설치 없이 바로 쓰실 수 있어요";
+  } else {
+    hint.textContent = "💻 PC — 아래 웹 버전을 바로 열 수 있어요";
+  }
+
+  var apk = document.getElementById("apkBtn");
+  var web = document.getElementById("webBtn");
+  if (dev === "android") {
+    apk.classList.add("primary");
+  } else {
+    web.classList.add("primary");
+    web.querySelector(".fit").textContent = dev === "ios" ? "이 기기" : "PC에서 바로";
+  }
+
+  // 아이폰에서는 아이폰 안내 카드를 먼저 보여 준다
+  if (dev === "ios") {
+    var ca = document.getElementById("cardAndroid");
+    var ci = document.getElementById("cardIos");
+    if (ca && ci && ci.parentNode === ca.parentNode) ca.parentNode.insertBefore(ci, ca);
+  }
+
+  // 다운로드가 시작된 뒤 다음 할 일을 알려 준다 (페이지를 떠나지 않는 브라우저용)
+  apk.addEventListener("click", function () {
+    var old = document.getElementById("dlNote");
+    if (old) return;
+    var p = document.createElement("p");
+    p.id = "dlNote";
+    p.className = "under";
+    p.style.color = "#a7e3b3";
+    p.innerHTML = "⏳ 내려받는 중… 다 되면 <b>알림창</b>이나 <b>내 파일 → 다운로드</b>에서 <b>이지배관-v1.0.3.apk</b>를 눌러 설치하세요.";
+    apk.parentNode.insertBefore(p, apk.nextSibling);
+  });
+})();
+</script>
+</body>
+</html>
