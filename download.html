@@ -417,7 +417,7 @@
 
   <div id="kakaoWarn" class="kakao-warn">
     <b>💡 카톡에서 열렸을 때</b><br />
-    오른쪽 위 <b>⋮</b> 또는 <b>⋯</b>를 눌러 <b>다른 브라우저로 열기(크롬·삼성 인터넷·사파리)</b>를 선택하면 설치가 훨씬 매끄럽습니다.
+    오른쪽 위 <b>메뉴</b>를 눌러 <b>다른 브라우저로 열기(크롬·삼성 인터넷·사파리)</b>를 선택하면 설치가 훨씬 매끄럽습니다.
   </div>
 
   <div class="hero">
@@ -569,7 +569,8 @@
   if (isKakao) document.getElementById("kakaoWarn").style.display = "block";
 
   var isAndroid = /Android/i.test(ua);
-  var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+  // iPadOS 13+는 Macintosh로 보고되므로 터치 지원 여부로 아이패드를 가른다
+  var isIOS = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 0);
   var dev = isAndroid ? "android" : (isIOS ? "ios" : "pc");
 
   document.body.classList.add("is-" + dev);

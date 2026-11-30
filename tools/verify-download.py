@@ -20,6 +20,9 @@ UA_IPHONE = ('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit
              '(KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1')
 UA_PC = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
          '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')
+UA_IPAD = ('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 '
+           '(KHTML, like Gecko) Version/17.0 Safari/605.1.15')
+UA_KAKAO = UA_ANDROID + ' KAKAOTALK 10.4.3'
 
 results = []
 
@@ -67,10 +70,10 @@ MEASURE = r'''() => {
 }'''
 
 
-def run(ua, mobile, tag, shot=None, full=False):
+def run(ua, mobile, tag, shot=None, full=False, w=390, h=844):
     with sync_playwright() as p:
         b = p.chromium.launch(args=['--no-sandbox'])
-        ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
+        ctx = b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=2,
                             is_mobile=mobile, has_touch=mobile, user_agent=ua)
         pg = ctx.new_page()
         errs = []
@@ -103,7 +106,13 @@ def run(ua, mobile, tag, shot=None, full=False):
         if tag == 'pc':
             check('[pc] 웹 버튼 강조 + PC에서 바로', m['primary'] == ['webBtn']
                   and dict((a, (b2, c)) for a, b2, c in m['fit'])['webBtn'][1] == 'PC에서 바로', str(m['fit']))
-        check(f'[{tag}] 카톡 안내 숨김', m['kakaoShown'] == 'none', m['kakaoShown'])
+        if tag == 'ipad':
+            check('[ipad] Macintosh UA + 터치 → 아이폰·웹 취급', m['primary'] == ['webBtn'] and 'is-ios' in m['devClass'],
+                  f'primary={m["primary"]} dev={m["devClass"]}')
+        if tag == 'kakao':
+            check('[kakao] 다른 브라우저로 열기 안내 표시', m['kakaoShown'] == 'block', m['kakaoShown'])
+        else:
+            check(f'[{tag}] 카톡 안내 숨김', m['kakaoShown'] == 'none', m['kakaoShown'])
         check(f'[{tag}] 콘솔 오류 0', not errs, '; '.join(errs[:3]))
 
         if shot:
@@ -132,6 +141,9 @@ OUT = '/workspace/projects/smile-piping-3d/'
 run(UA_ANDROID, True, 'android', shot=OUT + 'preview-download-mobile.png')
 run(UA_IPHONE, True, 'iphone', shot='/workspace/tmp/download-iphone.png')
 run(UA_PC, False, 'pc', shot='/workspace/tmp/download-pc.png')
+run(UA_IPAD, True, 'ipad', w=834, h=1112)
+run(UA_KAKAO, True, 'kakao', shot='/workspace/tmp/download-kakao.png')
+run(UA_ANDROID, True, 'small360', w=360, h=640)
 
 httpd.shutdown()
 bad = [r for r in results if not r[1]]

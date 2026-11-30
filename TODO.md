@@ -3,7 +3,8 @@
   - **안드로이드 버튼**: `./downloads/easypipe-v1.0.3.apk` + `download="이지배관-v1.0.3.apk"` + `type=application/vnd.android.package-archive` · `v1.0.3 · 5.2MB · Android 8.0 이상` 표기. 아래에 [출처를 알 수 없는 앱] → `설정 → 허용` · 덮어쓰기 설치 2줄 안내.
   - **아이폰·웹 버튼**: `https://bks1029-ops.github.io/smile-piping-3d/` 새 탭 없이 열기 · Safari `공유 → 홈 화면에 추가` 2단계 안내(카톡·인스타 인앱이면 `⋯ → Safari로 열기` 먼저).
   - **기기 자동 감지**: UA(Android / iPhone·iPad·Mac+터치 / PC)로 해당 버튼을 골드로 강조 + `이 기기`(PC는 `PC에서 바로`) 배지, 상단 안내 문구·아이폰이면 아이폰 안내 카드를 먼저 배치. 카톡 인앱이면 상단에 다른 브라우저로 열기 안내.
-  - **검증**: `tools/verify-download.py` — 로컬 HTTP 서버 + Playwright 실브라우저 **30/30 PASS**(390×844 · Android/iPhone/PC UA 3종): 가로 넘침 0(`scrollWidth 390 = clientWidth 390`) · 아이콘 512 로드 · APK 링크·`download` 파일명·MIME · 웹 링크 · 기기별 강조/배지/안내 문구 · 카드 순서 · 콘솔 오류 0, 그리고 **실제 다운로드 캐처 `suggested_filename='이지배관-v1.0.3.apk'`**. 미리보기 `preview-download-mobile.png`(390×844).
+  - **검증**: `tools/verify-download.py` — 로컬 HTTP 서버 + Playwright 실브라우저 **52/52 PASS**(390×844 Android/iPhone/PC · iPad 834×1112 Macintosh UA+터치 · 카톡 Android · 360×640): 가로 넘침 0(`scrollWidth = clientWidth = 360·390·834`) · 아이콘 512 로드 · APK 링크·`download` 파일명·MIME · 웹 링크 · 기기별 강조/배지/안내 문구 · 카드 순서 · 카톡 안내 · 콘솔 오류 0, 그리고 **실제 다운로드 캐처 `suggested_filename='이지배관-v1.0.3.apk'`**. 미리보기 `preview-download-mobile.png`(390×844).
+  - **배포 확인(2026-12-01)**: `main` `c26ee7c` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/download.html **200**, 내려받은 HTML MD5 `0824526433453df9e9797be113f838fc` 로컬과 일치 · APK 200 `content-length 5419484` MD5 `d1c2a7862b7e535f93a37b4b6c6b7615` 로컬과 일치 · 아이콘·`/` 200 · 라이브 390×844 재확인 넘침 0·콘솔 오류 0.
 
 ## 완료 — v1.0.3 (2026-12-01) · 앱 아이콘 확정(3안)
 - **🎨 앱 아이콘을 3안(다크 + 골드·스틸 플랜지 엘보)으로 확정**: `play-store-assets/icon-opt-3.png`(512×512)를 `play-store-assets/icon-512.png`로 확정(512×512·알파 없음).
