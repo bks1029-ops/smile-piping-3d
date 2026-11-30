@@ -744,6 +744,8 @@ canvas.move-drag:active { cursor: grabbing; }
   pointer-events: none;
   width: min(460px, calc(100% - 20px));
 }
+/* 🎓 튜토리얼 가이드 바가 떠 있으면 알림은 그 아래로 — 글자가 겹치지 않게 (v90) */
+body.tutorial-on #toastHost { top: 192px; }
 /* 알림은 **한 줄에 하나만** — 이동 버튼을 연달아 눌러도 위로 쌓이지 않고
    마지막 한 줄이 앞의 것을 덮어쓴다(v76). 그래서 3D 시야를 가리지 않는다. */
 .toast {
@@ -1920,6 +1922,7 @@ body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
   .tut-btn { font-size: 11px; padding: 6px 8px; }
   .tut-btn.demo { padding: 6px 9px; }
   body.tutorial-on #viewHud, body.tutorial-on #viewHud:not(.open) { top: 124px !important; }
+  body.tutorial-on #toastHost { top: 178px; }
 }
 @media (max-width: 380px) {
   .tut-dots { display: none; }

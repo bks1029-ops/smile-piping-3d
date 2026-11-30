@@ -168,7 +168,7 @@ const TUTORIAL_STEPS = [
   {
     title: '펌프 한 대 놓기',
     text: '오른쪽 위 <b>☰ → 장비</b> 탭에서 <b>원심펌프</b>를 누르면 3D 화면 가운데에 펌프가 놓입니다. 놓은 뒤에는 패널을 닫아 3D를 넓게 보세요.',
-    target: ['#btnDrawer', '#drawer .equip-grid'],
+    target: ['#btnDrawer', '#equipGrid .equip-btn[data-type="pump"]'],
     done: (a) => tutHas(a, 'pump'),
     demo: (a) => a.addEquipment('pump'),
   },
@@ -194,7 +194,7 @@ const TUTORIAL_STEPS = [
   {
     title: 'Y자 스트레이너 붙이기',
     text: '<b>☰ → 장비</b> 탭의 밸브에서 <b>Y자 스트레이너 (경사형)</b>을 누르세요. 흡입 노즐 끝에 바로 붙고, 커서가 스트레이너 출구로 넘어갑니다.',
-    target: ['#btnDrawer', '#drawer .equip-grid'],
+    target: ['#btnDrawer', '#equipGrid .equip-btn[data-type="yvalve"]'],
     done: (a) => tutHas(a, 'yvalve'),
     demo: (a) => a.runCommandLine('스트레이너'),
   },
@@ -209,7 +209,7 @@ const TUTORIAL_STEPS = [
   {
     title: '게이트밸브 · 플랜지',
     text: '이어서 <b>게이트밸브</b>, 그다음 <b>플랜지</b>를 누르면 배관 끝에 차례로 붙습니다. (부속은 늘 지금 커서 자리에 붙습니다)',
-    target: ['#btnDrawer', '#drawer .equip-grid'],
+    target: ['#btnDrawer', '#equipGrid .equip-btn[data-type="valve"]', '#equipGrid .equip-btn[data-type="flange"]'],
     done: (a) => tutHas(a, 'valve') && tutHas(a, 'flange'),
     demo: (a) => a.runCommandLine('게이트밸브 플랜지'),
   },
@@ -223,7 +223,7 @@ const TUTORIAL_STEPS = [
   {
     title: '엘보로 왼쪽 꺾기',
     text: '왼쪽 조이스틱의 <b>←</b>를 누른 뒤, 장비 탭에서 <b>90° 엘보</b>를 누르면 왼쪽으로 꺾입니다.',
-    target: '#dirPad',
+    target: ['#dirPad [data-dir="x:-1"]', '#equipGrid .equip-btn[data-type="elbow"]'],
     done: (a) => tutHas(a, 'elbow'),
     demo: (a) => {
       a.pending = { op: 'seg', axis: 'x', sign: -1 };   // 조이스틱 ← 와 같은 방향
@@ -9655,6 +9655,7 @@ class App {
         const t = EQUIP_TYPES[type];
         const b = document.createElement('button');
         b.className = 'equip-btn';
+        b.dataset.type = type;            // 🎓 튜토리얼이 지금 눌러야 할 버튼을 짚어 줄 때 쓴다(v90)
         b.title = `${t.label} · ${t.defaults.w}×${t.defaults.h}×${t.defaults.d} m`;
         b.innerHTML = `<span class="ico">${icons[type] || '■'}</span><span class="lbl">${t.label}</span>
           <span class="sub">${t.defaults.w}×${t.defaults.h}×${t.defaults.d} m</span>`;
@@ -10412,7 +10413,9 @@ class App {
       const el = $(sel);
       if (!el) return;
       const r = el.getBoundingClientRect();
+      // 화면에 실제로 보이는 것만 (모바일 ☰ / 넓은 화면의 장비 목록·조이스틱)
       if (r.width < 4 || r.height < 4) return;
+      if (r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) return;
       el.classList.add('tut-pulse');
     });
   }

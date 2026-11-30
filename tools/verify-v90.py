@@ -68,7 +68,9 @@ STATE = '''() => {
                  prev: (document.querySelector('#tutPrev') || {}).disabled,
                  next: (document.querySelector('#tutNext') || {}).textContent,
                  box: r(bar) } : null,
-    pulse: [...document.querySelectorAll('.tut-pulse')].map((el) => el.id || el.className),
+    pulse: [...document.querySelectorAll('.tut-pulse')].map((el) => (el.closest('#dirPad') ? 'dirPad'
+      : el.closest('#equipGrid') ? 'equipGrid'
+        : el.id || el.className)),
     drawer: (() => { const d = document.querySelector('#drawer'); return d ? { open: d.classList.contains('open'), box: r(d) } : null; })(),
     boxes: { pad: r(document.querySelector('#dirPad')), cmd: r(document.querySelector('#cmdForm')),
              view: r(document.querySelector('#viewbar')), hud: r(document.querySelector('#viewHud')),
