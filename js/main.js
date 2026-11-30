@@ -17,14 +17,14 @@ import {
   applyTankPreset, tankWallFit, tankHeightSpan, tankLatScale, tankDepthScale,
   equipPorts, teePorts, flangedPorts, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
-} from './store.js?v=90';
-import { buildScene } from './builders.js?v=90';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=90';
-import { buildOBJ } from './obj.js?v=90';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=90';
-import { parseCommand, CMD_HELP } from './cmd.js?v=90';
-import { buildDimItems } from './dims.js?v=90';
-import { buildAiImageParts } from './zoom.js?v=90';
+} from './store.js?v=91';
+import { buildScene } from './builders.js?v=91';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=91';
+import { buildOBJ } from './obj.js?v=91';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=91';
+import { parseCommand, CMD_HELP } from './cmd.js?v=91';
+import { buildDimItems } from './dims.js?v=91';
+import { buildAiImageParts } from './zoom.js?v=91';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -145,13 +145,15 @@ function isQuotaError(e) {
   return /quota|exceed/i.test(String(e.message || e));
 }
 
-// ── 🎓 단계별 튜토리얼 (v90) ────────────────────────────────────────────────
-// 사용자가 보낸 화면(2026-11-30 `32640`)의 순서 그대로 8단계 —
+// ── 🎓 단계별 튜토리얼 (v90 → v91) ─────────────────────────────────────────
+// 사용자가 보낸 화면(2026-11-30 `32656`)의 순서 그대로 8단계 —
 //   펌프 → 흡입(IN) 노즐 → Y자 스트레이너 → 스트레이너 방향 회전 → 게이트밸브·플랜지 →
 //   배관 1000mm → 엘보(왼쪽) → 배관 500mm.
+// v91 — 안내를 **명령창(채팅창)에 글씨 쓰기** 중심으로 바꿨다. 현장에서 버튼을 찾아 헤매지 않고
+//   `펌프` · `스트레이너` · `게이트밸브` · `플랜지` · `1000` · `엘보 왼쪽` · `500` 만 치면 그려진다.
 //  · done(a) — 그 단계를 실제로 했는지 (가이드 바의 ✓ 표시)
-//  · demo(a) — [자동 시연]이 대신 하는 동작 (화면의 버튼과 같은 메서드를 부른다)
-//  · target  — 지금 눌러야 할 버튼을 깜빡여 준다
+//  · demo(a) — [자동 시연]이 대신 하는 동작 (안내문과 **같은 명령**을 부른다)
+//  · target  — 지금 눌러야 할 곳을 깜빡여 준다
 const tutPipes = (a) => (a.state && a.state.pipes) || [];
 const tutHas = (a, type) => ((a.state && a.state.equipment) || []).some((e) => e && e.type === type);
 // 그 길이(mm)의 직관이 있는지 — 1000mm는 꺾임에서 엘보값을 빼고 그리므로 범위로 본다.
@@ -166,16 +168,16 @@ const tutSeg = (a, min, max) => tutPipes(a).some((p) => {
 
 const TUTORIAL_STEPS = [
   {
-    title: '펌프 한 대 놓기',
-    text: '오른쪽 위 <b>☰ → 장비</b> 탭에서 <b>원심펌프</b>를 누르면 3D 화면 가운데에 펌프가 놓입니다. 놓은 뒤에는 패널을 닫아 3D를 넓게 보세요.',
-    target: ['#btnDrawer', '#equipGrid .equip-btn[data-type="pump"]'],
+    title: '펌프 놓기',
+    text: '아래 <b>명령창</b>에 <b>펌프</b>라고 쓰고 <b>실행</b>을 누르세요. 3D 화면 가운데에 원심펌프가 놓입니다.',
+    target: '#cmdForm',
     done: (a) => tutHas(a, 'pump'),
-    demo: (a) => a.addEquipment('pump'),
+    demo: (a) => a.runCommandLine('펌프'),
   },
   {
     title: '흡입(IN) 노즐 잡기',
-    text: '놓은 펌프를 톡 눌러 고른 뒤, 속성 패널의 <b>📍 IN</b>(또는 3D의 흡입 노즐 끝)을 누르세요. 그 자리에서 배관이 시작됩니다.',
-    target: '#props',
+    text: '3D에서 펌프의 <b>흡입(IN) 노즐 끝</b>을 톡 누르세요. (펌프를 눌러 속성창의 <b>📍 흡입</b>을 눌러도 됩니다) 그 자리에서 배관이 시작됩니다.',
+    target: '#viewport',
     done: (a) => {
       const p = ((a.state && a.state.equipment) || []).find((e) => e && e.type === 'pump');
       if (!p) return false;
@@ -193,14 +195,14 @@ const TUTORIAL_STEPS = [
   },
   {
     title: 'Y자 스트레이너 붙이기',
-    text: '<b>☰ → 장비</b> 탭의 밸브에서 <b>Y자 스트레이너 (경사형)</b>을 누르세요. 흡입 노즐 끝에 바로 붙고, 커서가 스트레이너 출구로 넘어갑니다.',
-    target: ['#btnDrawer', '#equipGrid .equip-btn[data-type="yvalve"]'],
+    text: '명령창에 <b>스트레이너</b>(또는 <b>y스트레이너</b>)를 쓰고 실행하세요. 흡입 노즐 끝에 바로 붙고, 커서가 스트레이너 출구로 넘어갑니다.',
+    target: '#cmdForm',
     done: (a) => tutHas(a, 'yvalve'),
     demo: (a) => a.runCommandLine('스트레이너'),
   },
   {
     title: '스트레이너 방향 돌리기',
-    text: '스트레이너를 톡 눌러 고른 채, 속성의 <b>3축 회전</b>에서 <b>⟳ +45°</b>를 누르면 Y가지가 위로 섭니다. 배관 축은 그대로입니다.',
+    text: '3D에서 <b>스트레이너를 톡 눌러</b> 고른 뒤, 속성창 <b>3축 회전</b>의 <b>⟳ +45°</b>를 누르면 Y가지(스크린실)가 배관 축 둘레로 45° 돌아갑니다. 정비 뚜껑이 아래·앞쪽 등 손대기 좋은 쪽을 보게 맞춰 보세요.',
     target: '#props',
     done: (a) => ((a.state && a.state.equipment) || []).some((e) => e && e.type === 'yvalve'
       && (Number(e.roll) || Number(e.yaw) || Number(e.pitch))),
@@ -208,31 +210,28 @@ const TUTORIAL_STEPS = [
   },
   {
     title: '게이트밸브 · 플랜지',
-    text: '이어서 <b>게이트밸브</b>, 그다음 <b>플랜지</b>를 누르면 배관 끝에 차례로 붙습니다. (부속은 늘 지금 커서 자리에 붙습니다)',
-    target: ['#btnDrawer', '#equipGrid .equip-btn[data-type="valve"]', '#equipGrid .equip-btn[data-type="flange"]'],
+    text: '명령창에 <b>게이트밸브</b>를 실행하고, 이어서 <b>플랜지</b>를 실행하세요. 배관 끝에 차례로 붙습니다.',
+    target: '#cmdForm',
     done: (a) => tutHas(a, 'valve') && tutHas(a, 'flange'),
-    demo: (a) => a.runCommandLine('게이트밸브 플랜지'),
+    demo: (a) => { a.runCommandLine('게이트밸브'); a.runCommandLine('플랜지'); },
   },
   {
     title: '배관 1000mm 그리기',
-    text: '아래 명령창에 <b>1000</b>을 치고 <b>실행</b> — 밸브 끝에서 1m 직관이 그려집니다. (숫자는 mm입니다)',
+    text: '명령창에 <b>1000</b>을 치고 <b>실행</b> — 밸브 끝에서 1m 직관이 그려집니다. (숫자는 mm입니다)',
     target: '#cmdForm',
     done: (a) => tutSeg(a, 0.55, 1.6),
     demo: (a) => a.runCommandLine('1000'),
   },
   {
     title: '엘보로 왼쪽 꺾기',
-    text: '왼쪽 조이스틱의 <b>←</b>를 누른 뒤, 장비 탭에서 <b>90° 엘보</b>를 누르면 왼쪽으로 꺾입니다.',
-    target: ['#dirPad [data-dir="x:-1"]', '#equipGrid .equip-btn[data-type="elbow"]'],
+    text: '명령창에 <b>엘보 왼쪽</b>을 치고 실행하면 왼쪽으로 90° 꺾입니다. (조이스틱 <b>←</b>를 누른 뒤 장비 탭의 <b>90° 엘보</b>를 눌러도 돼요)',
+    target: '#cmdForm',
     done: (a) => tutHas(a, 'elbow'),
-    demo: (a) => {
-      a.pending = { op: 'seg', axis: 'x', sign: -1 };   // 조이스틱 ← 와 같은 방향
-      try { a.addFittingAtCursor('elbow'); } finally { a.pending = null; }
-    },
+    demo: (a) => a.runCommandLine('엘보 왼쪽'),
   },
   {
     title: '배관 500mm 그리기',
-    text: '명령창에 <b>500</b>을 치고 실행하면 완성! 펌프 → 스트레이너 → 밸브 → 1m → 엘보 → 500mm.',
+    text: '명령창에 <b>500</b>을 치고 실행하면 완성! 펌프 → 스트레이너 → 게이트밸브 → 플랜지 → 1m → 엘보 → 500mm.<br>💡 <b>오른쪽 위 ≡ → 장비 탭에서 버튼으로 직접 고를 수도 있어요!</b>',
     target: '#cmdForm',
     done: (a) => tutSeg(a, 0.3, 0.55),
     demo: (a) => a.runCommandLine('500'),
@@ -397,9 +396,10 @@ class App {
 
     // 첫 실행 — 업체명을 아직 정하지 않았으면 한 번만 묻는다(v88). 인쇄·저장에 바로 쓰인다.
     const asked = this.maybeAskCompany();
-    // 저장된 도면이 없는 새 기기면 튜토리얼을 한 번 띄운다(v90). 업체명 팝업 뒤에 이어서.
+    // 저장된 도면이 없는 새 기기면 튜토리얼을 한 번 안내한다(v90). 업체명 팝업을 먼저 묻고,
+    // 그 답을 받은 뒤(아래 finishCompanyAsk) 안내 팝업 → 가이드 바 순서로 이어진다(v91).
     this.tutDeferred = !asked && this.freshStart && !this.tutorialSeen();
-    if (this.tutDeferred) { this.tutDeferred = false; this.startTutorial({ auto: true }); }
+    if (this.tutDeferred) { this.tutDeferred = false; this.openTutorialIntro(); }
   }
 
   restore() {
@@ -5557,13 +5557,36 @@ class App {
     this.toast(`${t.label}${extra.hxType ? ` (${HX_TYPE_LABELS[extra.hxType]})` : ''}을(를) 추가했습니다. 속성 패널에서 위치·크기를 조정하세요.`);
   }
 
+  // ── ☰ → 장비 탭에서 놓은 직후 (v91) ─────────────────────────
+  // 모바일에서는 서랍(☰)과 속성 시트가 3D를 덮고 있어, 장비·부속을 놓자마자 방금 놓인 것이
+  // 보이지 않았다(2026-11-30 `32656`). 놓은 뒤에는 서랍을 닫고 속성 시트도 닫아 3D를 보여 준다.
+  // 회전·크기는 3D에서 그 부속을 톡 누르면(속성창) 다시 바꿀 수 있다.
+  revealNewPlacement() {
+    if (window.innerWidth > 860) return;
+    this.setDrawerOpen(false);
+    if (this.selection) {
+      this.selection = null;
+      this.multiSel = [];
+      this.multiMode = false;
+      this.renderProps();
+    }
+    // 놓인 자리가 화면 밖이면 커서를 화면 가운데로 당겨 바로 보이게 한다(배관 끝에 붙인 경우).
+    if (this.cmdMarked && this.centerCursor) {
+      try { this.centerCursor(240); } catch (e) { /* ignore */ }
+    }
+  }
+
   // 열교환기는 타입이 여러 가지 — 배치 전에 무엇을 쓸지 먼저 고른다.
-  chooseAndAdd(type) {
-    if (type !== 'hx') { this.addEquipment(type); return; }
+  chooseAndAdd(type, fromPalette) {
+    if (type !== 'hx') {
+      this.addEquipment(type);
+      if (fromPalette) this.revealNewPlacement();
+      return;
+    }
     const btns = HX_TYPES.map((k) => ({
       label: HX_TYPE_LABELS[k],
       keep: true,
-      onClick: () => { this.closeModal(); this.addEquipment('hx', { hxType: k }); },
+      onClick: () => { this.closeModal(); this.addEquipment('hx', { hxType: k }); if (fromPalette) this.revealNewPlacement(); },
     }));
     btns.push({ label: '취소', cls: 'ghost' });
     this.openModal({
@@ -5581,6 +5604,7 @@ class App {
         const k = b.dataset.hx;
         this.closeModal();
         this.addEquipment('hx', { hxType: k });
+        if (fromPalette) this.revealNewPlacement();
       }));
     }
   }
@@ -5599,6 +5623,30 @@ class App {
   turnDirFor(d) {
     if (Math.abs(d.y) < 0.9) return { x: 0, y: 1, z: 0 };
     return { x: 1, y: 0, z: 0 };
+  }
+
+  // 화면 오른쪽(수평) 월드 벡터 — "왼쪽/오른쪽으로 꺾기"를 화면 기준으로 정할 때 쓴다(v91)
+  screenRight() {
+    const f = new THREE.Vector3();
+    this.camera.getWorldDirection(f);
+    f.y = 0;
+    if (f.lengthSq() < 1e-8) return { x: 1, y: 0, z: 0 };
+    f.normalize();
+    return { x: -f.z, y: 0, z: f.x };   // 오른쪽 = 전방 × 위(0,1,0)
+  }
+
+  // 진행 방향 d 를 위(Y)축으로 90° 돌려 화면 왼쪽(또는 오른쪽)으로 꺾는 방향.
+  // "엘보 왼쪽"처럼 말한 방향이 진행 축과 나란할 때(곧게/되돌아) 위로 솟지 않게 이쪽을 쓴다.
+  perpTurn(d, screenLeft) {
+    if (!d || Math.abs(d.y) > 0.9) return null;
+    const r = this.screenRight();
+    const a = { x: d.z, y: 0, z: -d.x };      // Y축 +90°
+    const b = { x: -d.z, y: 0, z: d.x };     // Y축 −90°
+    const sa = a.x * r.x + a.z * r.z;        // 화면 오른쪽 성분
+    const sb = b.x * r.x + b.z * r.z;
+    const pick = screenLeft ? (sa <= sb ? a : b) : (sa >= sb ? a : b);
+    const l = Math.hypot(pick.x, pick.z) || 1;
+    return { x: r3(pick.x / l), y: 0, z: r3(pick.z / l) };
   }
 
   // 조이스틱에서 골라 둔 90° 방향 → 월드 단위벡터 (「내 시점 기준」·「도면 축 기준」 반영).
@@ -5833,8 +5881,11 @@ class App {
       //  엉뚱한 쪽으로 나갔다 — 2026-11-25 `31552` 캡처)
       const pick = this.padDirV();
       const dot = pick ? pick.x * d.x + pick.y * d.y + pick.z * d.z : 0;
-      // 고른 방향이 진입 축과 나란하면(같거나 반대) 꺾임이 없으므로 예전처럼 자동으로 꺾는다.
-      const pick90 = pick && Math.abs(dot) < 0.7 ? pick : null;
+      // 고른 방향이 진입 축과 나란하면(같거나 반대) 꺾임이 없으므로 그 쪽으로 90° 돌린다(v91).
+      // (예전처럼 늘 위로 새우면 "← 누르고 엘보"가 왼쪽으로 꺾이지 않았다.)
+      const sr = pick ? this.screenRight() : null;
+      const pick90 = pick && Math.abs(dot) < 0.7 ? pick
+        : (pick && sr ? this.perpTurn(d, (pick.x * sr.x + pick.z * sr.z) < 0) : null);
       if (type === 'elbow45') {
         // 45° — 고른 방향이 있으면 접합면 진행 방향(d)과 그 방향 사이의 45° 대각선이 출구.
         const base = pick90 || this.turnDirFor(d);
@@ -7075,9 +7126,18 @@ class App {
           const dv = prevDir || equipDir || this.lastDirV
             || { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 };
           const dims = elbowDims(op.type, spec.bore || bore);
-          const pick = this.padDirV();
+          // "엘보 왼쪽"처럼 명령에 방향을 함께 썼으면 그 방향으로 꺾는다(v91).
+          const faceV = op.face && op.face.axis
+            ? (() => {
+              const w = this.dirToWorld(op.face.axis, op.face.sign);
+              return { x: w.axis === 'x' ? w.sign : 0, y: w.axis === 'y' ? w.sign : 0, z: w.axis === 'z' ? w.sign : 0 };
+            })() : null;
+          const pick = faceV || this.padDirV();
           const dot = pick ? pick.x * dv.x + pick.y * dv.y + pick.z * dv.z : 0;
-          let outV = pick && Math.abs(dot) < 0.7 ? pick : this.turnDirFor(dv);
+          let pick90 = pick && Math.abs(dot) < 0.7 ? pick : null;
+          // 말한 방향이 진행 축과 나란하면(왼쪽/오른쪽) 그 쪽으로 90° 돌린다 — 예전에는 위로 솟았다.
+          if (!pick90 && faceV && faceV.x) pick90 = this.perpTurn(dv, faceV.x < 0);
+          let outV = pick90 || this.turnDirFor(dv);
           if (op.type === 'elbow45') {
             const dg = { x: dv.x + outV.x, y: dv.y + outV.y, z: dv.z + outV.z };
             const dl = Math.hypot(dg.x, dg.y, dg.z) || 1;
@@ -9659,7 +9719,7 @@ class App {
         b.title = `${t.label} · ${t.defaults.w}×${t.defaults.h}×${t.defaults.d} m`;
         b.innerHTML = `<span class="ico">${icons[type] || '■'}</span><span class="lbl">${t.label}</span>
           <span class="sub">${t.defaults.w}×${t.defaults.h}×${t.defaults.d} m</span>`;
-        b.addEventListener('click', () => this.chooseAndAdd(type));
+        b.addEventListener('click', () => this.chooseAndAdd(type, true));
         grid.appendChild(b);
       });
     });
@@ -10279,9 +10339,9 @@ class App {
                  placeholder="예) 스마일산업 / 개인 이름" aria-label="도면 인쇄에 넣을 업체명">
         </label>`,
       actions: [
-        { label: '건너뛰기', cls: 'ghost', onClick: () => this.finishCompanyAsk(null) },
+        { label: '건너뛰기', cls: 'ghost', keep: true, onClick: () => this.finishCompanyAsk(null) },
         {
-          label: '저장하고 시작', cls: 'accent',
+          label: '저장하고 시작', cls: 'accent', keep: true,
           onClick: () => this.finishCompanyAsk($('#companyAskInput') ? $('#companyAskInput').value : ''),
         },
       ],
@@ -10305,8 +10365,35 @@ class App {
     this.closeModal();
     if (co) this.toast(`업체명 ‘${co}’ — 도면 인쇄에 넣습니다. 인쇄 설정에서 바꿀 수 있어요`);
     else this.toast('업체명 없이 시작합니다 — 인쇄 설정에서 언제든 넣을 수 있어요');
-    // 첫 설치(빈 도면)면 업체명 입력 뒤에 단계별 튜토리얼을 이어서 안내한다(v90).
-    if (this.freshStart && !this.tutorialSeen()) this.startTutorial({ auto: true });
+    // 첫 설치(빈 도면)면 업체명 입력 뒤에 **튜토리얼 안내 팝업**을 먼저 띄운다(v91).
+    // 가이드 바를 바로 띄우면 "무엇을 하는 화면인지" 모른 채 튜토리얼이 시작돼 버린다.
+    if (this.freshStart && !this.tutorialSeen()) this.openTutorialIntro();
+  }
+
+  // ── 🎓 튜토리얼 시작 안내 팝업 (v91) ──────────────────────
+  // 업체명을 정한 직후, 튜토리얼 가이드 바보다 **한 단계 먼저** 물어본다.
+  // [나중에 보기]를 누르면 다시 묻지 않고(☰ → 🎓 튜토리얼로 언제든 열 수 있음),
+  // [튜토리얼 시작하기]를 누르면 1단계부터 안내 바가 뜬다.
+  openTutorialIntro() {
+    this.openModal({
+      title: '🎓 1분 만에 끝내는 이지배관 튜토리얼',
+      body: `
+        <p class="tut-intro-lead">처음 쓰셔도 어렵지 않아요! 펌프 하나 놓고 배관·밸브를 이어 보는 <b>8단계</b>만 딱 따라 해 보시면, 현장 도면도 금방 그리실 수 있어요.</p>
+        <ul class="tut-intro-list">
+          <li>버튼을 찾아 헤맬 필요 없이 <b>명령창에 한 단어씩</b> 쓰면 그려집니다 — <b>펌프</b> · <b>스트레이너</b> · <b>게이트밸브</b> · <b>플랜지</b> · <b>1000</b> · <b>엘보 왼쪽</b> · <b>500</b></li>
+          <li>1분이면 끝나고, 안내 바는 <b>☰ → 🎓 튜토리얼</b>에서 언제든 다시 열 수 있어요.</li>
+        </ul>`,
+      actions: [
+        { label: '나중에 보기', cls: 'ghost', onClick: () => this.deferTutorialIntro() },
+        { label: '튜토리얼 시작하기', cls: 'accent', onClick: () => this.startTutorial({ auto: true }) },
+      ],
+    });
+  }
+
+  // [나중에 보기] — 안내 팝업을 다시 띄우지 않는다(튜토리얼 자체는 메뉴에서 열 수 있다).
+  deferTutorialIntro() {
+    try { localStorage.setItem('smilePiping3D.tutorialSeen', '1'); } catch (e) { /* ignore */ }
+    this.toast('🎓 튜토리얼은 ☰ → 🎓 튜토리얼에서 언제든 다시 볼 수 있어요.');
   }
 
   openSettings(notice) {
@@ -10515,8 +10602,8 @@ class App {
           <section class="help-sec">
             <h4>🎓 단계별 튜토리얼 (처음이면 여기부터)</h4>
             <ul>
-              <li>처음 설치한 기기는 <b>빈 그리드</b>로 시작하고, 업체명을 넣으면 <b>단계별 튜토리얼</b>이 이어서 뜨립니다.</li>
-              <li>펌프 한 대에서 시작해 <b>흡입(IN) → Y자 스트레이너 → 방향 회전 → 게이트밸브 → 플랜지 → 배관 1000mm → 엘보(왼쪽) → 500mm</b>까지 8단계를 실제로 그려 봅니다.</li>
+              <li>처음 설치한 기기는 <b>빈 그리드</b>로 시작하고, 업체명을 넣으면 <b>🎓 튜토리얼 안내 팝업</b>이 먼저 뜹니다. <b>[튜토리얼 시작하기]</b>를 누르면 안내 바가 이어집니다.</li>
+              <li>버튼을 찾아 헤매지 않고 <b>명령창에 한 단어씩</b> 쓰면 그려집니다 — <b>펌프 → 흡입(IN) → 스트레이너 → 방향 회전 → 게이트밸브 → 플랜지 → 1000 → 엘보 왼쪽 → 500</b>까지 8단계.</li>
               <li>가이드 바의 <b>자동 시연</b>을 누르면 그 단계까지를 대신 그려 주고, <b>✕</b>로 언제든 닫습니다. 다시 보려면 <b>☰ → 장비 탭의 🎓 튜토리얼</b>을 누르세요.</li>
             </ul>
             <button class="btn small accent" id="btnTutHelp" type="button">🎓 튜토리얼 시작</button>

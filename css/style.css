@@ -1902,6 +1902,30 @@ body.tutorial-on #toastHost { top: 192px; }
 }
 .tabpane .tut-open { margin: 0 0 8px; }
 
+/* ── 🎓 튜토리얼 안내 팝업 (v91) ───────────────────────────────
+   업체명을 정한 직후 한 번 — 시작하기 전에 무엇을 배우는지 짧게 보여 준다. */
+.tut-intro-lead {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--txt);
+}
+.tut-intro-lead b { color: #ffd28a; }
+.tut-intro-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--dim);
+}
+.tut-intro-list li { margin-bottom: 6px; }
+.tut-intro-list li:last-child { margin-bottom: 0; }
+.tut-intro-list b { color: var(--txt); font-weight: 700; }
+@media (max-width: 860px) {
+  .tut-intro-lead { font-size: 12.5px; line-height: 1.6; }
+  .tut-intro-list { font-size: 12px; }
+}
+
 /* 튜토리얼이 떠 있는 동안은 도면 이름 HUD를 바 아래로 내린다 — 글자가 겹치지 않게 */
 body.tutorial-on #viewHud { top: 108px !important; }
 body.tutorial-on #viewHud:not(.open) { top: 108px !important; }

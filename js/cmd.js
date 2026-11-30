@@ -1,6 +1,6 @@
 // 이지배관 — mm 단위 한 줄 배관 명령 파서
 // 외부 API 없이 브라우저에서 바로 해석한다. 길이 단위는 기본 mm, `1.5m`처럼 m를 붙이면 미터.
-import { BORES, MATERIALS } from './store.js?v=90';
+import { BORES, MATERIALS } from './store.js?v=91';
 
 // ── 음성·구어체 보조 정규화 ─────────────────────────────────────────────
 // 현장에서 말로 하면 "50에이", "오십에이", "천", "천오백", "1,000" 처럼 들어온다.
@@ -95,6 +95,9 @@ const EQUIP_ALIASES = [
   ['경사형체크밸브', 'yvalve'], ['경사형체크벨브', 'yvalve'], ['경사체크밸브', 'yvalve'],
   ['경사체크벨브', 'yvalve'], ['경사체크', 'yvalve'], ['경사밸브', 'yvalve'], ['경사형', 'yvalve'],
   ['스트레이너밸브', 'yvalve'], ['스트레이너벨브', 'yvalve'], ['스트레이너', 'yvalve'],
+  // "y스트레이너" · "와이 스트레이너" — 튜토리얼이 안내하는 말투(v91)
+  ['y스트레이너', 'yvalve'], ['y스트레이너밸브', 'yvalve'], ['와이스트레이너', 'yvalve'],
+  ['ystrainer', 'yvalve'], ['ystrainervalve', 'yvalve'],
   ['와이밸브', 'yvalve'], ['와이벨브', 'yvalve'], ['y밸브', 'yvalve'], ['y벨브', 'yvalve'], ['yvalve', 'yvalve'],
   ['볼밸브', 'ball'], ['볼벨브', 'ball'], ['볼', 'ball'], ['ball', 'ball'],
   ['체크밸브', 'check'], ['체크벨브', 'check'], ['체크', 'check'], ['check', 'check'],
@@ -522,6 +525,19 @@ export function parseCommand(text) {
       continue;
     }
     unknown.push(it.raw);
+  }
+
+  // 4) 길이 없이 부속 뒤에만 방향을 쓴 경우 — "엘보 왼쪽"처럼 그 부속이 꺾을 방향으로 읽는다(v91).
+  //    (예전에는 이 방향이 버려져 엘보가 늘 위로 섰다.) 길이 명령이 있으면 위에서 이미 쓰였으므로 남지 않는다.
+  if (pendingDirs.length) {
+    for (let k = ops.length - 1; k >= 0; k -= 1) {
+      const o = ops[k];
+      if (o.op === 'equip') {
+        if (!o.face) o.face = pendingDirs[pendingDirs.length - 1];
+        break;
+      }
+      if (o.op === 'seg' || o.op === 'diag' || o.op === 'offset45') break;
+    }
   }
 
   // 방향·각도만 있고 거리가 없는 경우는 무시 (예: "50a 오른쪽")
