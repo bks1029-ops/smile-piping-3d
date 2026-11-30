@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 버전 | versionCode `1` · versionName `1.0.0` |
+| 버전 | versionCode `2` · versionName `1.0.1` |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/이지배관-v1.0.0.apk` · `downloads/이지배관-v1.0.0.aab` |
+| 결과물 | `downloads/이지배관-v1.0.1.apk` · `downloads/이지배관-v1.0.1.aab` |
 
 ## 빌드
 

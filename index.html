@@ -8,7 +8,7 @@
 <meta name="description" content="이지배관 — 현장 사진·도면으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 배관 레이아웃 앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./css/style.css?v=89">
+<link rel="stylesheet" href="./css/style.css?v=90">
 <!-- 인쇄 용지 방향은 인쇄 시점에 이 한 줄을 바꿔 정한다(v83) — @page는 클래스로 못 바꾼다. -->
 <style id="printPageStyle">@media print { @page { size: A4 landscape; margin: 12mm 13mm; } }</style>
 <script type="importmap">
@@ -74,7 +74,7 @@
            칩을 누르면 `내 배관 도면 · 장비 N / 배관 N`으로 펼쳐지고, 다시 누르면 접힌다. -->
       <div id="viewHud" class="overlay-note" role="button" tabindex="0" aria-expanded="false"
            title="도면 이름 · 장비/배관 개수 보기">
-        <span class="vh-body"><span id="sceneName">샘플 현장</span><span class="sep">·</span><span id="sceneCount">장비 0 / 배관 0</span></span>
+        <span class="vh-body"><span id="sceneName">내 배관 도면</span><span class="sep">·</span><span id="sceneCount">장비 0 / 배관 0</span></span>
         <span class="vh-chip" aria-hidden="true">▾</span>
       </div>
 
@@ -96,6 +96,24 @@
       </div>
 
       <div id="toastHost"></div>
+
+      <!-- 🎓 단계별 튜토리얼 가이드 바 (v90) — 3D 화면 위쪽에 작게 떠서 지금 할 일을 알려 준다.
+           조이스틱·명령창·보기 버튼과 겹치지 않는 자리에만 놓고, 닫으면 자국을 남기지 않는다. -->
+      <div id="tutBar" class="tut-bar" role="dialog" aria-label="단계별 튜토리얼" hidden>
+        <div class="tut-head">
+          <b class="tut-title">🎓 <span id="tutTitle">튜토리얼</span></b>
+          <span class="tut-no" id="tutStepNo">1 / 8</span>
+          <span class="tut-dots" id="tutDots" aria-hidden="true"></span>
+          <span class="tut-mark" id="tutMark" hidden></span>
+          <button type="button" class="tut-x" id="tutClose" title="튜토리얼 닫기" aria-label="튜토리얼 닫기">✕</button>
+        </div>
+        <p class="tut-text" id="tutText"></p>
+        <div class="tut-btns">
+          <button type="button" class="tut-btn" id="tutPrev">‹ 이전</button>
+          <button type="button" class="tut-btn demo" id="tutDemo">자동 시연</button>
+          <button type="button" class="tut-btn next" id="tutNext">다음 ›</button>
+        </div>
+      </div>
 
       <!-- 정렬 배지 — 손그리기·이동·길이조절 끝점이 다른 배관 끝·엘보 중심·노즐과
            거리(X)·높이(Y)·길이(Z) 중 하나라도 맞으면 점선과 함께 `정렬`을 띄운다 (v76) -->
@@ -245,6 +263,7 @@
 
       <!-- 장비 -->
       <section class="tabpane active" data-pane="equip">
+        <button class="btn wide ghost tut-open" id="btnTut2" type="button">🎓 튜토리얼 — 펌프부터 배관까지 8단계</button>
         <p class="hint">카테고리별 표준 부속을 누르면 현재 화면 가운데에 추가됩니다. 밸브·피팅·계기는 배관 위에 달리므로 속성 패널에서 높이(y)를 배관 중심에 맞추세요.</p>
         <div class="equip-grid" id="equipGrid"></div>
         <div class="list-head"><span>배치된 장비</span><span class="count" id="eqCount">0</span></div>
@@ -308,8 +327,9 @@
 
         <div class="ai-card">
           <div class="ai-card-title">AI 자동 배치</div>
-          <p class="hint">사진이나 손그림을 올린 뒤 <b>AI 자동 분석</b>을 누르면 장비·배관을 자동으로 배치합니다. (Gemini API 키 필요)</p>
+          <p class="hint">사진이나 손그림을 올린 뒤 <b>AI 자동 분석</b>을 누르면 장비·배관을 자동으로 배치합니다. (구글 Gemini API 키 필요 — <b>무료</b>)</p>
           <button class="btn wide" id="btnAi2">✨ AI 자동 분석</button>
+          <button class="btn wide ghost key-cta-btn" id="btnKeyGuide2" type="button">🆓 무료 API 키 발급 방법 보기</button>
         </div>
       </section>
 
@@ -337,10 +357,12 @@
         </div>
         <div class="divider"></div>
         <div class="stack">
-          <button class="btn wide ghost" id="btnSample">샘플 씬 불러오기</button>
+          <button class="btn wide ghost" id="btnExample">🎓 예시 도면 불러오기</button>
+          <button class="btn wide ghost" id="btnTut">🎓 튜토리얼 (다시 보기)</button>
           <button class="btn wide ghost" id="btnClear">씬 비우기</button>
           <button class="btn wide ghost" id="btnHelp">사용 방법</button>
         </div>
+        <p class="hint">예시 도면은 튜토리얼 8단계 결과(펌프·스트레이너·밸브·1m·엘보·500mm)입니다. 처음 화면은 늘 빈 그리드로 시작합니다.</p>
         <div class="stat" id="stats"></div>
       </section>
     </aside>
@@ -378,6 +400,6 @@
 
 <!-- AI 사진 첨부 입력은 AI 분석 창 안에서 만든다(#aiPhotos, multiple) -->
 
-<script type="module" src="./js/main.js?v=89"></script>
+<script type="module" src="./js/main.js?v=90"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
   BORES, BORE_KEYS, MATERIALS, EQUIP_TYPES, EQUIP_CATEGORIES, typesByCategory, makeEquipment, makePipe,
-  sampleScene, normalizeState, pipeLength, fittingNaturalWidth, elbowDims, dirBasis,
+  emptyState, normalizeState, pipeLength, fittingNaturalWidth, elbowDims, dirBasis,
   teeDims, reducerDims,
   CONN_MODES, CONN_TYPES, connOf, isBoreSized, applyBoreSize, SIZE_REF_BORE,
   aiResultToScene, aiTypeOf, isVerticalCapable, AXIS_LABELS, attachGaugeToPipe,
@@ -17,14 +17,14 @@ import {
   applyTankPreset, tankWallFit, tankHeightSpan, tankLatScale, tankDepthScale,
   equipPorts, teePorts, flangedPorts, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
-} from './store.js?v=89';
-import { buildScene } from './builders.js?v=89';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=89';
-import { buildOBJ } from './obj.js?v=89';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=89';
-import { parseCommand, CMD_HELP } from './cmd.js?v=89';
-import { buildDimItems } from './dims.js?v=89';
-import { buildAiImageParts } from './zoom.js?v=89';
+} from './store.js?v=90';
+import { buildScene } from './builders.js?v=90';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=90';
+import { buildOBJ } from './obj.js?v=90';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=90';
+import { parseCommand, CMD_HELP } from './cmd.js?v=90';
+import { buildDimItems } from './dims.js?v=90';
+import { buildAiImageParts } from './zoom.js?v=90';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -145,9 +145,106 @@ function isQuotaError(e) {
   return /quota|exceed/i.test(String(e.message || e));
 }
 
+// ── 🎓 단계별 튜토리얼 (v90) ────────────────────────────────────────────────
+// 사용자가 보낸 화면(2026-11-30 `32640`)의 순서 그대로 8단계 —
+//   펌프 → 흡입(IN) 노즐 → Y자 스트레이너 → 스트레이너 방향 회전 → 게이트밸브·플랜지 →
+//   배관 1000mm → 엘보(왼쪽) → 배관 500mm.
+//  · done(a) — 그 단계를 실제로 했는지 (가이드 바의 ✓ 표시)
+//  · demo(a) — [자동 시연]이 대신 하는 동작 (화면의 버튼과 같은 메서드를 부른다)
+//  · target  — 지금 눌러야 할 버튼을 깜빡여 준다
+const tutPipes = (a) => (a.state && a.state.pipes) || [];
+const tutHas = (a, type) => ((a.state && a.state.equipment) || []).some((e) => e && e.type === type);
+// 그 길이(mm)의 직관이 있는지 — 1000mm는 꺾임에서 엘보값을 빼고 그리므로 범위로 본다.
+const tutSeg = (a, min, max) => tutPipes(a).some((p) => {
+  const pts = p.points || [];
+  for (let i = 1; i < pts.length; i += 1) {
+    const L = Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, pts[i].z - pts[i - 1].z);
+    if (L >= min && (max == null || L <= max)) return true;
+  }
+  return false;
+});
+
+const TUTORIAL_STEPS = [
+  {
+    title: '펌프 한 대 놓기',
+    text: '오른쪽 위 <b>☰ → 장비</b> 탭에서 <b>원심펌프</b>를 누르면 3D 화면 가운데에 펌프가 놓입니다. 놓은 뒤에는 패널을 닫아 3D를 넓게 보세요.',
+    target: ['#btnDrawer', '#drawer .equip-grid'],
+    done: (a) => tutHas(a, 'pump'),
+    demo: (a) => a.addEquipment('pump'),
+  },
+  {
+    title: '흡입(IN) 노즐 잡기',
+    text: '놓은 펌프를 톡 눌러 고른 뒤, 속성 패널의 <b>📍 IN</b>(또는 3D의 흡입 노즐 끝)을 누르세요. 그 자리에서 배관이 시작됩니다.',
+    target: '#props',
+    done: (a) => {
+      const p = ((a.state && a.state.equipment) || []).find((e) => e && e.type === 'pump');
+      if (!p) return false;
+      const n = equipNozzles(p).find((x) => x.dir === 'in');
+      const c = a.cmdCursor;
+      if (!n || !c) return false;
+      return Math.hypot(c.x - n.tip.x, c.y - n.tip.y, c.z - n.tip.z) < 0.08;
+    },
+    demo: (a) => {
+      const p = ((a.state && a.state.equipment) || []).find((e) => e && e.type === 'pump');
+      if (!p) return;
+      a.select('equipment', p.id);
+      a.nozContinue('in');
+    },
+  },
+  {
+    title: 'Y자 스트레이너 붙이기',
+    text: '<b>☰ → 장비</b> 탭의 밸브에서 <b>Y자 스트레이너 (경사형)</b>을 누르세요. 흡입 노즐 끝에 바로 붙고, 커서가 스트레이너 출구로 넘어갑니다.',
+    target: ['#btnDrawer', '#drawer .equip-grid'],
+    done: (a) => tutHas(a, 'yvalve'),
+    demo: (a) => a.runCommandLine('스트레이너'),
+  },
+  {
+    title: '스트레이너 방향 돌리기',
+    text: '스트레이너를 톡 눌러 고른 채, 속성의 <b>3축 회전</b>에서 <b>⟳ +45°</b>를 누르면 Y가지가 위로 섭니다. 배관 축은 그대로입니다.',
+    target: '#props',
+    done: (a) => ((a.state && a.state.equipment) || []).some((e) => e && e.type === 'yvalve'
+      && (Number(e.roll) || Number(e.yaw) || Number(e.pitch))),
+    demo: (a) => a.tutorialRotate('yvalve'),
+  },
+  {
+    title: '게이트밸브 · 플랜지',
+    text: '이어서 <b>게이트밸브</b>, 그다음 <b>플랜지</b>를 누르면 배관 끝에 차례로 붙습니다. (부속은 늘 지금 커서 자리에 붙습니다)',
+    target: ['#btnDrawer', '#drawer .equip-grid'],
+    done: (a) => tutHas(a, 'valve') && tutHas(a, 'flange'),
+    demo: (a) => a.runCommandLine('게이트밸브 플랜지'),
+  },
+  {
+    title: '배관 1000mm 그리기',
+    text: '아래 명령창에 <b>1000</b>을 치고 <b>실행</b> — 밸브 끝에서 1m 직관이 그려집니다. (숫자는 mm입니다)',
+    target: '#cmdForm',
+    done: (a) => tutSeg(a, 0.55, 1.6),
+    demo: (a) => a.runCommandLine('1000'),
+  },
+  {
+    title: '엘보로 왼쪽 꺾기',
+    text: '왼쪽 조이스틱의 <b>←</b>를 누른 뒤, 장비 탭에서 <b>90° 엘보</b>를 누르면 왼쪽으로 꺾입니다.',
+    target: '#dirPad',
+    done: (a) => tutHas(a, 'elbow'),
+    demo: (a) => {
+      a.pending = { op: 'seg', axis: 'x', sign: -1 };   // 조이스틱 ← 와 같은 방향
+      try { a.addFittingAtCursor('elbow'); } finally { a.pending = null; }
+    },
+  },
+  {
+    title: '배관 500mm 그리기',
+    text: '명령창에 <b>500</b>을 치고 실행하면 완성! 펌프 → 스트레이너 → 밸브 → 1m → 엘보 → 500mm.',
+    target: '#cmdForm',
+    done: (a) => tutSeg(a, 0.3, 0.55),
+    demo: (a) => a.runCommandLine('500'),
+  },
+];
+
 class App {
   constructor() {
-    this.state = this.restore() || sampleScene();
+    // v90 — 첫 화면은 **빈 그리드**에서 시작한다. 예전에 자동으로 깔리던 샘플 도면은 없앴다.
+    const restored = this.restore();
+    this.freshStart = !restored;      // 저장된 도면이 없는 새 기기 — 튜토리얼을 한 번 안내한다
+    this.state = restored || emptyState();
     this.selection = null;
     this.drawMode = false;
     this.draft = [];
@@ -235,6 +332,13 @@ class App {
     this.fromCanvasTap = false;   // 지금 처리 중인 탭이 3D 캔버스에서 시작됐는지
     // 배관을 어느 끝에서 이어 그릴지 — 사용자가 🔁로 고른 끝(배관 id 별, v76)
     this.pipeEndPrefs = this.pipeEndPrefs || {};
+    // 🎓 단계별 튜토리얼 (v90) — 가이드 바 상태
+    this.tutOpen = false;
+    this.tutStep = 0;
+    this.tutSig = null;
+    this.tutTimer = 0;
+    this.tutBusy = false;
+    this.tutDeferred = false;
   }
 
   // ── 초기화 ───────────────────────────────────────────────
@@ -292,13 +396,26 @@ class App {
     window.addEventListener('beforeunload', () => this.flushPendingSave());
 
     // 첫 실행 — 업체명을 아직 정하지 않았으면 한 번만 묻는다(v88). 인쇄·저장에 바로 쓰인다.
-    this.maybeAskCompany();
+    const asked = this.maybeAskCompany();
+    // 저장된 도면이 없는 새 기기면 튜토리얼을 한 번 띄운다(v90). 업체명 팝업 뒤에 이어서.
+    this.tutDeferred = !asked && this.freshStart && !this.tutorialSeen();
+    if (this.tutDeferred) { this.tutDeferred = false; this.startTutorial({ auto: true }); }
   }
 
   restore() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return normalizeState(JSON.parse(raw));
+      if (!raw) return null;
+      const st = normalizeState(JSON.parse(raw));
+      // v90 — 예전에는 첫 화면에 샘플 현장(발전소 계통) 도면이 자동으로 깔렸고, 그대로 자동 저장됐다.
+      // 그렇게 저장된 기기는 한 번 비워서 깨끗한 그리드로 연다. 사용자가 그린 도면은 이름이 달라
+      // 건드리지 않고, 비우기 전 내용은 `smilePiping3D.v1.backup`에 그대로 남긴다.
+      if (/^샘플 현장/.test(String(st.name || ''))) {
+        try { localStorage.setItem(STORAGE_KEY + '.backup', raw); } catch (e) { /* ignore */ }
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
+        return null;
+      }
+      return st;
     } catch (e) { /* ignore */ }
     return null;
   }
@@ -1598,6 +1715,8 @@ class App {
   rebuild() {
     this.refreshScene();
     this.renderProps();
+    // 🎓 튜토리얼이 떠 있으면 지금 동작으로 단계가 ✓ 로 바뀌었는지 바로 반영한다(700ms 대기 없이).
+    if (this.tutOpen) { this.tutSig = null; this.renderTutorial(); }
   }
 
   // ── 배관 치수 라벨 ───────────────────────────────────────
@@ -5381,6 +5500,29 @@ class App {
     this.toast(`되돌렸습니다 · ${u.label}`);
   }
 
+  // ── 🎓 예시 도면 (v90) ─────────────────────────────────────
+  // 예전의 「샘플 씬」은 발전소 계통 도면이라 지웠다. 대신 **튜토리얼 8단계 결과**를 그대로 보여 준다 —
+  // 펌프 1대 · Y자 스트레이너(45°) · 게이트밸브 · 플랜지 · 배관 1000mm · 왼쪽 엘보 · 배관 500mm.
+  // 튜토리얼과 같은 동작을 부르므로 두 곳의 그림이 어긋나지 않고, 기밀로 다룰 현장 정보가 없다.
+  loadExample() {
+    this.pushUndo('예시 도면');
+    this.state = emptyState();
+    this.state.name = '튜토리얼 예시 도면';
+    this.selection = null;
+    this.planSrc = null;
+    TUTORIAL_STEPS.forEach((st) => {
+      let ok = false;
+      try { ok = !!st.done(this); } catch (e) { ok = false; }
+      if (ok) return;
+      try { st.demo(this); } catch (e) { console.warn('예시 도면', e); }
+    });
+    this.selection = null;
+    this.rebuild();
+    this.syncPlanInputs();
+    this.setView('iso');
+    this.toast('튜토리얼 예시 도면을 불러왔습니다 — ☰ → 🎓 튜토리얼로 직접 따라 그려 보세요.');
+  }
+
   addEquipment(type, opts) {
     const t = EQUIP_TYPES[type];
     if (!t) return;
@@ -9101,10 +9243,77 @@ class App {
     }
     const key = this.apiKey();
     if (!key) {
-      this.openSettings('AI 자동 분석을 쓰려면 Google Gemini API 키를 먼저 입력하세요. 키가 없어도 수동 편집과 도면 깔기는 그대로 쓸 수 있습니다.');
+      // 키가 없으면 에러로 막지 않고, 무료 발급 방법을 4단계로 쉽게 안내한다(v90).
+      this.openApiKeyGuide({ next: 'ai' });
       return;
     }
     this.openAiPhotos();
+  }
+
+  // ── 🆓 무료 Gemini API 키 발급 안내 (v90) ─────────────────────────────
+  // 현장직·연령대가 있는 사용자도 그대로 따라 할 수 있게, 한 화면에 4단계 + 붙여넣기 칸을 둔다.
+  //  · ✨ AI 분석을 키 없이 누르면 이 안내가 열린다.
+  //  · ⚙ 설정·AI 탭의 「무료 API 키 발급 방법 보기」로도 열린다.
+  openApiKeyGuide(opts) {
+    const next = opts && opts.next;           // 'ai' = 저장 뒤 사진 첨부 창으로 이어 간다
+    const cur = this.apiKey();
+    this.openModal({
+      title: '🆓 무료 API 키 발급 방법',
+      wide: true,
+      body: `
+        <p class="key-lead">이지배관의 <b>✨ AI 분석</b>은 구글 <b>Gemini</b>를 씁니다.
+          아래 <b>4단계</b>면 끝나고, <b>돈이 들지 않습니다.</b> (5분)</p>
+        <ol class="key-steps">
+          <li><span class="key-no">1</span><div class="key-body">
+            <b>아래 <span class="key-mark">Google AI Studio 열기</span> 버튼을 누르세요.</b>
+            <a class="btn accent key-open" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">🌐 Google AI Studio 열기</a>
+            <span class="key-sub">버튼이 안 열리면 주소를 직접 넣으세요: <b>aistudio.google.com/apikey</b></span>
+          </div></li>
+          <li><span class="key-no">2</span><div class="key-body">
+            <b>본인 구글(Gmail) 계정으로 로그인하세요.</b>
+            <span class="key-sub">이미 로그인돼 있으면 그대로 넘어갑니다. 계정이 없으면 <b>[계정 만들기]</b>로 무료로 만들면 됩니다.</span>
+          </div></li>
+          <li><span class="key-no">3</span><div class="key-body">
+            <b>파란 <span class="key-mark">Create API key</span>(API 키 만들기) 버튼을 누르세요.</b>
+            <span class="key-sub">프로젝트를 고르라고 나오면 <b>새 프로젝트</b>를 그대로 고르고 <b>[Create]</b>를 누르면 됩니다.</span>
+          </div></li>
+          <li><span class="key-no">4</span><div class="key-body">
+            <b><span class="key-mark">AIza...</span> 로 시작하는 글자를 <span class="key-mark">복사</span>해서,
+              아래 칸에 <span class="key-mark">붙여넣고 [저장]</span>을 누르세요.</b>
+            <span class="key-sub">글자를 길게 눌러 [복사] → 아래 칸을 길게 눌러 [붙여넣기] 하면 됩니다.</span>
+          </div></li>
+        </ol>
+        <label class="field key-field">여기에 붙여넣기
+          <input type="text" id="keyGuideInput" value="${esc(cur)}" placeholder="AIza..."
+                 autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </label>
+        <p class="key-safe">🔒 <b>신용카드 등록 없이 무료</b>로 발급되며, 입력한 키는 <b>내 폰(이 브라우저)에만</b> 저장됩니다. 서버로 보내지 않습니다.</p>
+        <p class="hint">키가 없어도 3D 배관 그리기 · 도면 깔기 · 인쇄·저장은 그대로 쓸 수 있습니다.</p>`,
+      actions: [
+        { label: '나중에', cls: 'ghost' },
+        { label: '저장', cls: 'accent', keep: true, onClick: () => this.saveApiKeyFromGuide(next) },
+      ],
+    });
+  }
+
+  saveApiKeyFromGuide(next) {
+    const el = $('#keyGuideInput');
+    const v = el ? String(el.value || '').trim() : '';
+    if (!v) {
+      this.toast('키를 붙여넣어 주세요 — AIza 로 시작하는 글자입니다.', { type: 'err' });
+      return;
+    }
+    try {
+      localStorage.setItem(KEY_API, v);
+      localStorage.setItem(KEY_MODEL, this.model());
+      localStorage.setItem(KEY_MODEL_MIGRATED, '1');
+    } catch (e) { /* 저장 공간이 모자라면 아래 알림 */ }
+    const saved = this.apiKey() === v;
+    this.closeModal();
+    if (!saved) { this.toast('키를 저장하지 못했습니다. 다시 한 번 붙여넣어 주세요.', { type: 'err' }); return; }
+    this.toast('API 키를 저장했습니다 — 이제 ✨ AI 분석을 쓸 수 있어요.');
+    if (next === 'ai') this.openAiPhotos();
+    else if (next === 'settings') this.openSettings();
   }
 
   // ── AI 사진 첨부 창 (여러 장) ─────────────────────────────
@@ -9310,7 +9519,8 @@ class App {
         body: `<p class="err-text">${esc(e.message || e)}</p>
                <p class="hint">API 키와 모델을 확인하거나, 사진을 바닥에 깔고 직접 배치해 보세요.</p>`,
         actions: [
-          // keep: true — 설정 모달을 연 뒤 이 핸들러의 closeModal()이 새 모달까지 닫지 않게 한다.
+          // keep: true — 다음 창을 연 뒤 이 핸들러의 closeModal()이 새 모달까지 닫지 않게 한다.
+          { label: '무료 키 발급 방법', keep: true, onClick: () => this.openApiKeyGuide({ next: 'ai' }) },
           { label: '설정 열기', keep: true, onClick: () => this.openSettings() },
           { label: '닫기', cls: 'accent' },
         ],
@@ -9884,17 +10094,24 @@ class App {
     });
     $('#btnFusion').addEventListener('click', () => this.exportFusion());
     $('#btnObj').addEventListener('click', () => this.exportObj());
-    $('#btnSample').addEventListener('click', () => {
-      this.pushUndo('샘플 씬');
-      this.state = sampleScene();
-      this.selection = null;
-      this.planSrc = null;
-      this.rebuild();
-      this.syncPlanInputs();
-      this.toast('샘플 현장을 불러왔습니다.');
-    });
+    $('#btnExample').addEventListener('click', () => this.loadExample());
     $('#btnClear').addEventListener('click', () => this.clearAll());
+    // 🆓 무료 API 키 발급 안내 — AI 탭 카드의 버튼(v90)
+    const keyGuide2 = $('#btnKeyGuide2');
+    if (keyGuide2) keyGuide2.addEventListener('click', () => this.openApiKeyGuide({ next: 'ai' }));
     $('#btnHelp').addEventListener('click', () => this.openHelp());
+    // 🎓 단계별 튜토리얼 (v90) — ☰ 메뉴(장비·파일 탭)에서 연다
+    ['#btnTut', '#btnTut2', '#btnTutHelp'].forEach((sel) => {
+      const el = $(sel);
+      if (el) el.addEventListener('click', () => { this.closeModal(); this.setDrawerOpen(false); this.startTutorial(); });
+    });
+    const tutBar = $('#tutBar');
+    if (tutBar) {
+      $('#tutPrev') && $('#tutPrev').addEventListener('click', () => this.tutorialGo((this.tutStep || 0) - 1));
+      $('#tutNext') && $('#tutNext').addEventListener('click', () => this.tutorialNext());
+      $('#tutDemo') && $('#tutDemo').addEventListener('click', () => this.tutorialDemo());
+      $('#tutClose') && $('#tutClose').addEventListener('click', () => this.closeTutorial());
+    }
     // [파일] 탭에서도 설정을 바로 열 수 있게 (모바일에서 상단 ⚙를 못 찾는 경우 대비)
     $('#btnSettings2').addEventListener('click', () => this.openSettings());
     // 내보내기 = 🖨️ 도면 인쇄 · 컷 담기 (v81). JSON·Fusion·OBJ는 ☰ → 파일 탭에 그대로 있다.
@@ -10087,6 +10304,8 @@ class App {
     this.closeModal();
     if (co) this.toast(`업체명 ‘${co}’ — 도면 인쇄에 넣습니다. 인쇄 설정에서 바꿀 수 있어요`);
     else this.toast('업체명 없이 시작합니다 — 인쇄 설정에서 언제든 넣을 수 있어요');
+    // 첫 설치(빈 도면)면 업체명 입력 뒤에 단계별 튜토리얼을 이어서 안내한다(v90).
+    if (this.freshStart && !this.tutorialSeen()) this.startTutorial({ auto: true });
   }
 
   openSettings(notice) {
@@ -10096,6 +10315,11 @@ class App {
       title: '설정 · Gemini API 키',
       body: `
         ${notice ? `<p class="err-text">${esc(notice)}</p>` : ''}
+        <div class="key-cta">
+          <b>🆓 API 키가 없으신가요?</b>
+          <span>구글 계정만 있으면 <b>신용카드 없이 무료</b>로 발급받습니다.</span>
+          <button class="btn small accent" id="btnKeyGuide" type="button">무료 API 키 발급 방법 보기</button>
+        </div>
         <label class="field">Gemini API 키
           <input type="password" id="keyInput" value="${esc(key)}" placeholder="AIza..." autocomplete="off">
         </label>
@@ -10109,9 +10333,8 @@ class App {
           </select>
         </label>
         <p class="hint">모델을 못 쓰면 최신 flash 모델로 자동 전환해 시도합니다(구형 모델은 신규 키에서 거절됨).</p>
-        <p class="hint">키는 이 브라우저(localStorage)에만 저장되며 서버로 보내지 않습니다.
-        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio에서 무료 발급</a></p>
-        <p class="hint">키가 없어도 장비·배관 수동 편집, 도면 바닥 깔기, 샘플 씬, Fusion 360·OBJ 내보내기는 모두 동작합니다.</p>`,
+        <p class="key-safe">🔒 <b>신용카드 등록 없이 무료</b>로 발급되며, 입력한 키는 <b>내 폰(이 브라우저)에만</b> 저장됩니다. 서버로 보내지 않습니다.</p>
+        <p class="hint">키가 없어도 장비·배관 수동 편집, 도면 바닥 깔기, 인쇄·저장, Fusion 360·OBJ 내보내기는 모두 동작합니다.</p>`,
       actions: [
         {
           label: '저장', cls: 'accent', keep: true,
@@ -10128,6 +10351,155 @@ class App {
         { label: '닫기' },
       ],
     });
+    const guide = $('#btnKeyGuide');
+    if (guide) guide.addEventListener('click', () => this.openApiKeyGuide({ next: 'settings' }));
+  }
+
+  // ── 🎓 단계별 튜토리얼 (v90) ──────────────────────────────
+  // 빈 화면에서 펌프 한 대부터 배관 500mm까지, 8단계를 실제로 그려 보며 배우는 안내 바.
+  //  · 처음 설치(빈 도면)에서 한 번 저절로 뜨고, ☰ → 🎓 튜토리얼로 언제든 다시 연다.
+  //  · [다음]은 늘 누를 수 있고(따라 했으면 ✓), [자동 시연]은 그 단계까지를 대신 그려 준다.
+  tutorialSeen() {
+    try { return localStorage.getItem('smilePiping3D.tutorialSeen') === '1'; } catch (e) { return true; }
+  }
+
+  startTutorial(opts) {
+    const bar = $('#tutBar');
+    if (!bar) return;
+    this.tutOpen = true;
+    this.tutStep = 0;
+    this.tutSig = null;
+    bar.hidden = false;
+    document.body.classList.add('tutorial-on');
+    this.renderTutorial();
+    if (!this.tutTimer) this.tutTimer = setInterval(() => this.renderTutorial(), 700);
+    if (!opts || !opts.auto) this.toast('🎓 튜토리얼 — 안내를 따라 8단계를 그려 보세요.');
+  }
+
+  closeTutorial() {
+    this.tutOpen = false;
+    const bar = $('#tutBar');
+    if (bar) bar.hidden = true;
+    document.body.classList.remove('tutorial-on');
+    if (this.tutTimer) { clearInterval(this.tutTimer); this.tutTimer = 0; }
+    this.tutorialPulse(null);
+    try { localStorage.setItem('smilePiping3D.tutorialSeen', '1'); } catch (e) { /* ignore */ }
+  }
+
+  tutorialGo(n) {
+    const last = TUTORIAL_STEPS.length - 1;
+    this.tutStep = Math.max(0, Math.min(last, n));
+    this.renderTutorial();
+  }
+
+  tutorialNext() {
+    const last = TUTORIAL_STEPS.length - 1;
+    const i = this.tutStep || 0;
+    if (i >= last) {
+      this.closeTutorial();
+      this.toast('🎓 튜토리얼 끝 — 이제 내 도면을 그려 보세요. 다시 보려면 ☰ → 🎓 튜토리얼.');
+      return;
+    }
+    this.tutorialGo(i + 1);
+  }
+
+  // 지금 눌러야 할 버튼을 깜빡인다 (모바일 ☰ / 넓은 화면 도구 서랍처럼 보이는 것만)
+  tutorialPulse(target) {
+    $$('.tut-pulse').forEach((el) => el.classList.remove('tut-pulse'));
+    if (!this.tutOpen || !target) return;
+    const list = Array.isArray(target) ? target : [target];
+    list.forEach((sel) => {
+      const el = $(sel);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) return;
+      el.classList.add('tut-pulse');
+    });
+  }
+
+  renderTutorial() {
+    if (!this.tutOpen) return;
+    const bar = $('#tutBar');
+    if (!bar) return;
+    const steps = TUTORIAL_STEPS;
+    const i = Math.max(0, Math.min(steps.length - 1, this.tutStep || 0));
+    const st = steps[i];
+    let ok = false;
+    try { ok = !!st.done(this); } catch (e) { ok = false; }
+    const sig = `${i}|${ok}`;
+    if (this.tutSig === sig) return;   // 바뀐 게 없으면 그대로 (700ms 갱신이 깜박이지 않게)
+    this.tutSig = sig;
+    const no = $('#tutStepNo');
+    if (no) no.textContent = `${i + 1} / ${steps.length}`;
+    const dots = $('#tutDots');
+    if (dots) dots.innerHTML = steps.map((s, k) => `<i class="tut-dot${k === i ? ' on' : (k < i ? ' past' : '')}"></i>`).join('');
+    const title = $('#tutTitle');
+    if (title) title.textContent = st.title;
+    const text = $('#tutText');
+    if (text) text.innerHTML = st.text;
+    const mark = $('#tutMark');
+    if (mark) { mark.textContent = ok ? '✓ 했어요' : ''; mark.hidden = !ok; }
+    const prev = $('#tutPrev');
+    if (prev) prev.disabled = i === 0;
+    const next = $('#tutNext');
+    if (next) {
+      next.textContent = i === steps.length - 1 ? (ok ? '완료 ✓' : '완료') : '다음 ›';
+      next.classList.toggle('ready', ok);
+    }
+    this.tutorialPulse(st.target);
+  }
+
+  tutSleep(ms) { return new Promise((res) => setTimeout(res, ms)); }
+
+  // [자동 시연] — 지금 단계부터 마지막까지를 대신 그려 보여 준다. 이미 된 단계는 건너뜀다.
+  async tutorialDemo() {
+    if (this.tutBusy) return;
+    const last = TUTORIAL_STEPS.length - 1;
+    const from = Math.max(0, Math.min(last, this.tutStep || 0));
+    this.tutBusy = true;
+    const btn = $('#tutDemo');
+    if (btn) { btn.disabled = true; btn.textContent = '시연 중…'; }
+    try {
+      this.setDrawerOpen(false);
+      if (window.innerWidth <= 860) this.setPadOpen(true);
+      for (let i = from; i <= last; i += 1) {
+        let ok = false;
+        try { ok = !!TUTORIAL_STEPS[i].done(this); } catch (e) { ok = false; }
+        if (ok) continue;
+        this.tutStep = i;
+        this.tutSig = null;
+        this.renderTutorial();
+        await this.tutSleep(180);
+        try { TUTORIAL_STEPS[i].demo(this); } catch (e) { console.warn('튜토리얼 시연', e); }
+        // 한 단계 그릴 때마다 그 그림이 화면 가운데에 오도록 시점을 맞춰 준다
+        try { this.setView('iso'); } catch (e) { /* ignore */ }
+        await this.tutSleep(900);
+      }
+      this.tutStep = last;
+      this.tutSig = null;
+      this.renderTutorial();
+      this.toast('🎓 시연 끝 — 펌프 → 스트레이너 → 밸브 → 1m → 엘보 → 500mm. 이제 직접 해 보세요!');
+    } finally {
+      this.tutBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = '자동 시연'; }
+      this.tutSig = null;
+      this.renderTutorial();
+    }
+  }
+
+  // 스트레이너 같은 인라인 부속을 축 회전 45° (속성의 ⟳ +45°와 같은 동작)
+  tutorialRotate(type) {
+    const spec = ((this.state && this.state.equipment) || []).filter((e) => e && e.type === type).pop();
+    if (!spec) return;
+    this.pushUndo('3축 회전');
+    const anchor = this.connectionAnchor(spec);
+    const next = norm180(norm180(spec.roll) + 45);
+    if (next) spec.roll = next; else delete spec.roll;
+    const kept = this.reseatFitting(spec, anchor);
+    this.refreshScene();
+    this.selection = { kind: 'equipment', id: spec.id };
+    this.renderProps();
+    this.toast(`스트레이너 방향 — 축 ${handleRotOf(spec)}°${kept ? ' · 연결면 유지' : ''}`);
   }
 
   openHelp() {
@@ -10137,6 +10509,15 @@ class App {
       body: `
         <p class="help-lead">이지배관 — 현장 사진·도면 위에 장비와 배관 루트를 3D로 잡고, 그대로 A4 도면으로 인쇄합니다.</p>
         <div class="help-grid">
+          <section class="help-sec">
+            <h4>🎓 단계별 튜토리얼 (처음이면 여기부터)</h4>
+            <ul>
+              <li>처음 설치한 기기는 <b>빈 그리드</b>로 시작하고, 업체명을 넣으면 <b>단계별 튜토리얼</b>이 이어서 뜨립니다.</li>
+              <li>펌프 한 대에서 시작해 <b>흡입(IN) → Y자 스트레이너 → 방향 회전 → 게이트밸브 → 플랜지 → 배관 1000mm → 엘보(왼쪽) → 500mm</b>까지 8단계를 실제로 그려 봅니다.</li>
+              <li>가이드 바의 <b>자동 시연</b>을 누르면 그 단계까지를 대신 그려 주고, <b>✕</b>로 언제든 닫습니다. 다시 보려면 <b>☰ → 장비 탭의 🎓 튜토리얼</b>을 누르세요.</li>
+            </ul>
+            <button class="btn small accent" id="btnTutHelp" type="button">🎓 튜토리얼 시작</button>
+          </section>
           <section class="help-sec">
             <h4>① 내 업체명 등록</h4>
             <ul>
@@ -10233,6 +10614,9 @@ class App {
         </div>`,
       actions: [{ label: '확인', cls: 'accent' }],
     });
+    // 사용 방법 안의 🎓 튜토리얼 시작 — 창을 닫고 가이드 바를 연다
+    const tb = $('#btnTutHelp');
+    if (tb) tb.addEventListener('click', () => { this.closeModal(); this.startTutorial(); });
   }
 
   // ── 토스트 ──────────────────────────────────────────────

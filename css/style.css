@@ -1783,3 +1783,245 @@ canvas.move-drag:active { cursor: grabbing; }
   .ps-cut { break-inside: avoid; page-break-inside: avoid; }
   .ps-img { border-color: #ccd3db; }
 }
+
+/* ── 🎓 단계별 튜토리얼 가이드 바 (v90) ──────────────────────────────
+   3D 화면 위쪽에 작게 떠서 지금 할 일만 알려 준다. 조이스틱(왼쪽 아래)·
+   명령창(맨 아래)·보기 바(오른쪽 아래)와 겹치지 않는 자리에만 놓는다. */
+.tut-bar {
+  position: absolute;
+  top: 10px;
+  left: calc(50% + 150px);           /* 도구 서랍(302px) 오른쪽 — 3D 가운데 */
+  transform: translateX(-50%);
+  z-index: 29;
+  width: min(560px, calc(100% - 360px));
+  padding: 7px 9px 8px;
+  background: rgba(17, 22, 28, 0.96);
+  border: 1px solid rgba(245, 166, 35, 0.5);
+  border-radius: 12px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  color: var(--txt);
+  touch-action: pan-x pan-y;
+}
+.tut-bar[hidden] { display: none; }
+
+.tut-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tut-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #ffd28a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tut-no {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 700;
+  color: #241703;
+  background: var(--accent);
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-variant-numeric: tabular-nums;
+}
+.tut-dots { display: flex; align-items: center; gap: 3px; flex: 0 0 auto; }
+.tut-dot { width: 5px; height: 5px; border-radius: 999px; background: #33404e; display: block; }
+.tut-dot.past { background: #3f8f6b; }
+.tut-dot.on { background: var(--accent); box-shadow: 0 0 0 2px rgba(245, 166, 35, 0.18); }
+.tut-mark {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #6ee7a8;
+  white-space: nowrap;
+}
+.tut-mark[hidden] { display: none; }
+.tut-x {
+  flex: 0 0 auto;
+  appearance: none;
+  width: 24px; height: 24px;
+  margin-left: 2px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font: inherit; font-size: 12px; line-height: 1;
+  color: var(--dim);
+  background: #1b222b;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.tut-x:hover { color: #fff; border-color: #3d4b5c; }
+
+.tut-text {
+  margin: 5px 0 7px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #cdd7e2;
+  word-break: keep-all;
+}
+.tut-text b { color: #ffd28a; font-weight: 700; }
+
+.tut-btns { display: flex; align-items: center; gap: 5px; }
+.tut-btn {
+  appearance: none;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--txt);
+  background: #1b222b;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 30px;
+}
+.tut-btn:hover { border-color: #3d4b5c; background: #202935; }
+.tut-btn[disabled] { opacity: 0.45; cursor: default; }
+.tut-btn.demo { margin-left: auto; color: #cfe3ff; border-color: #33485f; }
+.tut-btn.next {
+  color: #241703;
+  background: linear-gradient(145deg, #ffc65c, #e08a00);
+  border-color: #e08a00;
+}
+.tut-btn.next.ready { box-shadow: 0 0 0 2px rgba(245, 166, 35, 0.3); }
+/* [자동 시연]이 그 단계까지를 대신 그려 준다 — 누르는 동안은 잠근다 */
+.tut-btn.demo[disabled] { color: var(--dim); }
+
+/* 지금 눌러야 할 버튼을 살짝 깜빡여 준다 */
+.tut-pulse {
+  outline: 2px solid rgba(245, 166, 35, 0.85) !important;
+  outline-offset: 2px;
+  animation: tutPulse 1.5s ease-in-out infinite;
+}
+@keyframes tutPulse {
+  0%, 100% { outline-color: rgba(245, 166, 35, 0.85); }
+  50% { outline-color: rgba(245, 166, 35, 0.25); }
+}
+.tabpane .tut-open { margin: 0 0 8px; }
+
+/* 튜토리얼이 떠 있는 동안은 도면 이름 HUD를 바 아래로 내린다 — 글자가 겹치지 않게 */
+body.tutorial-on #viewHud { top: 108px !important; }
+body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
+
+@media (max-width: 860px) {
+  /* 좁은 화면은 위쪽을 꽉 쓰지 않고 좌우 6px만 남긴다 — 조이스틱·보기 바는 아래쪽 그대로 */
+  .tut-bar {
+    top: 6px;
+    left: 6px;
+    right: 6px;
+    width: auto;
+    transform: none;
+    padding: 6px 8px 7px;
+    border-radius: 11px;
+  }
+  .tut-title { font-size: 11px; }
+  .tut-text { font-size: 11px; line-height: 1.45; margin: 4px 0 6px; }
+  .tut-btn { font-size: 11px; padding: 6px 8px; }
+  .tut-btn.demo { padding: 6px 9px; }
+  body.tutorial-on #viewHud, body.tutorial-on #viewHud:not(.open) { top: 124px !important; }
+}
+@media (max-width: 380px) {
+  .tut-dots { display: none; }
+  .tut-text { font-size: 10.5px; }
+}
+
+/* ── 🆓 무료 API 키 발급 안내 (v90) ───────────────────────────────────
+   현장에서 보는 화면이라 글자를 크게, 단계를 또렷하게. 모바일에서도 한 손으로 읽고 따라 한다. */
+.key-lead {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--txt);
+}
+.key-lead b { color: #ffd28a; }
+.key-steps {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.key-steps li {
+  display: flex;
+  gap: 10px;
+  padding: 10px 11px;
+  background: #10161c;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  margin: 0;
+}
+.key-no {
+  flex: 0 0 auto;
+  width: 24px; height: 24px;
+  display: grid; place-items: center;
+  border-radius: 999px;
+  background: linear-gradient(145deg, #ffc65c, #e08a00);
+  color: #241703;
+  font-size: 13px;
+  font-weight: 800;
+}
+.key-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; line-height: 1.55; color: var(--dim); }
+.key-body b { color: #eaf1f8; font-weight: 700; }
+.key-mark {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgba(245, 166, 35, 0.16);
+  border: 1px solid rgba(245, 166, 35, 0.4);
+  color: #ffd28a;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.key-sub { font-size: 11.5px; line-height: 1.5; color: var(--dim2); }
+.key-sub b { color: var(--dim); }
+.key-open {
+  align-self: flex-start;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 9px 14px;
+  min-height: 40px;
+  text-decoration: none;
+}
+.key-field input {
+  font-size: 15px;            /* 붙여넣은 키가 한눈에 보이게 */
+  letter-spacing: 0.2px;
+  min-height: 40px;
+}
+.key-safe {
+  margin: 10px 0 6px;
+  padding: 9px 11px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #bfe8cf;
+  background: rgba(31, 92, 63, 0.22);
+  border: 1px solid rgba(74, 160, 116, 0.45);
+  border-radius: 9px;
+}
+.key-safe b { color: #d8ffe8; }
+/* 설정 창 — 키가 없을 때 먼저 눈에 들어오는 안내 */
+.key-cta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 10px 11px;
+  background: rgba(245, 166, 35, 0.08);
+  border: 1px solid rgba(245, 166, 35, 0.35);
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+}
+.key-cta b { color: #ffd28a; font-size: 12.5px; }
+.key-cta .btn { align-self: flex-start; margin-top: 3px; }
+.key-cta-btn { margin-top: 6px; font-size: 12px; }
+
+@media (max-width: 860px) {
+  .key-lead { font-size: 12.5px; }
+  .key-body { font-size: 12.5px; }
+  .key-sub { font-size: 11px; }
+  .key-steps li { padding: 9px 10px; gap: 8px; }
+  .key-open { align-self: stretch; text-align: center; }
+}
