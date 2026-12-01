@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis } from './store.js?v=94';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf } from './store.js?v=95';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -58,6 +58,16 @@ export function buildFusionScript(state) {
       if (Array.isArray(e.dir) && e.dir.length === 3) item.dir = e.dir;
       // 계기(압력계·온도계)의 배관 바깥 법선 — 압력계가 옆면/윗면 부착을 구분해 다이얼을 세운다(v94)
       if ((e.type === 'gauge' || e.type === 'thermometer') && Array.isArray(e.normal)) item.normal = e.normal;
+      // 계기 헤드(다이얼) 배치 — 웹앱 buildPressureGauge/buildThermometer와 **같은 함수**
+      // (store.js gaugeHeadParts)로 뽑은 최종 로컬 좌표. headRot 만큼 돌린 결과가 그대로 담긴다(v95).
+      if (e.type === 'gauge' || e.type === 'thermometer') {
+        const hl = gaugeHeadParts(e);
+        item.gaugeLayout = {
+          top: !!hl.top, thermo: !!hl.thermo, k: gaugeScaleOf(e), R: hl.dialR,
+          headRot: hl.headRot, pivot: hl.pivot, dial: hl.dial, normal: hl.normal,
+          neck: hl.neck, valve: hl.valve, lever: hl.lever,
+        };
+      }
       if (e.yaw) item.yaw = e.yaw;
       if (e.pitch) item.pitch = e.pitch;
       if (e.roll) item.roll = handleRotOf(e);
@@ -1080,70 +1090,82 @@ def build_support(comp, e, tag):
     return made
 
 
+def _gauge_p(e, p, k):
+    """계기 로컬 좌표(배율 전, m) → 월드 좌표. 웹앱은 그룹 전체에 배율 k를 곱한다."""
+    return local_to_world(e, (p[0] * k, p[1] * k, p[2] * k))
+
+
+def _gauge_layout(e):
+    """계기 헤드 배치 — 웹앱과 같은 값(store.js gaugeHeadParts). 없으면 기본값."""
+    G = e.get('gaugeLayout') or {}
+    R = G.get('R', 0.048)
+    dial = G.get('dial') or [0, 0, 0.13]
+    nrm = _norm(G.get('normal') or [0, 0, 1])
+    return {
+        'k': G.get('k', 1.0), 'R': R, 'top': bool(G.get('top')),
+        'pivot': G.get('pivot') or [0, 0, 0.07],
+        'dial': dial, 'normal': nrm,
+        'neck': G.get('neck') or [0, 0, 0.08],
+        'valve': G.get('valve') or [0, 0, 0.08],
+        'lever': G.get('lever') or [0.026, 0, 0.08],
+    }
+
+
 def build_thermometer(comp, e, tag):
-    """온도계 — 써모웰이 배관 속으로 들어가므로 외벽에 직각 스템 + 원형 다이얼 (v94)
-    로컬 규약: 원점 = 배관 외벽 접합점, −Z = 배관 속으로 꽂히는 스템(10mm), +Z = 다이얼 정면."""
+    """온도계 — 써모웰(스템) 끝면이 배관 외벽에 0mm 접촉, 다이얼 Ø96mm, 헤드 회전 반영 (v95)
+    로컬 규약: 원점 = 배관 외벽 접합점, +Z = 배관 바깥 법선."""
     made = 0
-    sx, sy, sz = _scaled(e, 0.16, 0.3, 0.14)
-
-    def P(lx, ly, lz):
-        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
-
-    if add_cylinder(comp, P(0, 0, -0.01), P(0, 0, 0.055), 0.012 * sx, tag + '_Well'):
+    L = _gauge_layout(e)
+    k, R, nrm, dial = L['k'], L['R'], L['normal'], L['dial']
+    nip = 0.05                      # GAUGE_NIP_LEN — 외벽 접합점 → 육각 너트
+    if add_cylinder(comp, _gauge_p(e, (0, 0, 0), k), _gauge_p(e, (0, 0, nip), k), 0.008 * k, tag + '_Well'):
         made += 1
-    if add_cylinder(comp, P(0, 0, 0.055), P(0, 0, 0.081), 0.022 * sx, tag + '_Socket'):
+    if add_cylinder(comp, _gauge_p(e, (0, 0, nip), k), _gauge_p(e, (0, 0, nip + 0.016), k), 0.017 * k, tag + '_Nut'):
         made += 1
-    if add_cylinder(comp, P(0, 0, 0.125), P(0, 0, 0.155), 0.075 * sx, tag + '_Case'):
+    if add_cylinder(comp, _gauge_p(e, (0, 0, nip + 0.016), k), _gauge_p(e, L['neck'], k), 0.010 * k, tag + '_Neck'):
         made += 1
-    if add_cylinder(comp, P(0, 0, 0.155), P(0, 0, 0.162), 0.066 * sx, tag + '_Dial'):
+    da = (dial[0] - nrm[0] * R * 0.18, dial[1] - nrm[1] * R * 0.18, dial[2] - nrm[2] * R * 0.18)
+    db = (dial[0] + nrm[0] * R * 0.18, dial[1] + nrm[1] * R * 0.18, dial[2] + nrm[2] * R * 0.18)
+    if add_cylinder(comp, _gauge_p(e, da, k), _gauge_p(e, db, k), R * k, tag + '_Case'):
         made += 1
     return made
 
 
 def build_pressure_gauge(comp, e, tag):
-    """압력계 — 니쁠 + 90° 엘보로 위로 꺾고 황동 미니 볼밸브 + **세운 다이얼** (v94)
+    """압력계 — 니쁠 + 90° 엘보로 위로 꺾고 황동 미니 볼밸브 + **세운 다이얼** (v95)
+    v95: 다이얼 Ø96mm 실물 비율 · 니쁠 끝면이 배관 외벽에 0mm 접촉 · 헤드(headRot) 회전 반영.
     수평 배관(윗면 부착)이면 곧게 위로 올라가 다이얼을 세운다."""
     made = 0
-    sx, sy, sz = _scaled(e, 0.2, 0.34, 0.16)
-    nrm = e.get('normal') or [0, 0, 1]
-    top = abs(nrm[1]) > 0.9
-    nip = 0.055
-    run = 0.075
-    R = 0.072
-
-    def P(lx, ly, lz):
-        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
-
-    if add_cylinder(comp, P(0, 0, -0.01), P(0, 0, nip), 0.011 * sx, tag + '_Nipple'):
+    L = _gauge_layout(e)
+    k, R, nrm, dial = L['k'], L['R'], L['normal'], L['dial']
+    pivot, vc, lev, neck = L['pivot'], L['valve'], L['lever'], L['neck']
+    nip = 0.05                      # GAUGE_NIP_LEN
+    if add_cylinder(comp, _gauge_p(e, (0, 0, 0), k), _gauge_p(e, (0, 0, nip), k), 0.0095 * k, tag + '_Nipple'):
         made += 1
-    if add_cylinder(comp, P(0, 0, nip), P(0, 0, nip + 0.026), 0.021 * sx, tag + '_Socket'):
+    if add_cylinder(comp, _gauge_p(e, (0, 0, nip), k), _gauge_p(e, (0, 0, nip + 0.02), k), 0.018 * k, tag + '_Socket'):
         made += 1
-    if top:
-        z0 = nip + 0.026
-        if add_cylinder(comp, P(0, 0, z0), P(0, 0, z0 + run), 0.017 * sx, tag + '_Brass'):
-            made += 1
-        if add_cylinder(comp, P(0, 0, z0 + run), P(0, 0, z0 + run + 0.026), 0.021 * sx, tag + '_BallValve'):
-            made += 1
-        if add_box(comp, P(0.03, 0, z0 + run)[0], P(0.03, 0, z0 + run)[1], P(0.03, 0, z0 + run)[2],
-                   0.058 * sx, 0.012 * sy, 0.016 * sz, e.get('rot', 0), tag + '_Lever', e.get('rmat')):
-            made += 1
-        zc = z0 + run + 0.026 + R * 0.95
-        # 다이얼 — 세워서 옆(local +X)을 본다
-        if add_cylinder(comp, P(-0.012, 0, zc), P(0.012, 0, zc), R * sx, tag + '_Case'):
+    if L['top']:
+        if add_cylinder(comp, _gauge_p(e, (0, 0, nip + 0.02), k), _gauge_p(e, (0, 0, pivot[2]), k), 0.011 * k, tag + '_Riser'):
             made += 1
     else:
-        if add_cylinder(comp, P(0, 0.018, nip + 0.026), P(0, run + 0.018, nip + 0.026), 0.015 * sx, tag + '_Brass'):
+        if add_cylinder(comp, _gauge_p(e, (0, 0, nip + 0.02), k),
+                        _gauge_p(e, (0, pivot[1], nip + 0.02), k), 0.011 * k, tag + '_Elbow'):
             made += 1
-        if add_cylinder(comp, P(0, run + 0.018, nip + 0.026), P(0, run + 0.044, nip + 0.026), 0.021 * sx, tag + '_BallValve'):
-            made += 1
-        if add_box(comp, P(0.03, run + 0.031, nip + 0.026)[0], P(0.03, run + 0.031, nip + 0.026)[1],
-                   P(0.03, run + 0.031, nip + 0.026)[2],
-                   0.058 * sx, 0.012 * sy, 0.016 * sz, e.get('rot', 0), tag + '_Lever', e.get('rmat')):
-            made += 1
-        yc = run + 0.044 + R * 0.95
-        # 다이얼 — 세워서 바깥(local +Z)을 본다
-        if add_cylinder(comp, P(0, yc, nip + 0.026 - 0.012), P(0, yc, nip + 0.026 + 0.012), R * sx, tag + '_Case'):
-            made += 1
+    vax = _norm((dial[0] - pivot[0], dial[1] - pivot[1], dial[2] - pivot[2]))
+    a = (vc[0] - vax[0] * 0.012, vc[1] - vax[1] * 0.012, vc[2] - vax[2] * 0.012)
+    b = (vc[0] + vax[0] * 0.012, vc[1] + vax[1] * 0.012, vc[2] + vax[2] * 0.012)
+    if add_cylinder(comp, _gauge_p(e, a, k), _gauge_p(e, b, k), 0.017 * k, tag + '_BallValve'):
+        made += 1
+    if add_cylinder(comp, _gauge_p(e, vc, k), _gauge_p(e, lev, k), 0.0055 * k, tag + '_Lever'):
+        made += 1
+    if add_cylinder(comp, _gauge_p(e, neck, k),
+                    _gauge_p(e, (dial[0] - nrm[0] * R * 0.18, dial[1] - nrm[1] * R * 0.18,
+                                dial[2] - nrm[2] * R * 0.18), k), 0.008 * k, tag + '_Neck'):
+        made += 1
+    da = (dial[0] - nrm[0] * R * 0.18, dial[1] - nrm[1] * R * 0.18, dial[2] - nrm[2] * R * 0.18)
+    db = (dial[0] + nrm[0] * R * 0.18, dial[1] + nrm[1] * R * 0.18, dial[2] + nrm[2] * R * 0.18)
+    if add_cylinder(comp, _gauge_p(e, da, k), _gauge_p(e, db, k), R * k, tag + '_Case'):
+        made += 1
     return made
 
 

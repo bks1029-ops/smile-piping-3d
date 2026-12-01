@@ -495,13 +495,14 @@ export const EQUIP_TYPES = {
   // 압력계(PG)와 온도계(TG)는 달리는 모습이 다르다 (v94 · 사용자 2026-12-01 `32743` 사진).
   //  · 압력계 — 니쁠 + 90° 엘보로 **위로 꺾어** 황동 미니 볼밸브(빨간 레버)를 달고 다이얼을 세운다.
   //  · 온도계 — 센서(써모웰)가 배관 속으로 들어가므로 외벽에 **직각 스템 + 원형 다이얼**로 바로 꽂는다.
+  // 계기 — 실물 다이얼 Ø75~100mm 크기. 배관 관경과 무관하게 사람 손 크기 그대로다(v95).
   gauge: {
     cat: 'instr', label: '압력계 (게이지)', short: 'PG',
-    defaults: { w: 0.2, h: 0.34, d: 0.16 }, color: '#e2e8ee',
+    defaults: { w: 0.10, h: 0.17, d: 0.10 }, color: '#e2e8ee',
   },
   thermometer: {
     cat: 'instr', label: '온도계', short: 'TG',
-    defaults: { w: 0.16, h: 0.3, d: 0.14 }, color: '#dfe6ec',
+    defaults: { w: 0.10, h: 0.17, d: 0.10 }, color: '#dfe6ec',
   },
   flow: {
     cat: 'instr', label: '유량계 (플로우미터)', short: 'FM',
@@ -564,6 +565,36 @@ export const VERTICAL_TYPES = new Set([
 export const GAUGE_TYPES = new Set(['gauge', 'thermometer']);
 export function isGaugeType(type) {
   return GAUGE_TYPES.has(type);
+}
+
+// ── 계기 크기·헤드 회전 기준값 (v95) ───────────────────────────────────────
+// 사용자 제보 `32746`·`32748`: 150A 배관에서 압력계가 가로 20cm·높이 24cm로 과대했다.
+// 실물 압력계·온도계는 다이얼 Ø75~100mm — 배관 관경과 무관하게 늘 같은 크기다.
+// 3D(builders.js)·Fusion(fusion.js)이 **같은 값**을 쓰도록 여기 한 곳에 둔다.
+export const GAUGE_SIZE = { w: 0.10, h: 0.17, d: 0.10, maxW: 0.11, maxH: 0.20, maxD: 0.11 };
+export const GAUGE_NIP_LEN = 0.05;      // 외벽 접합점 → 육각 소켓까지 니쁠 길이(m)
+export const GAUGE_NIP_PEN = 0;        // 배관 벽 안으로 들어가는 깊이(m) — 외벽에 딱 닿기만
+// 다이얼 반지름 — Ø96mm(실물 75~100mm 다이얼 가운데값).
+export const GAUGE_DIAL_R = 0.048;
+
+// 계기 크기 범위로 맞춘다 — 예전 기본값(가로 0.2·높이 0.34)으로 저장된 도면도 실물 비율로.
+export function clampGaugeSize(spec) {
+  if (!spec) return spec;
+  spec.w = round3(Math.min(GAUGE_SIZE.maxW, Math.max(0.06, num(spec.w, GAUGE_SIZE.w))));
+  spec.h = round3(Math.min(GAUGE_SIZE.maxH, Math.max(0.10, num(spec.h, GAUGE_SIZE.h))));
+  spec.d = round3(Math.min(GAUGE_SIZE.maxD, Math.max(0.06, num(spec.d, GAUGE_SIZE.d))));
+  return spec;
+}
+
+// 계기 전체 배율 — spec.w(가로)에서 뽑는다. 0.8~1.15배로 제한해 배관보다 커지지 않는다.
+export function gaugeScaleOf(spec) {
+  const w = num(spec && spec.w, GAUGE_SIZE.w);
+  return Math.max(0.8, Math.min(1.15, w / GAUGE_SIZE.w));
+}
+
+// 헤드(다이얼) 회전 각도(도) — 니쁠·스템은 그대로 두고 다이얼 케이스만 세로축 둘레로 돈다.
+export function gaugeHeadRot(spec) {
+  return norm180(num(spec && spec.headRot, 0));
 }
 
 export function isVerticalCapable(type) {
@@ -693,6 +724,64 @@ export function equipBasis(spec) {
     b = rotYM(num(spec.rot, 0));
   }
   return rollBasis(extraBasis(b, spec.yaw, spec.pitch), rollOf(spec));
+}
+
+// 계기 헤드(다이얼 케이스)가 도는 축 — **월드 수직(0,1,0)** 을 장비 자세로 되돌린 로컬 벡터.
+// gaugeBasis()는 로컬 +Z를 배관 바깥 법선에 맞추므로, 법선이 수평이면 로컬 +Y가 곧 세로축이고
+// 윗면 부착(법선 = 위)이면 로컬 +Z가 세로축이다. 어느 쪽이든 이 축 둘레로 다이얼이 돌면
+// 다이얼 면이 수평으로 돌아가 어느 자리에서 붙여도 정면으로 읽을 수 있다.
+export function gaugeHeadAxis(spec) {
+  const b = equipBasis(spec || {});
+  return [b[3], b[4], b[5]];
+}
+
+// 헤드(다이얼 케이스)가 도는 점 — 니쁠·스템 끝(밸브 위)이라 케이스만 제자리에서 돈다.
+// 단위는 m·배율 전 로컬 좌표다(builders.js가 마지막에 배율을 곱한다).
+export function gaugeHeadPivot(spec, topMount) {
+  const L = GAUGE_NIP_LEN;
+  if (spec && spec.type === 'thermometer') return [0, 0, L + 0.020];
+  return topMount ? [0, 0, L + 0.050] : [0, 0.045, L + 0.020];
+}
+
+// 벡터를 단위축 둘레로 th(라디안) 만큼 — 로드리게스 공식.
+function rotAbout(v, axis, th) {
+  const l = Math.hypot(axis[0], axis[1], axis[2]) || 1;
+  const x = axis[0] / l, y = axis[1] / l, z = axis[2] / l;
+  const c = Math.cos(th), s = Math.sin(th), k = 1 - c;
+  return [
+    (c + x * x * k) * v[0] + (x * y * k - z * s) * v[1] + (x * z * k + y * s) * v[2],
+    (y * x * k + z * s) * v[0] + (c + y * y * k) * v[1] + (y * z * k - x * s) * v[2],
+    (z * x * k - y * s) * v[0] + (z * y * k + x * s) * v[1] + (c + z * z * k) * v[2],
+  ];
+}
+
+// 계기 헤드 부품의 위치 — 피벗에서 잰 오프셋과, headRot 만큼 돌린 최종 로컬 좌표.
+// 3D(builders.js)는 피벗에 건 그룹을 같은 축·각도로 돌리고, Fusion(fusion.js)은 최종 좌표를
+// 그대로 받아 그린다 — 두 쪽 다이얼 중심·정면이 정확히 같은 자리에 온다.
+export function gaugeHeadParts(spec) {
+  const R = GAUGE_DIAL_R;
+  const top = Array.isArray(spec && spec.normal) && Math.abs(num(spec.normal[1], 0)) > 0.9;
+  const thermo = !!spec && spec.type === 'thermometer';
+  const pivot = gaugeHeadPivot(spec, top);
+  const normal = top ? [1, 0, 0] : [0, 0, 1];       // 다이얼 정면(로컬)
+  const dialOff = thermo ? [0, 0, 0.020 + R * 0.90] : (top ? [0, 0, 0.034 + R * 0.95] : [0, 0.034 + R * 0.95, 0]);
+  const neckOff = thermo ? [0, 0, 0.010] : (top ? [0, 0, 0.034] : [0, 0.034, 0]);
+  const valveOff = top ? [0, 0, 0.012] : [0, 0.012, 0];
+  const leverOff = top ? [0.026, 0, 0.012] : [0.026, 0.012, 0];
+  const th = gaugeHeadRot(spec) * Math.PI / 180;
+  const ax = gaugeHeadAxis(spec);
+  const at = (off) => {
+    if (!th) return [pivot[0] + off[0], pivot[1] + off[1], pivot[2] + off[2]];
+    const r = rotAbout(off, ax, th);
+    return [pivot[0] + r[0], pivot[1] + r[1], pivot[2] + r[2]];
+  };
+  return {
+    top, thermo, pivot, dialR: R, headRot: gaugeHeadRot(spec),
+    axis: ax, angle: th,
+    dialOff, neckOff, valveOff, leverOff, normalOff: normal,
+    dial: at(dialOff), neck: at(neckOff), valve: at(valveOff), lever: at(leverOff),
+    normal: th ? rotAbout(normal, ax, th) : normal.slice(),
+  };
 }
 
 // 장비·부속의 유로 축(월드 단위벡터) — 3축 회전까지 반영한 실제 축.
@@ -1792,21 +1881,29 @@ export function equipConnectFaces(spec) {
     const S = safetyDims(spec);
     const b = equipBasis(spec);
     const ax = { x: b[0], y: b[3], z: b[6] };         // 로컬 +X = 토출 쪽
+    const ay = { x: b[1], y: b[4], z: b[7] };         // 로컬 +Y = 위(보울·토출 플랜지 높이 축)
     const cx = num(spec.x, 0);
     const cy = num(spec.y, 0);
     const cz = num(spec.z, 0);
     return [
       {
         nid: 'inlet', label: '아래', bore: S.bore,
-        tip: { x: round3(cx), y: round3(Math.max(0, cy + S.yBot)), z: round3(cz) },
+        // 아래 입구 플랜지 바깥면 — 밸브를 좌·우로 돌려도(yaw) 플랜지 자리를 따라간다.
+        tip: {
+          x: round3(cx + ay.x * S.yBot),
+          y: round3(Math.max(0, cy + ay.y * S.yBot)),
+          z: round3(cz + ay.z * S.yBot),
+        },
         axis: { x: round3(-b[1]), y: round3(-b[4]), z: round3(-b[7]) },
       },
       {
         nid: 'outlet', label: '토출', bore: S.bore,
+        // 토출 플랜지의 **실제 중심 높이(yb)** 만큼 위로 올린 자리다 — 예전에는 그 항이 빠져
+        // 밸브 전체 중심(y=0, 본넷 부근)에서 배관이 나가 플랜지 위쪽 몸통을 뚫고 나갔다(`32754`).
         tip: {
-          x: round3(cx + ax.x * S.xOut),
-          y: round3(Math.max(0, cy + ax.y * S.xOut)),
-          z: round3(cz + ax.z * S.xOut),
+          x: round3(cx + ax.x * S.xOut + ay.x * S.yb),
+          y: round3(Math.max(0, cy + ax.y * S.xOut + ay.y * S.yb)),
+          z: round3(cz + ax.z * S.xOut + ay.z * S.yb),
         },
         axis: { x: round3(ax.x), y: round3(ax.y), z: round3(ax.z) },
       },
@@ -2899,6 +2996,11 @@ export function normalizeState(raw) {
         && e.normal.every((v) => Number.isFinite(Number(v)))) {
         const n = e.normal.map((v) => round3(Number(v)));
         if (Math.hypot(n[0], n[1], n[2]) > 1e-6) item.normal = n;
+      }
+      // 계기 크기·헤드 회전 — 실물 비율로 맞추고 다이얼을 돌려 둔 각도를 살린다(v95).
+      if (GAUGE_TYPES.has(type)) {
+        clampGaugeSize(item);
+        if (num(e.headRot, 0)) item.headRot = norm180(e.headRot);
       }
       // 진행 방향 벡터(배관 축)가 저장돼 있으면 그대로 살려 3D 회전을 다시 맞춘다.
       if (Array.isArray(e.dir) && e.dir.length === 3 && e.dir.every((v) => Number.isFinite(Number(v)))) {

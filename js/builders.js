@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims } from './store.js?v=94';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN } from './store.js?v=95';
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -475,6 +475,8 @@ function buildPanel(spec) {
 
 // ── 게이트밸브 (핸드휠 + 플랜지) ────────────────────────────────────────────
 function buildValve(spec) {
+  // 단조(A105) 연결이면 실물 단조 글로브밸브 형상으로 (v95 · 사용자 `32750`·`32752`)
+  if (isForged(spec)) return buildForgedValve(spec);
   const g = new THREE.Group();
   const bodyMat = MAT(spec.color, 0.35, 0.9);
   const darkMat = MAT('#2c3238', 0.65, 0.5);
@@ -781,6 +783,8 @@ function buildYValve(spec) {
 
 // ── 볼밸브 (바디 + 레버 핸들) ─────────────────────────────
 function buildBall(spec) {
+  // 단조(A105) 볼밸브는 흑철 몸통 + 소켓 보스 + 레버 (v95)
+  if (isForged(spec)) return buildForgedBall(spec);
   const g = new THREE.Group();
   const bodyMat = MAT(spec.color, 0.35, 0.8);
   const steel = MAT('#9aa3ab', 0.35, 0.85);
@@ -804,6 +808,145 @@ function buildBall(spec) {
   add(g, cyl(0.026, 0.03, 12), dark, 0, 0.148, 0);
 
   g.scale.set(spec.w / 0.234, spec.h / 0.34, spec.d / 0.24);
+  return g;
+}
+
+// ── 단조 밸브 (A105 · CLASS 800) ────────────────────────────────────────────
+// 사용자 제보(`32750`)·실물 사진(`32752` — A105 단조 글로브밸브 나사식(PT) CLASS 800):
+//  예전에는 은색 뭉툭한 캡 하나라 단조밸브로 보이지 않았다. 실물 특징 그대로 그린다 —
+//   · 진한 흑철/단조색 몸통(#33383f 안팎)          · 양 끝 두꺼운 소켓(PT 나사) 보스
+//   · 4볼트 타원 본넷 플랜지                        · 요크·패킹 글랜드 볼트
+//   · 상단 원형(타원) 핸드휠 — 단조 **볼밸브는 실물처럼 레버** 그대로
+//  양 끝 보스의 **바깥면이 접합면(±w/2)** 과 정확히 같다 — 배관·니쁠과 0mm로 맞물린다.
+function forgedBodyMat(spec) {
+  const c = String((spec && spec.color) || '');
+  const m = /^#([0-9a-f]{6})$/i.exec(c);
+  if (!m) return MAT('#33383f', 0.62, 0.55);
+  const v = parseInt(m[1], 16);
+  const r = (v >> 16) & 255, g = (v >> 8) & 255, b = v & 255;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  // 기본 회색(#cfd4d8·#d8dde2)은 단조 흑철색으로, 사용자가 고른 어두운 색은 그대로.
+  return lum > 0.55 ? MAT('#33383f', 0.62, 0.55) : MAT(c, 0.62, 0.55);
+}
+
+// 단조 소켓 보스 — 끝면이 접합면(±half)에 딱 맞고 **안쪽으로만** 자란다.
+function forgedBoss(parent, sx, half, r, bodyMat, darkMat) {
+  const L = Math.min(half * 0.55, Math.max(0.025, r * 1.15));
+  const x = sx * half;
+  const RX = Math.PI / 2;                       // 원통 축을 X로 눕힌다
+  // 소켓 몸통 — 끝면(접합면) → 안쪽
+  const bossMain = add(parent, cyl(r, L, 22), bodyMat, x - sx * L / 2, 0, 0, 0, 0, RX);
+  bossMain.userData.forgedBoss = { face: x, r, L };   // 검증용 — 끝면이 접합면(±w/2)과 같은가
+  // 끝 칼라 — 접합면 바로 안쪽의 두꺼운 소켓 입구
+  const bossLip = add(parent, cyl(r * 1.14, L * 0.16, 22), bodyMat, x - sx * L * 0.08, 0, 0, 0, 0, RX);
+  bossLip.userData.forgedBoss = { face: x, r, L };
+  // 나사부 링 + 육각 조임부
+  add(parent, cyl(r * 1.02, L * 0.18, 22), darkMat, x - sx * L * 0.30, 0, 0, 0, 0, RX);
+  add(parent, cyl(r * 1.08, L * 0.22, 6), darkMat, x - sx * L * 0.62, 0, 0, 0, 0, RX);
+  return L;
+}
+
+function buildForgedValve(spec) {
+  const g = new THREE.Group();
+  const bodyMat = forgedBodyMat(spec);
+  const darkMat = MAT('#20252b', 0.68, 0.42);
+  const steel = MAT('#8b939b', 0.42, 0.82);
+  const half = Math.max(0.03, Math.abs(Number(spec.w) || 0.264) / 2);   // 접합면 = ±half
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const od = boreOd(bore);
+  const rb = Math.max(0.026, Math.min(0.60 * half, 0.66 * od));         // 몸통 반지름
+  const bossR = rb * 0.80;
+  const bossL = Math.min(half * 0.55, Math.max(0.025, bossR * 1.15));
+
+  // ① 몸통 — 가운데가 둥근 단조 바디(살짝 길쭉하게)
+  const ball = add(g, sphere(rb, 22), bodyMat, 0, 0, 0);
+  ball.scale.set(1.18, 0.92, 0.96);
+  // ② 몸통 ↔ 보스 목
+  const x0 = Math.min(rb * 0.62, Math.max(0.01, half - bossL));
+  const neckL = Math.max(0.01, half - bossL - x0);
+  [-1, 1].forEach((sx) => {
+    add(g, cyl(rb * 0.70, neckL, 22), bodyMat, sx * (x0 + neckL / 2), 0, 0, 0, 0, Math.PI / 2);
+    forgedBoss(g, sx, half, bossR, bodyMat, darkMat);
+  });
+
+  // ③ 본넷 플랜지 — 위에서 보면 길쭉한 타원판 + 4볼트
+  const yBon = rb * 0.72;
+  const tB = Math.max(0.010, rb * 0.15);
+  const Rb = rb * 1.02;
+  const plate = add(g, cyl2(Rb, Rb * 1.03, tB, 22), bodyMat, 0, yBon, 0);
+  plate.scale.set(1.18, 1, 0.74);
+  const plate2 = add(g, cyl2(Rb * 0.78, Rb * 0.80, tB * 0.9, 18), bodyMat, 0, yBon + tB * 0.9, 0);
+  plate2.scale.set(1, 1, 0.86);
+  const boltR = Math.max(0.0045, rb * 0.075);
+  [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sx, sz]) => {
+    add(g, cyl(boltR, tB * 1.5, 6), darkMat, sx * Rb * 0.72, yBon + tB * 0.75, sz * Rb * 0.46);
+    add(g, cyl(boltR * 0.78, tB * 0.5, 6), steel, sx * Rb * 0.72, yBon + tB * 1.62, sz * Rb * 0.46);
+  });
+
+  // ④ 요크(두 기둥) · 패킹 글랜드 · 스템
+  const yBonTop = yBon + tB * 1.35;
+  const rodR = Math.max(0.005, rb * 0.085);
+  const rodX = rb * 0.46;
+  const yokeTop = yBonTop + rb * 1.45;
+  [-1, 1].forEach((sx) => {
+    addTube(g, [sx * rodX, yBonTop, 0], [sx * rodX, yokeTop - tB * 0.5, 0], rodR, bodyMat, 10);
+  });
+  // 글랜드 받침 판 + 조임 너트
+  add(g, box(rodX * 2.9, tB * 0.8, rodX * 2.2), bodyMat, 0, yokeTop - tB * 0.4, 0);
+  add(g, cyl(rb * 0.24, tB * 1.0, 6), darkMat, 0, yokeTop, 0);
+  add(g, cyl(rb * 0.10, tB * 0.9, 10), steel, 0, yokeTop + tB * 0.5, 0);
+
+  // ⑤ 스템 · 상단 핸드휠(타원)
+  const yWheel = yokeTop + rb * 0.62;
+  add(g, cyl(rb * 0.085, Math.max(0.01, yWheel - yBonTop), 10), steel, 0, (yWheel + yBonTop) / 2, 0);
+  const hwR = rb * 1.72;
+  const hwT = Math.max(0.005, rb * 0.095);
+  const wheel = add(g, torus(hwR, hwT), darkMat, 0, yWheel, 0, Math.PI / 2, 0, 0);
+  wheel.scale.set(1.16, 1, 0.86);
+  for (let i = 0; i < 3; i += 1) {
+    add(g, box(hwR * 1.92, hwT * 0.7, hwT * 1.1), darkMat, 0, yWheel, 0, 0, (Math.PI / 3) * i, 0);
+  }
+  add(g, cyl(rb * 0.26, rb * 0.22, 14), darkMat, 0, yWheel, 0);
+
+  // 키(height) — 실물 비율을 유지한 채 spec.h 쪽으로만 살짝 늘린다.
+  const hNat = yWheel + hwT * 1.2;
+  const hWant = Math.max(0.08, Math.abs(Number(spec.h) || hNat));
+  const sy = Math.max(0.75, Math.min(1.45, hWant / hNat));
+  const dz = Math.max(0.85, Math.min(1.15, Math.abs(Number(spec.d) || 2 * rb) / (2 * rb)));
+  g.scale.set(1, sy, dz);
+  return g;
+}
+
+// 단조 볼밸브 — 몸체·소켓은 단조 그대로, 손잡이는 실물처럼 **레버**.
+function buildForgedBall(spec) {
+  const g = new THREE.Group();
+  const bodyMat = forgedBodyMat(spec);
+  const darkMat = MAT('#20252b', 0.68, 0.42);
+  const steel = MAT('#8b939b', 0.42, 0.82);
+  const red = MAT('#c0392b', 0.45, 0.35);
+  const half = Math.max(0.03, Math.abs(Number(spec.w) || 0.234) / 2);
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const od = boreOd(bore);
+  const rb = Math.max(0.024, Math.min(half * 0.66, 0.78 * od));
+
+  const ball = add(g, sphere(rb, 20), bodyMat, 0, 0, 0);
+  ball.scale.set(1.1, 0.96, 0.96);
+  add(g, cyl(rb * 0.82, half * 0.9, 22), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2);
+  const bossR = rb * 0.86;
+  [-1, 1].forEach((sx) => forgedBoss(g, sx, half, bossR, bodyMat, darkMat));
+
+  // 스템·레버 — 세워 놓은 밸브(수직 유로)에서는 레버를 옆(Z)으로 뉜다.
+  add(g, cyl(rb * 0.32, rb * 0.5, 14), bodyMat, 0, rb * 0.88, 0);
+  add(g, cyl(rb * 0.20, rb * 0.45, 12), steel, 0, rb * 1.25, 0);
+  const verticalFlow = spec.axis === 'y' || (Array.isArray(spec.dir) && spec.dir.length === 3
+    && Math.abs(Number(spec.dir[1]) || 0) > 0.95 * (Math.hypot(...spec.dir.map(Number)) || 1));
+  const leverY = rb * 1.52;
+  add(g, cyl(rb * 0.30, rb * 0.26, 12), darkMat, 0, leverY, 0);
+  if (verticalFlow) {
+    add(g, box(rb * 0.28, rb * 0.18, rb * 3.2), red, 0, leverY, rb * 1.5);
+  } else {
+    add(g, box(rb * 3.2, rb * 0.18, rb * 0.28), red, rb * 1.5, leverY, 0);
+  }
   return g;
 }
 
@@ -1216,12 +1359,13 @@ function buildSupport(spec) {
 // ── 계기 (압력계 · 온도계) ──────────────────────────────────────────────────
 // 로컬 규약 — 배관에 꽂히는 방향을 여기 한 곳에서 정한다(store.js attachGaugeToPipe·gaugeBasis와 짝):
 //  · 원점(0,0,0) = 배관 외벽에 닿는 접합점
-//  · −Z = 니쁠이 배관 속으로 들어가는 방향 (니쁠 끝이 벽 안 GAUGE_NIP_PEN만큼 꽂힌다)
-//  · +Z = 배관 바깥 법선 (니쁠이 나가는 쪽) · +Y = 12시(월드 위쪽에 가장 가까운 방향)
-// buildEquipment가 로컬 +Z를 spec.normal 에 맞추므로 니쁠은 언제나 배관 중심을 향해
-// 직각으로 꽂힌다. v94에서 압력계와 온도계를 **다른 모양**으로 나눴다 (사용자 `32743` 사진).
-const GAUGE_NIP_LEN = 0.055;   // 외벽 접합점 → 육각 소켓까지 니쁠 길이(m)
-const GAUGE_NIP_PEN = 0.01;    // 니쁠이 배관 벽 안으로 들어가는 깊이(m)
+//  · −Z = 니쁠이 배관 속으로 들어가는 방향 · +Z = 배관 바깥 법선
+//  · +Y = 12시(월드 위쪽에 가장 가까운 방향)
+// buildEquipment가 로컬 +Z를 spec.normal 에 맞추므로 니쁠은 언제나 배관 중심을 향해 직각으로 꽂힌다.
+// v94에서 압력계와 온도계를 **다른 모양**으로 나눴고(사용자 `32743` 사진),
+// v95에서 실물 비율로 전체를 줄이고(다이얼 Ø96mm) 니쁠·스템 끝면이 배관 외벽에 **0mm**로 닿게 했으며
+// 헤드(다이얼)만 따로 돌리는 `headRot` 을 넣었다(사용자 `32746`·`32748`).
+const GAUGE_PEN = GAUGE_NIP_PEN;    // 배관 벽 안으로 들어가는 깊이 (v95 — 0mm 접촉)
 
 // 다이얼 한 장 — center에 놓고 면이 normal 을 본다. (원판 + 테두리 + 흰 면 + 눈금판 + 바늘)
 function gaugeDial(parent, center, normal, R, caseMat, faceMat, dark, steel) {
@@ -1229,7 +1373,7 @@ function gaugeDial(parent, center, normal, R, caseMat, faceMat, dark, steel) {
   d.position.set(center.x, center.y, center.z);
   d.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal.clone().normalize());
   add(d, cyl(R, R * 0.36, 30), caseMat, 0, 0, 0, Math.PI / 2, 0, 0);
-  add(d, torus(R * 0.97, R * 0.10), steel, 0, 0, R * 0.17, 0, 0, 0);
+  add(d, torus(R * 0.97, R * 0.09), steel, 0, 0, R * 0.17, 0, 0, 0);
   add(d, cyl(R * 0.86, R * 0.06, 30), faceMat, 0, 0, R * 0.19, Math.PI / 2, 0, 0);
   add(d, cyl(R * 0.60, R * 0.03, 26), MAT('#dfe7ee', 0.6, 0.05), 0, 0, R * 0.205, Math.PI / 2, 0, 0);
   add(d, box(R * 0.66, R * 0.06, R * 0.03), dark, R * 0.10, 0, R * 0.22, 0, 0, -0.5);
@@ -1238,8 +1382,21 @@ function gaugeDial(parent, center, normal, R, caseMat, faceMat, dark, steel) {
   return d;
 }
 
+// 헤드(다이얼 케이스) 그룹 — 피벗에 걸고 headRot 만큼 돌린다.
+//  · store.js gaugeHeadParts()가 같은 피벗·축·각도로 최종 좌표를 계산한다(Fusion 내보내기와 1:1).
+function gaugeHeadGroup(g, spec, layout) {
+  const head = new THREE.Group();
+  head.position.set(layout.pivot[0], layout.pivot[1], layout.pivot[2]);
+  g.add(head);
+  if (layout.angle) {
+    const ax = new THREE.Vector3(layout.axis[0], layout.axis[1], layout.axis[2]);
+    if (ax.lengthSq() > 1e-9) head.rotateOnAxis(ax.normalize(), layout.angle);
+  }
+  return head;
+}
+
 // ── 온도계 (TG) ────────────────────────────────────────────────────────────
-// 센서(써모웰)가 배관 **속으로** 들어가는 계기라 배관 외벽에 직각 스템 + 원형 다이얼로 바로 붙는다.
+// 써모웰(스템)이 배관 외벽에 닿는 자리에서 직각으로 뻗고, 그 끝에 원형 다이얼이 선다.
 // (압력계처럼 사이폰관·볼밸브로 세우지 않는다 — v94)
 function buildThermometer(spec) {
   const g = new THREE.Group();
@@ -1247,31 +1404,30 @@ function buildThermometer(spec) {
   const steel = MAT('#9aa3ab', 0.35, 0.85);
   const faceMat = MAT('#f2f6fa', 0.5, 0.05);
   const dark = MAT('#1e242a', 0.6, 0.3);
+  const L = GAUGE_NIP_LEN;
+  const pen = GAUGE_PEN;
+  const layout = gaugeHeadParts(spec);
+  const R = layout.dialR;
 
-  // 크기 배율 (기본 0.16×0.3×0.14 = 다이얼 150mm + 스탠드오프)
-  const sx = Math.max(0.4, (Number(spec.w) || 0.16) / 0.16);
-  const sy = Math.max(0.4, (Number(spec.h) || 0.3) / 0.3);
-  const sz = Math.max(0.4, (Number(spec.d) || 0.14) / 0.14);
+  // ① 써모웰 — 끝면이 배관 외벽(0)에 0mm로 닿고 바깥으로만 뻗는다.
+  add(g, cyl(0.008, L + pen, 14), steel, 0, 0, (L - pen) / 2, Math.PI / 2, 0, 0);
+  // ② 육각 너트 · 목 — 배관 벽 바로 앞
+  add(g, cyl(0.017, 0.016, 6), steel, 0, 0, L + 0.008, Math.PI / 2, 0, 0);
+  add(g, cyl(0.010, 0.016, 16), steel, 0, 0, L + 0.026, Math.PI / 2, 0, 0);
 
-  // 써모웰 — 배관 벽을 뚫고 들어가는 센서 보스 + 육각 너트 + 목
-  const pen = GAUGE_NIP_PEN / sz;
-  add(g, cyl(0.012, (GAUGE_NIP_LEN + pen), 14), steel, 0, 0, (GAUGE_NIP_LEN - pen) / 2, Math.PI / 2, 0, 0);
-  add(g, cyl(0.022, 0.026, 6), steel, 0, 0, GAUGE_NIP_LEN + 0.013, Math.PI / 2, 0, 0);
-  add(g, cyl(0.034, 0.03, 18), caseMat, 0, 0, GAUGE_NIP_LEN + 0.04, Math.PI / 2, 0, 0);
-  // 다이얼 — 옆면(수직관)이면 배관 바깥(+Z)을 보고 서고,
-  // 윗면(수평관)이면 눕지 않고 **세워서** 옆을 본다(눕힌 다이얼은 읽을 수 없다).
-  const nY = Array.isArray(spec.normal) ? Math.abs(Number(spec.normal[1]) || 0) : 0;
-  const topMount = nY > 0.9;
-  const R = 0.075;
-  if (topMount) {
-    add(g, cyl(0.013, 0.05, 12), steel, 0, 0, GAUGE_NIP_LEN + 0.09, Math.PI / 2, 0, 0);
-    gaugeDial(g, { x: 0, y: 0, z: 0.13 + R * 0.92 }, new THREE.Vector3(1, 0, 0), R, caseMat, faceMat, dark, steel);
-  } else {
-    gaugeDial(g, { x: 0, y: 0, z: 0.148 }, new THREE.Vector3(0, 0, 1), R, caseMat, faceMat, dark, steel);
-  }
+  // ③ 헤드 — 목 끝을 피벗으로 다이얼 케이스만 돈다(headRot)
+  const head = gaugeHeadGroup(g, spec, layout);
+  const nOff = layout.neckOff;
+  // 목은 언제나 로컬 +Z(배관 바깥) 방향 — 윗면 부착도 스템 방향 그대로다.
+  add(head, cyl(0.011, 0.024, 16), steel, nOff[0], nOff[1], nOff[2], Math.PI / 2, 0, 0);
+  const dOff = layout.dialOff;
+  gaugeDial(head, { x: dOff[0], y: dOff[1], z: dOff[2] },
+    new THREE.Vector3(layout.normalOff[0], layout.normalOff[1], layout.normalOff[2]),
+    R, caseMat, faceMat, dark, steel);
 
-  g.scale.set(sx, sy, sz);
-  g.userData.nipple = { len: GAUGE_NIP_LEN, pen: GAUGE_NIP_PEN };   // 검증용
+  g.scale.setScalar(gaugeScaleOf(spec));
+  g.userData.nipple = { len: GAUGE_NIP_LEN, pen: GAUGE_PEN };   // 검증용
+  g.userData.gauge = { type: 'thermometer', topMount: layout.top, dialR: R, headRot: layout.headRot };
   return g;
 }
 
@@ -1290,56 +1446,46 @@ function buildPressureGauge(spec) {
   const faceMat = MAT('#f2f6fa', 0.5, 0.05);
   const dark = MAT('#1e242a', 0.6, 0.3);
   const red = MAT('#c0392b', 0.45, 0.35);
+  const L = GAUGE_NIP_LEN;
+  const pen = GAUGE_PEN;
+  const layout = gaugeHeadParts(spec);
+  const R = layout.dialR;
+  const topMount = layout.top;
 
-  const k = Math.max(0.55, Math.min(1.8, (Number(spec.w) || 0.2) / 0.2));
-  const R = 0.072;                                    // 다이얼 반지름(기본 144mm 다이얼)
+  // ① 니쁠 — 배관 외벽(0)에 끝면이 딱 닿고 바깥(+Z)으로만 뻗는다.
+  add(g, cyl(0.0095, L + pen, 14), steel, 0, 0, (L - pen) / 2, Math.PI / 2, 0, 0);
+  // ② 육각 소켓 — 배관 벽 바로 앞
+  add(g, cyl(0.018, 0.020, 6), steel, 0, 0, L + 0.010, Math.PI / 2, 0, 0);
 
-  // ① 니쁠 — 배관 벽에서 바깥(+Z)으로. 들어가는 깊이는 배율과 무관하게 10mm.
-  const pen = GAUGE_NIP_PEN;
-  const nipLen = GAUGE_NIP_LEN + pen;
-  add(g, cyl(0.011, nipLen, 14), steel, 0, 0, (GAUGE_NIP_LEN - pen) / 2, Math.PI / 2, 0, 0);
-  // 육각 소켓
-  add(g, cyl(0.021, 0.026, 6), steel, 0, 0, GAUGE_NIP_LEN + 0.013, Math.PI / 2, 0, 0);
-
-  // ② 부착 방향 — 옆면(수직 배관)이면 위(+Y)로 꺾고, 윗면(수평 배관)이면 그대로 위로 간다.
-  const nY = Array.isArray(spec.normal) ? Math.abs(Number(spec.normal[1]) || 0) : 0;
-  const topMount = nY > 0.9;            // 수평 배관 윗면에 붙은 경우(법선 = 위)
-  const runLen = 0.075;                 // 엘보~볼밸브 사이 수직 구간
-
+  // ③ 부착 방향 — 옆면(수직 배관)이면 위(+Y)로 꺾고, 윗면(수평 배관)이면 그대로 위로 간다.
   if (topMount) {
-    // ③ 위로 곧게 — 니쁠 위에 바로 황동 미니 볼밸브
-    add(g, cyl(0.017, runLen, 16), brass, 0, 0, GAUGE_NIP_LEN + 0.026 + runLen / 2, Math.PI / 2, 0, 0);
+    add(g, cyl(0.011, 0.030, 16), brass, 0, 0, L + 0.020 + 0.015, Math.PI / 2, 0, 0);
   } else {
-    // ③ 90° 엘보 — 바깥(+Z)에서 위(+Y)로 꺾는다 (곡관 + 육각 이음)
-    add(g, sphere(0.019, 14), brass, 0, 0, GAUGE_NIP_LEN + 0.026);
-    add(g, cyl(0.015, runLen, 16), brass, 0, runLen / 2 + 0.018, GAUGE_NIP_LEN + 0.026);
+    // 90° 엘보 — 바깥(+Z)에서 위(+Y)로 꺾는다 (황동 구 + 목)
+    add(g, sphere(0.014, 14), brass, 0, 0, L + 0.020);
+    add(g, cyl(0.011, 0.045, 16), brass, 0, 0.0225, L + 0.020);
   }
-  // 볼밸브 몸통 — 그 구간의 끝(황동 육각 + 빨간 레버)
-  const runTop = topMount
-    ? new THREE.Vector3(0, 0, GAUGE_NIP_LEN + 0.026 + runLen)
-    : new THREE.Vector3(0, runLen + 0.018, GAUGE_NIP_LEN + 0.026);
-  const valveAt = runTop.clone();
-  add(g, cyl(0.021, 0.026, 6), brass, valveAt.x, valveAt.y, valveAt.z, topMount ? Math.PI / 2 : 0, 0, 0);
+
+  // ④ 헤드 — 볼밸브·레버·다이얼. 피벗(밸브 위)을 중심으로 headRot 만큼 돈다.
+  const head = gaugeHeadGroup(g, spec, layout);
+  const vOff = layout.valveOff;
+  add(head, cyl(0.017, 0.024, 6), brass, vOff[0], vOff[1], vOff[2],
+    topMount ? Math.PI / 2 : 0, 0, 0);
   // 레버 — 빨간 막대. 다이얼 바로 밑에서 옆으로 뻗는다(실물 사진과 같이).
-  add(g, box(0.058, 0.012, 0.016), red, 0.03, topMount ? 0 : valveAt.y, valveAt.z, 0, 0, 0);
-  add(g, cyl(0.008, 0.014, 8), red, valveAt.x, valveAt.y, valveAt.z, topMount ? Math.PI / 2 : 0, 0, 0);
-
-  // ④ 다이얼 — 세워서. 밑동이 볼밸브 위에 앉는다(중심 = 밸브 끝 + 반지름).
-  const dialC = topMount
-    ? new THREE.Vector3(0, 0, valveAt.z + R * 0.95)
-    : new THREE.Vector3(0, valveAt.y + R * 0.95, valveAt.z);
-  const dialN = topMount ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+  const lOff = layout.leverOff;
+  add(head, box(0.05, 0.010, 0.013), red, lOff[0], lOff[1], lOff[2]);
   // 목(다이얼 밑동 → 케이스)
-  if (topMount) {
-    add(g, cyl(0.011, R * 0.5, 12), steel, 0, 0, valveAt.z + R * 0.35, Math.PI / 2, 0, 0);
-  } else {
-    add(g, cyl(0.011, R * 0.5, 12), steel, 0, valveAt.y + R * 0.35, valveAt.z);
-  }
-  gaugeDial(g, dialC, dialN, R, caseMat, faceMat, dark, steel);
+  const nOff = layout.neckOff;
+  add(head, cyl(0.008, 0.020, 12), steel, nOff[0], nOff[1], nOff[2], topMount ? Math.PI / 2 : 0, 0, 0);
+  const dOff = layout.dialOff;
+  gaugeDial(head, { x: dOff[0], y: dOff[1], z: dOff[2] },
+    new THREE.Vector3(layout.normalOff[0], layout.normalOff[1], layout.normalOff[2]),
+    R, caseMat, faceMat, dark, steel);
 
-  g.scale.setScalar(k);
-  g.userData.nipple = { len: GAUGE_NIP_LEN, pen: GAUGE_NIP_PEN };   // 검증용
-  g.userData.pressure = { topMount, runLen, dialR: R };
+  g.scale.setScalar(gaugeScaleOf(spec));
+  g.userData.nipple = { len: GAUGE_NIP_LEN, pen: GAUGE_PEN };   // 검증용
+  g.userData.pressure = { topMount, dialR: R, headRot: layout.headRot };
+  g.userData.gauge = { type: 'gauge', topMount, dialR: R, headRot: layout.headRot };
   return g;
 }
 

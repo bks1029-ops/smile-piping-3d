@@ -27,7 +27,7 @@ from playwright.sync_api import sync_playwright
 PORT = 8798
 ROOT = '/workspace/projects/smile-piping-3d'
 BASE = f'http://127.0.0.1:{PORT}/'
-VER = '94'
+VER = '95'
 results = []
 T0 = [0.0]
 
@@ -287,14 +287,14 @@ def main():
         page.wait_for_timeout(900)
         page.evaluate("""async () => { const a = window.__app;
           a.__THREE = await import('three');
-          a.__store = await import('./js/store.js?v=94'); }""")
+          a.__store = await import('./js/store.js?v=95'); }""")
         dismiss(page)
 
         vtag = page.evaluate("""() => ({
-          css: !!document.querySelector('link[href*="style.css?v=94"]'),
-          js: !!document.querySelector('script[src*="main.js?v=94"]'),
+          css: !!document.querySelector('link[href*="style.css?v=95"]'),
+          js: !!document.querySelector('script[src*="main.js?v=95"]'),
         })""")
-        check('캐시 버스터 ?v=94 (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
+        check('캐시 버스터 ?v=95 (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
 
         # ── ① 45° 조이스틱 단순화 ───────────────────────────────────────
         pad = page.evaluate(PAD_INFO)
@@ -692,7 +692,7 @@ def main():
         page2.wait_for_function('window.__app && window.__app.state', timeout=30000)
         page2.wait_for_timeout(900)
         page2.evaluate("""async () => { const a = window.__app;
-          a.__THREE = await import('three'); a.__store = await import('./js/store.js?v=94'); }""")
+          a.__THREE = await import('three'); a.__store = await import('./js/store.js?v=95'); }""")
         dismiss(page2)
         pad2 = page2.evaluate(PAD_INFO)
         check('① 데스크톱도 45° 서브 바 없음 · 방향 버튼 그대로',

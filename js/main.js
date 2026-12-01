@@ -19,14 +19,14 @@ import {
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES,
-} from './store.js?v=94';
-import { buildScene } from './builders.js?v=94';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=94';
-import { buildOBJ } from './obj.js?v=94';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=94';
-import { parseCommand, CMD_HELP } from './cmd.js?v=94';
-import { buildDimItems } from './dims.js?v=94';
-import { buildAiImageParts } from './zoom.js?v=94';
+} from './store.js?v=95';
+import { buildScene } from './builders.js?v=95';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=95';
+import { buildOBJ } from './obj.js?v=95';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=95';
+import { parseCommand, CMD_HELP } from './cmd.js?v=95';
+import { buildDimItems } from './dims.js?v=95';
+import { buildAiImageParts } from './zoom.js?v=95';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -5111,6 +5111,7 @@ class App {
       body.innerHTML = `
         ${this.selToolsRow()}
         ${this.rot3Field(spec)}
+        ${this.gaugeHeadFields(spec)}
         <label class="field">이름<input type="text" data-f="name" value="${esc(spec.name)}"></label>
         ${this.boreFields(spec)}
         ${this.connField(spec)}
@@ -5571,6 +5572,27 @@ class App {
   // ── 3축 회전 — 모든 장비·부속 공통(좌·우 / 위·아래 / 축) ───────────────
   // 키보드가 올라오지 않는 버튼만 쓴다. 속성 창 맨 위에 둔다.
   // (2026-11-25 `31577` — "모든걸 회전할 수 있게 … 좌 우 위 아래 회전 기능을 넣는거야")
+  // ── 계기 헤드(다이얼) 회전 — 니쁠·스템은 그대로, 케이스만 세로축 둘레로 (v95) ──────
+  // 사용자 요청(`32746`·`32748`): "우측면에 부착하면 헤드부분도 돌릴수 있게 해주고"
+  //  · 배관 우측·좌측·뒤쪽 어디에 달아도 다이얼 면을 원하는 쪽(정면)으로 돌려 읽는다.
+  //  · 니쁠·스템이 박힌 자리·방향은 그대로라 배관과의 0mm 접촉이 흔들리지 않는다.
+  gaugeHeadFields(spec) {
+    if (!GAUGE_TYPES.has(spec.type)) return '';
+    const deg = norm180(spec.headRot);
+    const btn = (d, label, title) => `<button type="button" class="noz-chip${d === deg ? ' on' : ''}"
+            data-act="grot" data-d="${d}" title="${title}">${label}</button>`;
+    return `
+        <div class="prop-section">🔄 헤드(다이얼) 회전 <span class="rot3-now">지금 ${deg}°</span></div>
+        <div class="noz-presets">
+          ${btn(norm180(deg - 90), '↺ -90°', '다이얼 케이스를 왼쪽으로 90° (옆면 부착을 정면으로)')}
+          ${btn(norm180(deg - 45), '↺ -45°', '다이얼 케이스를 왼쪽으로 45°')}
+          ${btn(norm180(deg + 45), '↻ +45°', '다이얼 케이스를 오른쪽으로 45°')}
+          ${btn(norm180(deg + 90), '↻ +90°', '다이얼 케이스를 오른쪽으로 90°')}
+          ${deg ? btn(0, '0° 초기화', '다이얼을 처음 자리로') : ''}
+        </div>
+        <p class="hint">니쁠·스템이 박힌 자리와 방향은 그대로 — <b>다이얼 케이스만</b> 세로축 둘레로 돌아 배관 우측·뒤쪽에 달아도 정면으로 읽을 수 있습니다. 저장·불러오기·퓨전360 내보내기에도 그대로 반영됩니다.</p>`;
+  }
+
   rot3Field(spec) {
     const yaw = norm180(spec.yaw);
     const pitch = norm180(spec.pitch);
@@ -10831,6 +10853,16 @@ class App {
         }
         // 배관 축에 맞춰 놓인 부속도 회전값을 직접 바꾸면 진행 방향을 풀고 축 기준(수평)으로 돌린다.
         if (t.dataset.f === 'rot') delete spec.dir;
+        // 계기 — 가로를 바꾸면 높이·폭도 같은 비율로 커진다(다이얼은 언제나 동그랗다, v95).
+        if (t.dataset.f === 'w' && GAUGE_TYPES.has(spec.type)) {
+          const ratio = Math.max(0.05, v) / Math.max(0.01, Number(spec.w) || 0.1);
+          spec.w = v;
+          spec.h = Math.round((Number(spec.h) || 0.17) * ratio * 1000) / 1000;
+          spec.d = Math.round((Number(spec.d) || 0.10) * ratio * 1000) / 1000;
+          this.refreshScene();
+          this.renderProps();
+          return;
+        }
         // 길이(가로)를 바꾸면 몸체가 양쪽으로 커져 연결부를 파고들 수 있다 — 물린 면 고정.
         if (t.dataset.f === 'w' && spec.kind !== 'pipe') {
           this.resizeKeepingMate(spec, () => { spec.w = v; });
@@ -10976,6 +11008,18 @@ class App {
         this.toast(spec.yflip
           ? '⇄ Y가지를 반대쪽(하류)으로 뒤집었습니다 — 배관 유로·관경은 그대로입니다'
           : '⇄ Y가지를 원래 방향으로 되돌렸습니다 — 배관 유로·관경은 그대로입니다');
+      }
+      else if (act === 'grot') {
+        // 계기 헤드(다이얼) 회전 — 니쁠·스템·배관 접촉은 그대로 두고 케이스만 돈다(v95).
+        if (!GAUGE_TYPES.has(spec.type)) return;
+        const d = Number(btn.dataset.d);
+        const next = Number.isFinite(d) ? norm180(d) : 0;
+        if (next === norm180(spec.headRot)) return;
+        this.pushUndo('다이얼 돌리기');
+        if (next) spec.headRot = next; else delete spec.headRot;
+        this.refreshScene();
+        this.renderProps();
+        this.toast(`🔄 다이얼 ${next}° — 니쁠·스템과 배관 접촉은 그대로입니다`);
       }
       else if (act === 'hrot') {
         // 핸들 방향 — 유로·플랜지·몸체는 그대로 두고 손잡이만 관 축 둘레로 돈다.

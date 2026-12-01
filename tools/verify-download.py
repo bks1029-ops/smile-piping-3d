@@ -101,12 +101,12 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844, url=URL):
         check(f'[{tag}] 가로 넘침 0', m['doc']['scrollW'] <= m['doc']['clientW'] + 0 and not m['overflow'],
               f'scrollW={m["doc"]["scrollW"]} clientW={m["doc"]["clientW"]} over={m["overflow"]}')
         check(f'[{tag}] 앱 아이콘 로드', m['icon']['w'] == 512 and m['icon']['h'] == 512, str(m['icon']))
-        check('[apk] href/download/type', m['apk']['href'] == './downloads/easypipe-v1.0.6.apk'
-              and m['apk']['download'] == '이지배관-v1.0.6.apk'
+        check('[apk] href/download/type', m['apk']['href'] == './downloads/easypipe-v1.0.7.apk'
+              and m['apk']['download'] == '이지배관-v1.0.7.apk'
               and m['apk']['type'] == 'application/vnd.android.package-archive', str(m['apk']))
         check('[web] 링크', m['web']['href'] == 'https://bks1029-ops.github.io/smile-piping-3d/', m['web']['href'])
-        check(f'[{tag}] 버전 표기 v1.0.6', m['apkVer'] == 'v1.0.6 · 5.2MB · Android 8.0 이상'
-              and m['metaVer'] == '최신 v1.0.6', f"apk={m['apkVer']!r} meta={m['metaVer']!r}")
+        check(f'[{tag}] 버전 표기 v1.0.7', m['apkVer'] == 'v1.0.7 · 5.3MB · Android 8.0 이상'
+              and m['metaVer'] == '최신 v1.0.7', f"apk={m['apkVer']!r} meta={m['metaVer']!r}")
         if tag == 'android':
             check('[android] apk 버튼 강조 + 이 기기 태그', m['primary'] == ['apkBtn']
                   and dict((a, (b2, c)) for a, b2, c in m['fit'])['apkBtn'][0] != 'none',
@@ -136,7 +136,7 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844, url=URL):
             pg.evaluate("document.getElementById('apkBtn').click()")
             pg.wait_for_timeout(300)
             note = pg.evaluate("() => { const n=document.getElementById('dlNote'); return n ? n.innerText : null; }")
-            check('[android] 다운로드 안내 문구 표시', bool(note) and '이지배관-v1.0.6.apk' in (note or ''), str(note))
+            check('[android] 다운로드 안내 문구 표시', bool(note) and '이지배관-v1.0.7.apk' in (note or ''), str(note))
             with pg.expect_download() as dl:
                 pg.evaluate("() => { const a=document.getElementById('apkBtn'); const c=a.cloneNode(true); a.replaceWith(c); c.click(); }")
             d = dl.value
@@ -146,11 +146,11 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844, url=URL):
 
 
 import os as _os
-_apk = _os.path.join(ROOT, 'downloads', 'easypipe-v1.0.6.apk')
-check('[file] downloads/easypipe-v1.0.6.apk 존재', _os.path.isfile(_apk),
+_apk = _os.path.join(ROOT, 'downloads', 'easypipe-v1.0.7.apk')
+check('[file] downloads/easypipe-v1.0.7.apk 존재', _os.path.isfile(_apk),
       f'{_os.path.getsize(_apk) if _os.path.isfile(_apk) else 0} bytes')
-check('[file] APK 크기 5.2MB 표기와 일치(±0.1MB)',
-      _os.path.isfile(_apk) and abs(_os.path.getsize(_apk) / (1024 * 1024) - 5.2) < 0.1,
+check('[file] APK 크기 5.3MB 표기와 일치(±0.1MB)',
+      _os.path.isfile(_apk) and abs(_os.path.getsize(_apk) / (1024 * 1024) - 5.3) < 0.1,
       f"{(_os.path.getsize(_apk) / (1024 * 1024)) if _os.path.isfile(_apk) else 0:.2f}MB")
 
 functools.partial(Quiet, Handler)

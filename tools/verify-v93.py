@@ -24,7 +24,7 @@ from playwright.sync_api import sync_playwright
 PORT = 8797
 ROOT = '/workspace/projects/smile-piping-3d'
 BASE = f'http://127.0.0.1:{PORT}/'
-VER = '94'
+VER = '95'
 LIVE = 'https://bks1029-ops.github.io/smile-piping-3d/'
 results = []
 T0 = [0.0]
@@ -270,17 +270,17 @@ def main():
         page.evaluate("""async () => {
           const a = window.__app;
           a.__THREE = await import('three');
-          const st = await import('./js/store.js?v=94');
+          const st = await import('./js/store.js?v=95');
           a.__equipNozzles = st.equipNozzles;
         }""")
         dismiss(page)
 
         # ── 캐시 버스터 ────────────────────────────────────────────────
         vtag = page.evaluate("""() => ({
-          css: !!document.querySelector('link[href*="style.css?v=94"]'),
-          js: !!document.querySelector('script[src*="main.js?v=94"]'),
+          css: !!document.querySelector('link[href*="style.css?v=95"]'),
+          js: !!document.querySelector('script[src*="main.js?v=95"]'),
         })""")
-        check('캐시 버스터 ?v=94 (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
+        check('캐시 버스터 ?v=95 (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
 
         # ── ① fitAuto 기본 OFF ────────────────────────────────────────
         fa = page.evaluate("""() => ({ on: window.__app.fitAuto,
@@ -299,7 +299,7 @@ def main():
         page.wait_for_timeout(700)
         page.evaluate("""async () => { const a = window.__app;
           a.__THREE = await import('three');
-          const st = await import('./js/store.js?v=94'); a.__equipNozzles = st.equipNozzles; }""")
+          const st = await import('./js/store.js?v=95'); a.__equipNozzles = st.equipNozzles; }""")
         dismiss(page)
         kept = page.evaluate("() => window.__app.fitAuto")
         page.evaluate("() => window.__app.setFitAuto(false, true)")
@@ -309,7 +309,7 @@ def main():
         page.wait_for_timeout(700)
         page.evaluate("""async () => { const a = window.__app;
           a.__THREE = await import('three');
-          const st = await import('./js/store.js?v=94'); a.__equipNozzles = st.equipNozzles; }""")
+          const st = await import('./js/store.js?v=95'); a.__equipNozzles = st.equipNozzles; }""")
         dismiss(page)
         off_kept = page.evaluate("() => window.__app.fitAuto")
         check('① 사용자가 켠 값(on)은 기억한다', on_ls == 'on' and kept is True, f'ls={on_ls} kept={kept}')
@@ -564,7 +564,7 @@ def main():
               json.dumps([flange_mesh, socket_mesh], ensure_ascii=False))
         page.screenshot(path=os.path.join(ROOT, 'preview-v93-socket.png'))
         fus = page.evaluate("""async () => {
-          const m = await import('./js/fusion.js?v=94');
+          const m = await import('./js/fusion.js?v=95');
           return m.buildFusionScript(window.__app.state);
         }""")
         check('⑦ Fusion 360 스크립트에 소켓 노즐이 반영된다', '_NozSocket_' in fus, f'len={len(fus)}')
@@ -596,7 +596,7 @@ def main():
               len(bf_rows) == 4 and abs(bf_rows[2]['bodyR'] - 0.12) < 0.01, json.dumps(bf_rows[2] if len(bf_rows) > 2 else None))
         page.screenshot(path=os.path.join(ROOT, 'preview-v93-bfly150.png'))
         fus2 = page.evaluate("""async () => {
-          const m = await import('./js/fusion.js?v=94');
+          const m = await import('./js/fusion.js?v=95');
           return m.buildFusionScript(window.__app.state);
         }""")
         check('⑧ Fusion 스크립트 — 200A 버터플라이 데이터에 웨이퍼 몸체 290mm(볼트원)가 실린다',
@@ -729,7 +729,7 @@ def main():
         pg.wait_for_timeout(900)
         pg.evaluate("""async () => { const a = window.__app;
           a.__THREE = await import('three');
-          const st = await import('./js/store.js?v=94'); a.__equipNozzles = st.equipNosles || st.equipNozzles; }""")
+          const st = await import('./js/store.js?v=95'); a.__equipNozzles = st.equipNosles || st.equipNozzles; }""")
         dismiss(pg)
         fa = pg.evaluate("() => window.__app.fitAuto")
         check('① 데스크톱도 피팅값 자동계산 기본 OFF', fa is False)
@@ -761,7 +761,7 @@ def main():
         errs3 = []
         live.on('console', lambda m: errs3.append(m.text) if m.type == 'error' else None)
         live.on('pageerror', lambda e: errs3.append('pageerror: ' + str(e)))
-        resp = live.goto(LIVE + '?v=94', wait_until='domcontentloaded', timeout=45000)
+        resp = live.goto(LIVE + '?v=95', wait_until='domcontentloaded', timeout=45000)
         live.wait_for_function('window.__app && window.__app.state', timeout=45000)
         live.wait_for_timeout(1000)
         dismiss(live)
