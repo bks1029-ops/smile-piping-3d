@@ -17,14 +17,14 @@ import {
   applyTankPreset, tankWallFit, tankHeightSpan, tankLatScale, tankDepthScale,
   equipPorts, teePorts, flangedPorts, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
-} from './store.js?v=91';
-import { buildScene } from './builders.js?v=91';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=91';
-import { buildOBJ } from './obj.js?v=91';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=91';
-import { parseCommand, CMD_HELP } from './cmd.js?v=91';
-import { buildDimItems } from './dims.js?v=91';
-import { buildAiImageParts } from './zoom.js?v=91';
+} from './store.js?v=92';
+import { buildScene } from './builders.js?v=92';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=92';
+import { buildOBJ } from './obj.js?v=92';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=92';
+import { parseCommand, CMD_HELP } from './cmd.js?v=92';
+import { buildDimItems } from './dims.js?v=92';
+import { buildAiImageParts } from './zoom.js?v=92';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -108,6 +108,8 @@ const INLINE_TYPES = new Set([
   'nipple', 'elbow45', 'cap', 'union', 'flow',
 ]);
 const ON_FLOOR_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'tank', 'stank', 'rtank', 'panel', 'support']);
+// 새로 놓을 때 카메라가 다가갈 '큰 장비' — 빈 그리드에 놓으면 점처럼 작아 보이는 것들(v92).
+const BIG_EQUIP_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'tank', 'stank', 'rtank', 'panel']);
 
 // ✂️ 배관 중간에 끼워넣을 수 있는 부속·밸브 (v75) — 타입 키는 EQUIP_TYPES의 키와 같다.
 const INSERT_GROUPS = [
@@ -195,14 +197,14 @@ const TUTORIAL_STEPS = [
   },
   {
     title: 'Y자 스트레이너 붙이기',
-    text: '명령창에 <b>스트레이너</b>(또는 <b>y스트레이너</b>)를 쓰고 실행하세요. 흡입 노즐 끝에 바로 붙고, 커서가 스트레이너 출구로 넘어갑니다.',
+    text: '명령창에 <b>스트레이너</b>(또는 <b>y스트레이너</b>)를 쓰고 실행하세요. 흡입 노즐 끝에 바로 붙고, Y가지가 <b>펌프 쪽</b>을 향해 자동으로 놓입니다. 커서는 스트레이너 출구로 넘어갑니다.',
     target: '#cmdForm',
     done: (a) => tutHas(a, 'yvalve'),
     demo: (a) => a.runCommandLine('스트레이너'),
   },
   {
     title: '스트레이너 방향 돌리기',
-    text: '3D에서 <b>스트레이너를 톡 눌러</b> 고른 뒤, 속성창 <b>3축 회전</b>의 <b>⟳ +45°</b>를 누르면 Y가지(스크린실)가 배관 축 둘레로 45° 돌아갑니다. 정비 뚜껑이 아래·앞쪽 등 손대기 좋은 쪽을 보게 맞춰 보세요.',
+    text: '3D에서 <b>스트레이너를 톡 눌러</b> 고른 뒤, 속성창 <b>3축 회전</b>의 <b>⟳ +45°</b>를 누르면 Y가지(스크린실)가 배관 축 둘레로 45° 돌아갑니다. 정비 뚜껑이 아래·앞쪽 등 손대기 좋은 쪽을 보게 맞춰 보세요. (<b>⇄ 180° 뒤집기</b>는 유로는 그대로 두고 Y가지만 앞뒤로 돌립니다)',
     target: '#props',
     done: (a) => ((a.state && a.state.equipment) || []).some((e) => e && e.type === 'yvalve'
       && (Number(e.roll) || Number(e.yaw) || Number(e.pitch))),
@@ -250,6 +252,7 @@ class App {
     this.draftHeight = 1.5;
     this.undoStack = [];
     this.camAnim = null;
+    this.lastFocusAt = 0;      // 마지막으로 장비에 다가간 시각 — 속성 시트 중심 이동과 겹치지 않게
     this.saveTimer = null;
     this.rebuildTimer = 0;
     this.planSrc = null;
@@ -1425,6 +1428,8 @@ class App {
     this.setCmdCursor(snap.p, true);
     this.rebuild();
     this.showHandAnchor();
+    // v92 — 자석으로 붙인 끝점도 화면 밖으로 나가지 않게 카메라가 따라간다.
+    this.followCursorIntoView();
     this.toast(elbow
       ? `🧲 ${snap.label} ${bore}에 엘보로 체결했습니다 · ${fmt(d)}m`
       : `🧲 ${snap.label} ${bore}에 붙여 연결했습니다 · ${fmt(d)}m`, {
@@ -5107,9 +5112,11 @@ class App {
           ${btn('pitch', -45, '⤵ 아래 45°', '앞머리를 아래로 45°')}
           ${btn('roll', -45, '⟲ -45°', '제 축 둘레로 -45°')}
           ${btn('roll', 45, '⟳ +45°', '제 축 둘레로 +45°')}
+          ${spec.type === 'yvalve' ? `<button type="button" class="noz-chip${spec.yflip ? ' on' : ''}"
+            data-act="yflip" title="Y가지를 앞뒤 180° 반전 — 배관 유로·플랜지·관경은 그대로, Y 바스켓만 반대쪽(하류)으로">⇄ 180° 뒤집기${spec.yflip ? ' · 뒤집힘' : ''}</button>` : ''}
           ${(yaw || pitch || roll) ? '<button type="button" class="noz-chip" data-act="rot3" data-k="reset" title="세 회전을 모두 처음(0°)으로">0° 초기화</button>' : ''}
         </div>
-        <p class="hint">좌·우는 세로축, 위·아래는 지금 배관 축에 수직인 수평축 둘레로 돕니다. 밸브·스트레이너는 축 회전이 손잡이만 돌립니다.</p>`;
+        <p class="hint">좌·우는 세로축, 위·아래는 지금 배관 축에 수직인 수평축 둘레로 돕니다. 밸브·스트레이너는 축 회전이 손잡이만 돌립니다.${spec.type === 'yvalve' ? ' Y자 스트레이너는 <b>⇄ 180° 뒤집기</b>로 배관 유로는 그대로 두고 Y가지만 앞뒤(하류·상류)로 돌릴 수 있습니다.' : ''}</p>`;
   }
 
   // ── 핸들(손잡이) 방향 — 유로는 그대로, 손잡이만 관 축 둘레로 45°·90° ───────────
@@ -5554,6 +5561,11 @@ class App {
     this.lastAdded = { kind: 'equipment', id: spec.id };
     this.selection = { kind: 'equipment', id: spec.id };
     this.rebuild();
+    // v92 — 빈 그리드에 처음 놓은 장비는 점처럼 작다. 화면 가운데로 부드럽게 다가간다.
+    this.focusNewEquipment(spec, {
+      first: this.state.equipment.length === 1 && this.state.pipes.length === 0,
+      force: this.state.equipment.length === 1 && this.state.pipes.length === 0,
+    });
     this.toast(`${t.label}${extra.hxType ? ` (${HX_TYPE_LABELS[extra.hxType]})` : ''}을(를) 추가했습니다. 속성 패널에서 위치·크기를 조정하세요.`);
   }
 
@@ -5571,7 +5583,9 @@ class App {
       this.renderProps();
     }
     // 놓인 자리가 화면 밖이면 커서를 화면 가운데로 당겨 바로 보이게 한다(배관 끝에 붙인 경우).
-    if (this.cmdMarked && this.centerCursor) {
+    // (v92 — 방금 장비로 다가가는 카메라 이동이 시작됐으면 그대로 둔다)
+    if (this.cmdMarked && this.centerCursor
+      && !(this.lastFocusAt && performance.now() - this.lastFocusAt < 700)) {
       try { this.centerCursor(240); } catch (e) { /* ignore */ }
     }
   }
@@ -5847,6 +5861,42 @@ class App {
           ${Math.abs(ctrSum - cutSum) > 0.0005 ? `· 중심선 합계 ${mm(ctrSum).toLocaleString()}mm` : ''}</div>`;
   }
 
+  // ── Y자 스트레이너 방향 자동 보정 (v92) ──────────────────────────────
+  // 펌프 흡입(IN) 노즐에 붙이면 유체는 **배관 → 스트레이너 → 펌프**로 흐른다. 그리는 방향은
+  // 펌프에서 바깥(상류)으로 나가므로, Y 바스켓은 **펌프(하류) 쪽**을 향해야 실제 배관과 같다.
+  //  · 붙는 자리(inlet)가 펌프 흡입 노즐 끝 → 뒤집기
+  //  · 그 자리에 닿은 배관의 반대 끝이 흡입 노즐(배관부터 그린 흡입관) → 뒤집기
+  //  · 펌프 토출(OUT)·일반 배관이면 그대로 — 원래 방향(배치 진행 쪽)이 하류다.
+  autoStrainerFlow(spec, inlet) {
+    if (!spec || spec.type !== 'yvalve' || !inlet) return false;
+    const T = 0.03;
+    const pumps = (this.state.equipment || []).filter((e) => e && (e.type === 'pump' || e.type === 'vpump'));
+    if (!pumps.length) return false;
+    const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < T;
+    const nozzles = (dir) => {
+      const out = [];
+      pumps.forEach((e) => equipNozzles(e).forEach((n) => { if (!dir || n.dir === dir) out.push(n); }));
+      return out;
+    };
+    const at = (p, dir) => nozzles(dir).some((n) => near(n.tip, p));
+    let suction = at(inlet, 'in');
+    if (!suction) {
+      const hit = (this.state.pipes || []).find((pp) => {
+        const q = (pp && pp.points) || [];
+        if (q.length < 2) return false;
+        return near(q[0], inlet) || near(q[q.length - 1], inlet);
+      });
+      if (hit) {
+        const q = hit.points;
+        const far = near(q[0], inlet) ? q[q.length - 1] : q[0];
+        suction = at(far, 'in');
+      }
+    }
+    if (suction) { spec.yflip = 1; return true; }
+    if (at(inlet, 'out')) delete spec.yflip;
+    return false;
+  }
+
   addFittingAtCursor(type) {
     const t = EQUIP_TYPES[type];
     const cur = { ...this.cmdCursor };
@@ -5912,6 +5962,8 @@ class App {
       spec.y = Math.max(0, r3(cur.y + d.y * face));
       spec.z = r3(cur.z + d.z * face);
     }
+    // Y자 스트레이너 — 펌프 흡입(IN) 계통에 붙으면 Y 바스켓을 펌프 쪽으로 돌린다 (v92).
+    if (spec.type === 'yvalve') this.autoStrainerFlow(spec, { x: cur.x, y: cur.y, z: cur.z });
     this.pushUndo(t.label + ' 이어 붙이기');
     this.state.equipment.push(spec);
     this.lastAdded = { kind: 'equipment', id: spec.id };
@@ -5931,7 +5983,10 @@ class App {
     // 붙은 부속의 관경을 그대로 다음 배관에 잇는다 (v74 — 예전에는 직접 대입해 표시가 어꿋났다).
     this.setCmdBore(this.aimBoreOf(spec), true);
     this.setCmdCursor(tip, true);
-    this.toast(`${t.label}을(를) 배관 끝에 이어 붙였습니다 · 커서 (${fmt(tip.x)}, ${fmt(tip.y)}, ${fmt(tip.z)})m`);
+    // v92 — 붙인 부속의 출구가 화면 밖이면 카메라가 따라간다.
+    this.followCursorIntoView();
+    const flipNote = spec.type === 'yvalve' && spec.yflip ? ' · 흡입(IN) 계통이라 Y가지를 펌프 쪽으로 돌렸습니다' : '';
+    this.toast(`${t.label}을(를) 배관 끝에 이어 붙였습니다 · 커서 (${fmt(tip.x)}, ${fmt(tip.y)}, ${fmt(tip.z)})m${flipNote}`);
   }
 
   deleteSelected() {
@@ -7171,6 +7226,10 @@ class App {
         spec.x = r3(cursor.x + (axis === 'x' ? sign * half : 0));
         spec.y = ON_FLOOR_TYPES.has(op.type) ? 0 : Math.max(0, r3(cursor.y + (axis === 'y' ? sign * half : 0)));
         spec.z = r3(cursor.z + (axis === 'z' ? sign * half : 0));
+        // Y자 스트레이너 — 커서(붙는 자리)가 펌프 흡입(IN) 노즐이면 Y 바스켓을 펌프 쪽으로 (v92)
+        if (op.type === 'yvalve' && this.autoStrainerFlow(spec, { x: cursor.x, y: cursor.y, z: cursor.z })) {
+          notes.push('Y가지 펌프(하류) 쪽으로');
+        }
         if (inline) {
           cursor = put({
             x: cursor.x + (axis === 'x' ? sign * (len - ov * 2) : 0),
@@ -7233,6 +7292,8 @@ class App {
     }
     // 다음 명령이 같은 자리에서 이어지도록 커서를 남긴다 (선택은 비어 있어도 커서는 유지).
     this.setCmdCursor(cursor, true);
+    // v92 — 새로 그린 끝점이 화면 밖으로 나가지 않게 카메라가 따라간다(첫 장비는 다가간다).
+    this.afterDrawCamera(pipes, equip);
 
     const bits = [];
     if (pipes.length) bits.push(`배관 ${pipes.length}개 ${fmt(pipes.reduce((s, p) => s + pipeLength(p.points), 0))}m`);
@@ -8078,6 +8139,253 @@ class App {
     this.camera.position.lerpVectors(a.p0, a.p1, k);
     this.controls.target.lerpVectors(a.t0, a.t1, k);
     if (k >= 1) this.camAnim = null;
+  }
+
+  // ── 카메라 자동 추적 (v92) ────────────────────────────────────────────
+  // 사용자(2026-12-01 `32669`·`32675`): ① 빈 그리드에 펌프를 놓으면 점처럼 작다
+  //  ② 1000·500 배관을 이어 그리면 새로 그은 끝점이 화면 밖으로 잘린다.
+  //  · 3D가 실제로 보이는 세로 구간을 재고(위: 튜토리얼 바, 아래: 명령창·속성 시트),
+  //    그 구간의 한가운데로 대상이 오도록 **표적과 카메라를 같이** 부드럽게 옮긴다.
+  //  · 보는 방향(각도)·거리는 그대로 둔다 — 사용자가 돌려 놓은 시점을 존중한다.
+  visibleBand() {
+    if (!this.renderer || !this.camera) return null;
+    const cv = this.renderer.domElement;
+    if (!cv) return null;
+    const r = cv.getBoundingClientRect();
+    if (!(r.width > 60) || !(r.height > 60)) return null;
+    const box = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el || el.hidden) return null;
+      const st = window.getComputedStyle(el);
+      if (!st || st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return null;
+      const b = el.getBoundingClientRect();
+      if (!b.height || b.bottom <= r.top || b.top >= r.bottom) return null;
+      return b;
+    };
+    let top = r.top + 6;
+    let bottom = r.bottom - 6;
+    // 위 — 🎓 튜토리얼 가이드 바
+    const tut = box('#tutBar');
+    if (tut) top = Math.max(top, Math.min(r.bottom, tut.bottom) + 8);
+    // 아래 — 명령창 · 속성 시트 (넓은 화면의 옆 패널은 3D를 덮지 않는다)
+    ['#cmdForm'].concat(window.innerWidth <= 860 ? ['#props'] : []).forEach((sel) => {
+      const b = box(sel);
+      if (!b) return;
+      bottom = Math.min(bottom, Math.max(r.top, b.top) - 8);
+    });
+    if (bottom - top < 140) return { top: r.top + 6, bottom: r.bottom - 6, rect: r, narrow: true };
+    return { top, bottom, rect: r, narrow: false };
+  }
+
+  // 표적 t1과 거리 dist로 카메라를 부드럽게 옮긴다 — 보는 방향은 그대로,
+  // 대상은 3D가 보이는 구간의 한가운데에 온다.
+  camPanTo(t1, dist, dur) {
+    if (!t1 || !this.camera || !this.controls) return;
+    const off = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
+    if (off.lengthSq() < 1e-8) off.set(1, 0.9, 1);
+    off.normalize();
+    const d = Math.max(1.2, dist || 0);
+    const band = this.visibleBand();
+    const r = band ? band.rect : this.renderer.domElement.getBoundingClientRect();
+    const t = t1.clone();
+    if (band && r.height > 10) {
+      const tanHalf = Math.tan((this.camera.fov * Math.PI / 180) / 2);
+      const visibleH = 2 * d * tanHalf;
+      const wpp = visibleH / Math.max(1, r.height);
+      const canvasMid = r.top + r.height / 2;
+      const want = (band.top + band.bottom) / 2;
+      const shift = Math.max(-visibleH * 0.45, Math.min(visibleH * 0.45, (canvasMid - want) * wpp));
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+      t.addScaledVector(up, -shift);
+    }
+    const p = t.clone().addScaledVector(off, d);
+    if (p.y < 0.7) { const lift = 0.7 - p.y; p.y += lift; t.y += lift; }
+    this.camAnim = {
+      p0: this.camera.position.clone(), p1: p,
+      t0: this.controls.target.clone(), t1: t,
+      start: performance.now(), dur: dur == null ? 420 : (typeof dur === 'number' ? dur : 420),
+    };
+  }
+
+  // 커서 주변(반경 m)에 그려진 배관·장비를 묶은 상자 — 따라갈 때 '보여 줄 범위'.
+  runBoxNear(p, radius) {
+    const box = new THREE.Box3();
+    const c = new THREE.Vector3(p.x, Math.max(0, p.y), p.z);
+    box.expandByPoint(c);
+    const r = radius || 3.5;
+    const near = (x, y, z) => Math.hypot(x - c.x, y - c.y, z - c.z) <= r;
+    (this.state.pipes || []).forEach((pp) => {
+      (pp.points || []).forEach((q) => {
+        if (near(q.x, q.y, q.z)) box.expandByPoint(new THREE.Vector3(q.x, q.y, q.z));
+      });
+    });
+    (this.state.equipment || []).forEach((e) => {
+      const w = Math.max(0.25, Number(e.w) || 0.4);
+      const h = Math.max(0.25, Number(e.h) || 0.4);
+      const d = Math.max(0.25, Number(e.d) || 0.4);
+      const cx = Number(e.x) || 0;
+      const cy = (Number(e.y) || 0) + h / 2;
+      const cz = Number(e.z) || 0;
+      if (!near(cx, cy, cz)) return;
+      box.expandByPoint(new THREE.Vector3(cx - w / 2, Math.max(0, cy - h / 2), cz - d / 2));
+      box.expandByPoint(new THREE.Vector3(cx + w / 2, cy + h / 2, cz + d / 2));
+    });
+    return box;
+  }
+
+  // 상자 하나가 화면(limitX·limitY = NDC 한계)에 들어오는 거리 — 반복 보정.
+  fitBoxDistance(box, limitX, limitY, from, dir) {
+    const center = box.getCenter(new THREE.Vector3());
+    const corners = [];
+    for (let i = 0; i < 8; i += 1) {
+      corners.push(new THREE.Vector3(
+        (i & 1) ? box.max.x : box.min.x,
+        (i & 2) ? box.max.y : box.min.y,
+        (i & 4) ? box.max.z : box.min.z,
+      ));
+    }
+    let dist = Math.max(1.2, from || 4);
+    const probe = new THREE.PerspectiveCamera(this.camera.fov, this.camera.aspect, 0.1, 3000);
+    for (let i = 0; i < 12; i += 1) {
+      probe.position.copy(center).addScaledVector(dir, dist);
+      probe.lookAt(center);
+      probe.updateMatrixWorld(true);
+      let m = 1e-4;
+      corners.forEach((c) => {
+        const q = c.clone().project(probe);
+        m = Math.max(m, Math.abs(q.x) / limitX, Math.abs(q.y) / limitY);
+      });
+      if (Math.abs(m - 1) < 0.03) break;
+      dist = Math.max(1.2, Math.min(60, dist * m));
+    }
+    return dist;
+  }
+
+  // 그린 것들이 지금 화면의 보이는 구간에 다 들어와 있는지.
+  // 그린 것들이 지금 화면의 보이는 구간에 다 들어와 있는지(여유 margin px).
+  boxInBand(box, band, margin) {
+    if (!box || box.isEmpty() || !band) return true;
+    const r = band.rect;
+    const mg = margin == null ? 8 : Math.max(0, margin);
+    for (let i = 0; i < 8; i += 1) {
+      const v = new THREE.Vector3(
+        (i & 1) ? box.max.x : box.min.x,
+        (i & 2) ? box.max.y : box.min.y,
+        (i & 4) ? box.max.z : box.min.z,
+      ).project(this.camera);
+      if (v.z < -1 || v.z > 1) return false;
+      const px = r.left + (v.x * 0.5 + 0.5) * r.width;
+      const py = r.top + (-v.y * 0.5 + 0.5) * r.height;
+      if (px < r.left + mg || px > r.right - mg || py < band.top + mg || py > band.bottom - mg) return false;
+    }
+    return true;
+  }
+
+  // 그린 끝점(활성 커서)과 주변이 화면에서 잘리지 않게 카메라가 따라간다.
+  //  · 커서 주변 3.5m의 그림(커서 포함)이 보이는 구간에 다 들어와 있으면 카메라는 건드리지 않는다
+  //    (매번 흔들면 어지럽고, 다시 맞춰도 같은 자리면 의미가 없다).
+  //  · 잘렸으면 그 그림을 담을 거리로 **줌아웃**하고(줌인은 하지 않는다) 그 가운데로 옮긴다.
+  followCursorIntoView(dur) {
+    const c = this.cmdCursor;
+    if (!c || !this.camera || !this.controls || !this.renderer) return false;
+    if (this.camAnim) return false;
+    const band = this.visibleBand();
+    if (!band) return false;
+    const p = new THREE.Vector3(c.x, Math.max(0, c.y), c.z);
+    const r = band.rect;
+    const bh = band.bottom - band.top;
+    const box = this.runBoxNear(p, 3.5);
+    if (this.boxInBand(box, band, 30)) return false;
+    const off = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
+    const dist = off.length() || 1;
+    const dirV = off.clone().normalize();
+    const limitY = 0.86 * (bh / Math.max(1, r.height));
+    const fit = this.fitBoxDistance(box, 0.9, limitY, dist, dirV);
+    const want = Math.min(24, Math.max(dist, fit));
+    this.camPanTo(box.getCenter(new THREE.Vector3()), want, dur == null ? 460 : dur);
+    return true;
+  }
+
+  // 새로 놓은 장비가 화면에서 점처럼 작으면 부드럽게 다가간다.
+  //  · 씬이 비었던 첫 장비는 무조건, 그 밖에는 화면에서 너무 작거나(90px 이하)
+  //    보이는 구간 밖일 때만 움직인다 — 이미 보던 자리에 붙이는 부속은 건드리지 않는다.
+  focusNewEquipment(spec, opts) {
+    const o = opts || {};
+    if (!spec || !this.camera || !this.controls || !this.renderer) return false;
+    if (this.camAnim && !o.force) return false;
+    const obj = this.findObject({ kind: 'equipment', id: spec.id });
+    if (!obj) return false;
+    const box = new THREE.Box3().setFromObject(obj);
+    if (box.isEmpty()) return false;
+    const band = this.visibleBand();
+    if (!band) return false;
+    const r = band.rect;
+    const bh = band.bottom - band.top;
+    const corners = [];
+    for (let i = 0; i < 8; i += 1) {
+      corners.push(new THREE.Vector3(
+        (i & 1) ? box.max.x : box.min.x,
+        (i & 2) ? box.max.y : box.min.y,
+        (i & 4) ? box.max.z : box.min.z,
+      ));
+    }
+    // 지금 화면에서의 크기(px)
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let behind = false;
+    corners.forEach((v) => {
+      const q = v.clone().project(this.camera);
+      if (q.z > 1 || q.z < -1) behind = true;
+      const px = r.left + (q.x * 0.5 + 0.5) * r.width;
+      const py = r.top + (-q.y * 0.5 + 0.5) * r.height;
+      minX = Math.min(minX, px); maxX = Math.max(maxX, px);
+      minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+    });
+    const already = !behind && (maxY - minY) >= 90 && (maxY - minY) <= bh * 0.92
+      && minY >= band.top - 6 && maxY <= band.bottom + 6
+      && minX >= r.left - 6 && maxX <= r.right + 6;
+    if (already && !o.force) return false;
+    const center = box.getCenter(new THREE.Vector3());
+    const dir = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
+    if (dir.lengthSq() < 1e-8) dir.set(1, 0.9, 1);
+    dir.normalize();
+    // 거리 — 현재 보는 방향 그대로, 장비가 **화면 폭의 62%·보이는 구간 높이의 46%** 안에
+    // 꽉 차게 들어오도록 반복 보정한다. (휴대폰 390×844는 세로로 길어 폭이 먼저 걸린다)
+    const limitX = 0.62;
+    const limitY = (o.fill || 0.46) * (bh / Math.max(1, r.height));
+    let dist = Math.max(1.6, center.distanceTo(this.camera.position));
+    const probe = new THREE.PerspectiveCamera(this.camera.fov, this.camera.aspect, 0.1, 3000);
+    for (let i = 0; i < 12; i += 1) {
+      probe.position.copy(center).addScaledVector(dir, dist);
+      probe.lookAt(center);
+      probe.updateMatrixWorld(true);
+      let m = 1e-4;
+      corners.forEach((c) => {
+        const q = c.clone().project(probe);
+        m = Math.max(m, Math.abs(q.x) / limitX, Math.abs(q.y) / limitY);
+      });
+      if (Math.abs(m - 1) < 0.03) break;
+      dist = Math.max(1.4, Math.min(60, dist * m));
+    }
+    // 보이는 구간 한가운데로 — 새 거리 기준으로 화면 위쪽 여백만큼 위 벡터로 민다.
+    this.lastFocusAt = performance.now();
+    this.camPanTo(center, dist, 520);
+    return true;
+  }
+
+  // 명령 실행 뒤 — 새로 놓은 **큰 장비**는 다가가고, 그 밖에는 그린 끝점을 따라간다.
+  // (엘보·밸브·플랜지 같은 인라인 부속까지 다가가면 그린 그림이 화면에서 사라진다)
+  afterDrawCamera(pipes, equip) {
+    const news = (equip || []).filter((e) => e && BIG_EQUIP_TYPES.has(e.type));
+    if (news.length) {
+      const last = news[news.length - 1];
+      const restEq = (this.state.equipment || []).length - news.length;
+      const restPipe = (this.state.pipes || []).length - (pipes || []).length;
+      if (this.focusNewEquipment(last, { first: restEq === 0 && restPipe === 0 })) return;
+    }
+    if ((pipes || []).length || (equip || []).length) this.followCursorIntoView();
   }
 
   // ── 입력 ────────────────────────────────────────────────
@@ -10046,6 +10354,17 @@ class App {
         this.toast(`회전 — 좌우 ${norm180(spec.yaw)}° · 위아래 ${norm180(spec.pitch)}° · 축 ${handleRotOf(spec)}°`
           + (kept ? ' · 연결면 유지' : ''));
       }
+      else if (act === 'yflip') {
+        // Y자 스트레이너 — 배관 유로·플랜지·관경은 그대로 두고 Y 바스켓만 앞뒤 180° 반전한다 (v92).
+        if (spec.type !== 'yvalve') return;
+        this.pushUndo('Y가지 방향 반전');
+        if (spec.yflip) delete spec.yflip; else spec.yflip = 1;
+        this.refreshScene();
+        this.renderProps();
+        this.toast(spec.yflip
+          ? '⇄ Y가지를 반대쪽(하류)으로 뒤집었습니다 — 배관 유로·관경은 그대로입니다'
+          : '⇄ Y가지를 원래 방향으로 되돌렸습니다 — 배관 유로·관경은 그대로입니다');
+      }
       else if (act === 'hrot') {
         // 핸들 방향 — 유로·플랜지·몸체는 그대로 두고 손잡이만 관 축 둘레로 돈다.
         const cur0 = handleRotOf(spec);
@@ -10636,6 +10955,7 @@ class App {
               <li>방향이 꺾이면 <b>엘보가 저절로</b> 앉고, 앞 배관은 엘보 면만큼 잘려 틈·파고듦이 없습니다.</li>
               <li><b>45°</b>를 켜면 <b>↗ 위45° · ↘ 아래45° · ⤢ 수평45°</b> 줄이 나옵니다. 위/아래는 고른 방향으로 오르내리고, 수평은 높이 그대로 바닥면 대각선입니다(버튼 글자가 ↙↗↖↘로 바뀜).</li>
               <li>45° 엘보는 표준값(예: 100A 63.5mm)으로 앉고, 꺾임마다 <b>45° 엘보</b>가 자동으로 들어갑니다. 앞 배관 쪽으로 되돌아가는 45°는 엘보 하나로 이을 수 없어 그리지 않고 안내합니다.</li>
+              <li><b>카메라 자동 추적</b> — 빈 그리드에 펌프·탱크를 놓으면 그 장비로 부드럽게 다가가고, 배관·부속을 이어 그리면 새로 그린 끝점이 화면 밖으로 나가지 않게 화면이 따라갑니다(내가 보던 시점은 그대로).</li>
             </ul>
           </section>
           <section class="help-sec">
@@ -10681,6 +11001,7 @@ class App {
               <li>속성 패널의 <b>↔️ 위치 이동</b>(10·50·100·500·1000mm)·<b>✋ 드래그 이동</b>으로 배관·부속·장비를 옮깁니다.</li>
               <li><b>✂️ 중간에 끼워넣기</b>로 이미 그린 배관 중간에 티·밸브·플랜지·레듀샤를 넣고, 옮기면 좌우 배관이 자동으로 늘고 줍니다.</li>
               <li><b>☑️ 여러 개 선택</b>·<b>🔗 연결된 것 모두</b>로 여러 개를 한 번에 옮기고, 펌프·탱크는 <b>📋 복사 · 📌 붙여넣기</b>로 복제합니다.</li>
+              <li><b>Y자 스트레이너</b>는 펌프 흡입(IN) 노즐에 붙이면 <b>Y가지가 펌프 쪽(하류)</b>을 향하게 자동으로 놓입니다. 반대면 속성 패널 <b>3축 회전</b>의 <b>⇄ 180° 뒤집기</b>로 배관 유로·관경은 그대로 두고 Y가지만 앞뒤로 돌립니다.</li>
             </ul>
           </section>
           <section class="help-sec">

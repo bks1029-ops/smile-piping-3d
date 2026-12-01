@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis } from './store.js?v=91';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis } from './store.js?v=92';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -657,13 +657,15 @@ def build_yvalve(comp, e, tag):
             made += socket_boss(comp, e, tag, (d * half, 0, 0), (d, 0, 0), rb, (1.0, 1.0, 1.0))
         elif add_cylinder(comp, P(d * (half - T), 0, 0), P(d * half, 0, 0), R, tag + '_Flange'):
             made += 1
-    # Y 바스켓 — 아래로 45°, 하류 쪽으로
-    dx = math.sqrt(0.5)
-    dy = -dx
+    # Y 바스켓 — 아래로 45°, 하류 쪽으로. yflip이면(펌프 흡입처럼 유체가 반대로 흐르는 계통)
+    # 바스켓을 −X(펌프 쪽 하류)로 180° 돌린다 — 웹앱 buildYValve()와 같은 규칙(v92).
+    fy = -1.0 if e.get('yflip') else 1.0
+    dx = math.sqrt(0.5) * fy
+    dy = -math.sqrt(0.5)
     cap_r = max(0.016, br * 1.26)
-    x0 = -0.8 * half
-    run = max(od * 0.72, (half - cap_r * 0.9) - x0)
-    Lb = run / dx
+    x0 = -0.8 * half * fy
+    run = max(od * 0.72, (half - cap_r * 0.9) + 0.8 * half)
+    Lb = run / math.sqrt(0.5)
     ax0, ay0 = x0, -rb * 0.12
     ax1, ay1 = x0 + dx * Lb, ay0 + dy * Lb
     if add_cylinder(comp, P(ax0, ay0, 0), P(ax1, ay1, 0), br, tag + '_YBasket'):

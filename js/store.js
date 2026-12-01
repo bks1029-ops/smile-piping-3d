@@ -745,6 +745,9 @@ export function makeEquipment(type, opts) {
     const d = o.dir.map((v) => round3(Number(v)));
     if (Math.hypot(d[0], d[1], d[2]) > 1e-6) spec.dir = d;
   }
+  // Y자 스트레이너 방향 반전(v92) — 유로(배관 축)·플랜지·관경은 그대로 두고 Y 바스켓만
+  // 앞뒤 180° 돌린다. 펌프 흡입(IN) 계통처럼 유체가 배치 진행 반대로 흐를 때 쓴다.
+  if (type === 'yvalve' && (o.yflip === 1 || o.yflip === true)) spec.yflip = 1;
   // 엘보는 관경과 두 다리 방향(inDir·outDir)을 기억한다 — 3D 회전은 이 벡터로 잡는다.
   if (type === 'elbow' || type === 'elbow45') {
     spec.bore = BORES[o.bore] ? o.bore : (BORES[o.bore1] ? o.bore1 : (t.bore || '100A'));
@@ -2768,6 +2771,8 @@ export function normalizeState(raw) {
         const d = e.dir.map((v) => round3(Number(v)));
         if (Math.hypot(d[0], d[1], d[2]) > 1e-6) item.dir = d;
       }
+      // Y자 스트레이너 방향 반전(v92) — 다시 열어도 Y가지 방향을 유지한다.
+      if (type === 'yvalve' && (e.yflip === 1 || e.yflip === true)) item.yflip = 1;
       if (type === 'reducer' || type === 'tee') {
         item.bore1 = BORES[e.bore1] ? e.bore1 : (t.bore1 || '100A');
         item.bore2 = BORES[e.bore2] ? e.bore2 : (type === 'tee' ? item.bore1 : (t.bore2 || '50A'));

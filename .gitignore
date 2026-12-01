@@ -1,0 +1,5 @@
+
+# Playwright 검증용 임시 라이브러리(용량 큼) — 커밋하지 않는다
+.pwlibs/
+__pycache__/
+*.pyc

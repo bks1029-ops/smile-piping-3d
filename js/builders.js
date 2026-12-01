@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf } from './store.js?v=91';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf } from './store.js?v=92';
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -724,12 +724,15 @@ function buildYValve(spec) {
 
   // ── Y 바스켓 — 아래로 45°, 하류 쪽으로 비스듬히 뻗고 끝에 볼트 캡(플러그) ──
   // 45°라 수평 이동 = 수직 낙하. 캡이 하류 플랜지 면을 넘지 않도록 방 길이를 잡는다.
-  const dx = Math.SQRT1_2;
+  //  · 하류 = 로컬 +X(배치 진행 방향). 흡입(IN) 노즐처럼 유체가 **반대로** 흐르는 계통에서는
+  //    yflip=1로 바스켓을 −X(펌프 쪽 하류)로 돌린다 — 유로·플랜지·캡 모양은 그대로다(v92).
+  const fy = spec.yflip ? -1 : 1;
+  const dx = Math.SQRT1_2 * fy;
   const dy = -Math.SQRT1_2;
   const capR = Math.max(0.016, br * 1.26);            // 캡 판 반지름
-  const x0 = -0.8 * half;                             // 바스켓 목이 몸체 상류 쪽에 붙는다
-  const runX = Math.max(od * 0.72, (half - capR * 0.9) - x0);
-  const Lb = runX / dx;
+  const x0 = -0.8 * half * fy;                        // 바스켓 목이 몸체 상류 쪽에 붙는다
+  const runX = Math.max(od * 0.72, (half - capR * 0.9) + 0.8 * half);
+  const Lb = runX / Math.SQRT1_2;
   const A = [x0, -rb * 0.12, 0];
   const B = [x0 + dx * Lb, -rb * 0.12 + dy * Lb, 0];
   // 주조 필렛 — 몸체에서 바스켓으로 이어지는 살집
