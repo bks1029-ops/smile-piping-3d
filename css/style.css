@@ -655,12 +655,23 @@ canvas.move-drag:active { cursor: grabbing; }
 .noz-mini:hover, .noz-mini:active { border-color: var(--accent); color: var(--accent); }
 .noz-mini.del:hover, .noz-mini.del:active { border-color: var(--danger); color: #ff8a80; }
 .noz-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+/* 노즐 카드 4칸 — 위치·방향·관경·연결(플랜지/소켓) (v93) */
+.noz-grid3.noz-grid4 { grid-template-columns: 1.05fr 1fr 0.95fr 1.05fr; }
+.noz-grid3.noz-grid4 .field select { padding: 5px 2px; font-size: 11px; }
 .noz-grid3 .field { margin-bottom: 0; font-size: 9.5px; letter-spacing: 0; color: var(--dim2); gap: 2px; }
 .noz-grid3 .field select { padding: 5px 4px; font-size: 11.5px; }
 .noz-grid3 .field select:disabled { opacity: 0.5; }
 .noz-warn { font-size: 10px; color: #ff9b90; margin: 4px 0 0; }
 .prop-actions { display: flex; gap: 6px; margin-top: 12px; }
 .prop-actions .btn { flex: 1; }
+/* 배관 속성 — 📍 이어 그리기 · 🔁 반대쪽 끝 · ✂️ 끼워넣기 세 버튼 (v93)
+   모바일 390px에서 한 줄에 넣으면 오른쪽 끝이 잘려, 두 버튼 + 한 버튼 두 줄로 접는다. */
+.prop-actions.pipe-actions { flex-wrap: wrap; row-gap: 5px; }
+.prop-actions.pipe-actions .btn {
+  flex: 1 1 calc(50% - 3px); min-width: 0;
+  white-space: normal; line-height: 1.25; text-align: center; padding: 6px 6px;
+}
+.prop-actions.pipe-actions .btn[data-act="insert"] { flex: 1 1 100%; }
 .pt-list { display: flex; flex-direction: column; gap: 5px; }
 .pt-row { display: grid; grid-template-columns: 18px 1fr 1fr 1fr 24px; gap: 4px; align-items: center; }
 .pt-row .idx { font-size: 10px; color: var(--dim2); text-align: center; }

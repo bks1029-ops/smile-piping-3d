@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf } from './store.js?v=92';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf } from './store.js?v=93';
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -646,6 +646,12 @@ function buildVPump(spec) {
 }
 
 // ── 기어식 버터플라이 밸브 (웨이퍼 바디 + 볼트 플랜지 + 기어박스 + 핸드휠) ──
+// v93 — 웨이퍼 몸체를 **m 단위 실제 치수**로 그린다(Y스트레이너와 같은 방식).
+//  예전에는 로컬 형상(반지름 0.115)에 x·y·z 배율을 따로 곱했는데, 150A의 d 배율(외경비 1.45)이
+//  판 외경 비율(280/210 = 1.33)보다 커져 파란 몸체(≈332mm)가 플랜지 판(280mm)보다 튀어나왔다
+//  (사용자 `32708`·`32710`). 지금은 몸체 외경 = butterflyWaferOd(bore) — 볼트원(PCD) 안쪽에
+//  딱 맞는다: 80A 150 < 185 · 100A 175 < 210 · 150A 240 < 280 · 200A 290 < 330.
+//  스템·기어박스·핸들은 몸체 위로 rise(외경비^0.65)만큼 세운다.
 function buildButterfly(spec) {
   const g = new THREE.Group();
   const bodyMat = MAT(spec.color, 0.35, 0.72);
@@ -653,30 +659,43 @@ function buildButterfly(spec) {
   const steel = MAT('#9aa3ab', 0.35, 0.85);
   const dark = MAT('#2c3238', 0.65, 0.5);
 
-  // 웨이퍼 바디 (흐름 X)
-  add(g, cyl(0.115, 0.1, 28), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2);
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const bs = boreScale(bore);
+  const plan = bs.plan || 1;
+  const rise = bs.rise || 1;
+  const od = boreOd(bore);
+  const half = Math.max(0.035, (Number(spec.w) || 0.174 * plan) / 2);   // 접합면 = ±half
+  const T = Math.min(flangeTh(bore), half * 0.45);                      // KS 10K 판 두께
+  const R = flangeOd(bore) / 2;                                         // 판 외경 반지름
+  const rw = Math.min(butterflyWaferOd(bore) / 2, R * 0.97);            // 웨이퍼 몸체 반지름
+  const boreR = (od / 2) * 1.03;
+
+  // 웨이퍼 바디 (흐름 X) — 판 사이를 채우는 원판
+  add(g, cyl(rw, Math.max(0.01, 2 * (half - T)), 34), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2);
   // 양단 접합부 — 플랜지면 얇은 링 판, 단조형이면 소켓 보스만
   const forged = isForged(spec);
   [-1, 1].forEach((sx) => {
     if (forged) {
-      socketBoss(g, [sx * 0.058, 0, 0], [sx, 0, 0], 0.115, bodyMat, steel);
+      socketBoss(g, [sx * half, 0, 0], [sx, 0, 0], rw * 0.62, bodyMat, steel,
+        { h: Math.max(0.02, 2 * T) });
       return;
     }
-    equipFlangeSide(g, spec, sx, { defW: 0.174, defH: 0.46, defD: 0.32, bodyEnd: 0.05, neckR: 0.115, mat: bodyMat });
+    flangeMesh(g, new THREE.Vector3(sx * (half - T / 2), 0, 0), new THREE.Vector3(sx, 0, 0),
+      R, boreR, T, bodyMat, bore);
   });
-  // 상·하 루그
-  add(g, box(0.09, 0.09, 0.06), bodyMat, 0, 0.13, 0);
-  add(g, box(0.09, 0.06, 0.06), bodyMat, 0, -0.13, 0);
-  // 스템 넥 · 기어박스 · 핸드휠
-  add(g, cyl(0.036, 0.1, 16), steel, 0, 0.185, 0);
-  add(g, box(0.15, 0.11, 0.12), gearMat, 0, 0.29, 0);
-  add(g, box(0.1, 0.04, 0.09), dark, 0, 0.355, 0.02);
-  add(g, cyl(0.014, 0.06, 10), steel, 0, 0.4, 0);
-  add(g, torus(0.095, 0.014), dark, 0, 0.435, 0, Math.PI / 2, 0, 0);
-  for (let i = 0; i < 3; i += 1) add(g, box(0.19, 0.011, 0.02), dark, 0, 0.435, 0, 0, (Math.PI / 3) * i, 0);
-  add(g, cyl(0.022, 0.03, 12), dark, 0, 0.44, 0);
-
-  g.scale.set(spec.w / 0.174, spec.h / 0.46, spec.d / 0.32);
+  // 상·하 볼트 러그 — 판 안쪽에 앉는다
+  const lugH = Math.max(0.018, 0.05 * rise);
+  add(g, box(0.085 * plan, lugH, 0.055 * plan), bodyMat, 0, rw * 0.93, 0);
+  add(g, box(0.085 * plan, lugH * 0.78, 0.055 * plan), bodyMat, 0, -rw * 0.93, 0);
+  // 스템 넥 · 기어박스 · 핸드휠 — 몸체 위로
+  const y0 = rw * 0.9;
+  add(g, cyl(0.034 * plan, 0.1 * rise, 16), steel, 0, y0 + 0.05 * rise, 0);
+  add(g, box(0.15 * plan, 0.11 * rise, 0.12 * plan), gearMat, 0, y0 + 0.15 * rise, 0);
+  add(g, box(0.1 * plan, 0.04 * rise, 0.09 * plan), dark, 0, y0 + 0.22 * rise, 0.02 * plan);
+  add(g, cyl(0.014 * plan, 0.06 * rise, 10), steel, 0, y0 + 0.27 * rise, 0);
+  add(g, torus(0.095 * plan, 0.014 * plan), dark, 0, y0 + 0.31 * rise, 0, Math.PI / 2, 0, 0);
+  for (let i = 0; i < 3; i += 1) add(g, box(0.19 * plan, 0.011 * rise, 0.02 * plan), dark, 0, y0 + 0.31 * rise, 0, 0, (Math.PI / 3) * i, 0);
+  add(g, cyl(0.022 * plan, 0.03 * rise, 12), dark, 0, y0 + 0.335 * rise, 0);
   return g;
 }
 
@@ -1375,12 +1394,23 @@ function buildNozzles(spec) {
     // KS 10K 표**(flangeOd·flangeTh)를 그대로 쓴다 — 예전에는 노즐 외경의 1.55배(50A
     // 노즐 94mm)라 같은 관경 게이트밸브 판(155mm)보다 훨씬 작아 나란히 보면 크기가 달라
     // 보였다(2026-11-26 `32076` 사용자: "배관 플렌지랑 스트레이너, 벨브, 크기가 다 달라").
+    // v93 — 연결 타입이 `소켓(니쁠)`이면 플랜지 판을 그리지 않고 **소켓 보스만** 그린다.
+    //  니쁠·벤트밸브를 판 없이 바로 올릴 수 있게(사용자 `32704`·`32706` 사진). 끝면(tip)은
+    //  그대로라 배관·스냅·Fusion 좌표는 플랜지형과 똑같다.
     const T = Math.min(flangeTh(n.bore), Math.max(0.008, len * 0.35));
     const at = (t) => [
       n.base.x + dir.x * t, n.base.y + dir.y * t, n.base.z + dir.z * t,
     ];
-    // 벽 접합 보강 칼라 → 노즐 목 → 플랜지 판 (판 바깥면 = 끝면 = 스냅 좌표)
+    // 벽 접합 보강 칼라 → 노즐 목 → (플랜지 판 | 소켓 보스)
     addTube(g, at(0), at(0.012), n.r * 1.26, ring, 20);
+    if (n.conn === 'socket') {
+      const bl = Math.min(0.05, Math.max(0.018, len * 0.32));   // 보스 길이 (끝면까지)
+      addTube(g, at(0), at(Math.max(0.02, len - bl)), n.r, steel, 22);
+      addTube(g, at(len - bl), at(len), n.r * 1.35, steel, 22);        // 소켓 몸통
+      addTube(g, at(len - bl), at(len - bl * 0.4), n.r * 1.55, ring, 6); // 육각 조임부
+      addTube(g, at(len - bl * 0.4), at(len), n.r * 1.2, steel, 18);    // 끝 칼라
+      return;
+    }
     addTube(g, at(0), at(len - T), n.r, steel, 22);
     const c = new THREE.Vector3(...at(len - T / 2));
     flangeMesh(g, c, dir, flangeOd(n.bore) / 2, n.r * 1.03, T, ring, n.bore);

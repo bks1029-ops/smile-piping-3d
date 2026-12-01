@@ -66,6 +66,30 @@ export function flangeTh(bore) {
   return Math.max(0.014, Math.min(0.022, Math.round(od * 0.175 * 1e3) / 1e3));
 }
 
+// ── 플랜지 볼트원(PCD, m) — KS B 1503 10K ────────────────────────────────
+// 볼트가 지나는 원의 지름. 버터플라이밸브의 웨이퍼 몸체는 이 원 **안쪽**에 앉아야
+// 실제 밸브처럼 플랜지 사이에 끼어 보인다 — 150A에서 몸체가 판(280mm)보다 크게
+// 튀어나오던 문제를 이 표로 맞춘다(v93).
+export const FLANGE_PCD = {
+  '15A': 0.065, '20A': 0.075, '25A': 0.085, '32A': 0.100, '40A': 0.105,
+  '50A': 0.120, '65A': 0.140, '80A': 0.150, '100A': 0.175, '125A': 0.210,
+  '150A': 0.240, '200A': 0.290, '250A': 0.355, '300A': 0.400, '350A': 0.460,
+  '400A': 0.515, '450A': 0.565, '500A': 0.620, '550A': 0.680, '600A': 0.730,
+};
+
+export function flangePcd(bore) {
+  if (FLANGE_PCD[bore]) return FLANGE_PCD[bore];
+  return Math.round(flangeOd(bore) * 0.855 * 1e4) / 1e4;
+}
+
+// 버터플라이밸브 웨이퍼 몸체 외경(m) — 볼트원 안쪽에 '딱' 맞춘다(전 관경 공통 규칙).
+//  80A 150mm(PCD) < 판 185 · 100A 175 < 210 · 150A 240 < 280 · 200A 290 < 330
+// builders.js(3D)·fusion.js(Fusion 360)·applyBoreSize(수량·경계) 세 곳이 같은 값을 쓴다.
+export function butterflyWaferOd(bore) {
+  const od = flangeOd(bore);
+  return Math.min(flangePcd(bore), od * 0.97);
+}
+
 export const MATERIALS = {
   carbon:    { label: '흑관·카본스틸', color: '#4b5057', roughness: 0.58, metalness: 0.6, jacket: 0.0 },
   sus:       { label: 'SUS 스테인리스', color: '#c8ced4', roughness: 0.32, metalness: 0.88, jacket: 0.0 },
@@ -140,6 +164,15 @@ export function applyBoreSize(spec) {
   const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
   const bs = boreScale(bore);
   spec.bore = bore;
+  // 버터플라이밸브 — 웨이퍼 몸체 외경은 관경 비례(d)가 아니라 **볼트원(PCD) 안쪽**으로
+  // 잡는다. 예전에는 d를 외경비로만 늘려 150A에서 몸체(≈332mm)가 판(280mm)보다 컸다(v93).
+  if (spec.type === 'bfly') {
+    const wafer = butterflyWaferOd(bore);
+    spec.w = round3(Math.max(0.09, t.defaults.w * bs.plan));
+    spec.d = round3(wafer);
+    spec.h = round3(wafer + Math.max(0.16, 0.30 * bs.rise));
+    return spec;
+  }
   spec.w = round3(t.defaults.w * bs.plan);
   // 플랜지 — 판 두께(w)와 접시 외경(h·d)을 KS 10K 표 그대로 잡는다
   //  (100A 210mm > 80A 185mm, 두께는 14~22mm). 접합면 ±w/2가 곧 판의 바깥면이다.
@@ -795,6 +828,9 @@ export function makeEquipment(type, opts) {
     // 티의 분기 방향 — 본관 축 둘레 위·아래·앞·뒤 (기본 위)
     if (type === 'tee') spec.branch = TEE_BRANCHES.includes(o.branch) ? o.branch : 'up';
   }
+  // 버터플라이밸브 — 웨이퍼 몸체 외경만 플랜지 볼트원(PCD) 안쪽으로 다시 잡는다 (v93).
+  // (기본 치수 × 외경비로만 두면 150A에서 몸체가 판보다 커진다 — applyBoreSize 참고)
+  if (type === 'bfly') applyBoreSize(spec);
   return spec;
 }
 
@@ -864,6 +900,15 @@ export const NOZZLE_LABELS = {
 export const NOZZLE_NONE = 'none';
 export const NOZZLE_SIZES = BORE_KEYS.slice();
 const NOZZLE_SIZE_SET = new Set(NOZZLE_SIZES);
+
+// ── 노즐 연결 타입 (v93) ─────────────────────────────────────────────────
+// flange : KS 10K 플랜지 판 — 배관·밸브를 볼트로 체결
+// socket : 소켓·니쁠 보스만 — 판 없이 배관을 바로 꽂아 용접·나사로 올린다
+//  (사용자 `32704`·`32706` 벤트 사진: 큰 탱크 상단에 플랜지 없이 니쁠로 벤트를 세우는 경우)
+export const NOZZLE_CONN_LABELS = { flange: '플랜지', socket: '소켓(니쁠)' };
+export function nozzleConnOf(v) {
+  return v === 'socket' ? 'socket' : 'flange';
+}
 
 // 노즐을 가진 장비 — 나머지 부속(밸브·피팅·계기)은 노즐을 갖지 않는다.
 export const NOZZLE_TYPES = new Set(['header', 'hx', 'tank', 'stank', 'rtank', 'pump']);
@@ -1041,7 +1086,10 @@ function normHxNozzle(n, idx) {
   else if (dir === 'right') at = 'headR';
   const nid = typeof n.nid === 'string' && n.nid ? n.nid
     : (typeof n.id === 'string' && n.id ? n.id : `n${(idx || 0) + 1}`);
-  return { nid, at, dir, bore: NOZZLE_SIZE_SET.has(n.bore) ? n.bore : '100A' };
+  return {
+    nid, at, dir, bore: NOZZLE_SIZE_SET.has(n.bore) ? n.bore : '100A',
+    conn: nozzleConnOf(n.conn),
+  };
 }
 
 // 열교환기의 노즐 목록 — 저장본(nozList)이 정본이다.
@@ -1114,7 +1162,7 @@ export function addHxNozzle(spec, patch) {
     at = at || free[0];
     dir = dir || free[1];
   }
-  const n = normHxNozzle({ nid: freshHxNid(list), at, dir, bore: p.bore || '50A' }, list.length);
+  const n = normHxNozzle({ nid: freshHxNid(list), at, dir, bore: p.bore || '50A', conn: p.conn }, list.length);
   list.push(n);
   spec.nozList = list;
   delete spec.nozzles;
@@ -1239,6 +1287,8 @@ function normTankNozzle(n, idx) {
     u: round3(cl(n.u, 0)),
     v: round3(cl(n.v, 0)),
     bore: NOZZLE_SIZE_SET.has(n.bore) ? n.bore : '100A',
+    // 연결 타입 — flange(플랜지 판) / socket(소켓·니쁠 보스만). v93
+    conn: nozzleConnOf(n.conn),
     // 이 노즐을 따라 움직이는 배관(자동 맞춤으로 생긴 노즐) — 같은 배관을 다시 옮겨도
     // 노즐을 새로 뽑지 않고 이 노즐이 따라간다.
     ...(typeof n.pipe === 'string' && n.pipe ? { pipe: n.pipe } : {}),
@@ -1339,6 +1389,7 @@ export function addTankNozzle(spec, patch) {
   }
   const n = normTankNozzle({
     nid: freshHxNid(list), face, h: p.h, u: p.u, v: p.v, bore: p.bore || '50A', pipe: p.pipe,
+    conn: p.conn,
   }, list.length);
   list.push(n);
   spec.nozList = list;
@@ -1598,6 +1649,7 @@ function nozzleEntry(spec, dir, bore, a, extra) {
     tip,
     axis: { x: round3(axis.x), y: round3(axis.y), z: round3(axis.z) },
     len: round3(len),
+    conn: 'flange',
     ...(extra || {}),
   };
 }
@@ -1616,6 +1668,7 @@ export function equipNozzles(spec) {
     tankNozzlesOf(spec).forEach((n) => {
       const e = nozzleEntry(spec, n.face, n.bore, tankNozzleAnchor(spec, n), {
         nid: n.nid, face: n.face, tankNoz: true, h: n.h, u: n.u, v: n.v, label: tankNozzleLabel(n),
+        conn: nozzleConnOf(n.conn),
       });
       if (e) out.push(e);
     });
@@ -1627,6 +1680,7 @@ export function equipNozzles(spec) {
     hxNozzlesOf(spec).forEach((n) => {
       const e = nozzleEntry(spec, n.dir, n.bore, hxNozzleAnchor(spec, n), {
         nid: n.nid, at: n.at, label: hxNozzleLabel(n),
+        conn: nozzleConnOf(n.conn),
       });
       if (e) out.push(e);
     });

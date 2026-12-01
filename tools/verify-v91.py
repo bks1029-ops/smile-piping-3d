@@ -680,12 +680,14 @@ def main():
             # 45° 등 기존 명령 회귀 — 명령창에 직접
             page.evaluate("() => window.__app.clearAll()")
             page.wait_for_timeout(200)
+            # v93 — 피팅값 자동계산 기본값이 OFF로 바뀌었다. OFF면 입력한 길이가 그대로 직관이 되므로
+            # 두 구간 합계는 1000 + 500 = 1500mm다. (ON일 때는 엘보값만큼 짧아 1150~1400mm)
+            page.evaluate("() => window.__app.setFitAuto(false, true)")
             type_cmd(page, '100a 오른쪽 1000 위로 500')
             g1 = page.evaluate(STATE)
-            # 엘보가 꺾임에 자동으로 들어가 배관이 엘보 접합면에서 끝나므로 두 구간 합계는 1500mm보다 짧다.
             tot = sum(p['mm'] for p in g1['pipes'])
             check('G. 기존 명령(100a 오른쪽 1000 위로 500)이 그대로 두 구간을 그린다',
-                  len(g1['pipes']) == 2 and all(p['bore'] == '100A' for p in g1['pipes']) and 1150 <= tot <= 1400,
+                  len(g1['pipes']) == 2 and all(p['bore'] == '100A' for p in g1['pipes']) and 1495 <= tot <= 1505,
                   json.dumps([(p['mm'], p['bore']) for p in g1['pipes']], ensure_ascii=False))
             elg = next((e for e in g1['eq'] if e['type'] == 'elbow'), None)
             check('G. 100a 엘보가 자동으로 붙어 위로 꺾인다', bool(elg) and abs(elg['outDir'][1]) > 0.9,

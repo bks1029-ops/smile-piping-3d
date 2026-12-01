@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis } from './store.js?v=92';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis } from './store.js?v=93';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -65,6 +65,7 @@ export function buildFusionScript(state) {
         item.nozzles = equipNozzles(e).map((n) => ({
           dir: n.dir, bore: n.bore, r: n.r,
           fod: flangeOd(n.bore),          // 노즐 판도 배관 끝 플랜지와 같은 KS 10K 외경
+          conn: n.conn || 'flange',       // flange | socket — 소켓이면 판 없이 보스만 (v93)
           base: [n.base.x, n.base.y, n.base.z],
           tip: [n.tip.x, n.tip.y, n.tip.z],
           axis: [n.axis.x, n.axis.y, n.axis.z],
@@ -322,6 +323,14 @@ def build_nozzles(comp, e, tag):
             made += 1
         # 플랜지 판 반지름 — 웹앱과 같은 KS 10K 표(fod). 없으면 예전처럼 노즐 외경의 1.55배.
         fr = (float(nz.get('fod')) / 2.0) if nz.get('fod') else r * 1.55
+        # 소켓(니쁠) 연결 — 판 없이 소켓 보스만 올린다(웹앱 buildNozzles와 같은 규칙, v93)
+        if nz.get('conn') == 'socket':
+            fr = r * 1.35
+            bl = min(0.05, max(0.018, length * 0.32))
+            boss_a = (tip[0] - u[0] * bl, tip[1] - u[1] * bl, tip[2] - u[2] * bl)
+            if add_cylinder(comp, boss_a, tip, fr, tag + '_NozSocket_' + dr):
+                made += 1
+            continue
         if add_cylinder(comp, neck_end, tip, fr, tag + '_NozFlg_' + dr):
             made += 1
     return made
@@ -608,27 +617,42 @@ def build_vpump(comp, e, tag):
 
 
 def build_butterfly(comp, e, tag):
-    """기어식 버터플라이 밸브 — 웨이퍼 바디 · 볼트 플랜지 · 기어박스 · 핸드휠"""
+    """기어식 버터플라이 밸브 — 웨이퍼 몸체(볼트원 안쪽) · 볼트 플랜지 · 기어박스 · 핸드휠 (v93)
+    웹앱 buildButterfly()와 같은 m 단위 실제 치수 — 150A에서 몸체가 판(280mm)보다
+    커지지 않도록 외경을 볼트원(PCD) 안쪽으로 잡는다."""
     made = 0
-    sx, sy, sz = _scaled(e, 0.174, 0.46, 0.32)
-    rot = e.get('rot', 0)
+    bore = e.get('bore') or '100A'
+    od = BORES.get(bore, 0.1143)
+    plan = od / 0.1143
+    rise = plan ** 0.65
+    w = max(0.09, float(e.get('w') or 0.174 * plan))
+    half = w / 2.0
+    T = min(float(e.get('ft') or 0.02), half * 0.45)
+    R = flange_radius(e, od * 0.88)
+    # 웨이퍼 몸체 외경 — 웹앱 applyBoreSize가 e.d에 넣어 둔 볼트원(PCD) 안쪽 값.
+    #  없으면(예전 저장분) 판 외경의 0.855배로 본다 — 150A 280×0.855 = 239mm < 280.
+    fod = float(e.get('fod') or 0.21)
+    wafer = float(e.get('d') or (fod * 0.855))
+    rw = min(wafer / 2.0, R * 0.97)
 
     def P(lx, ly, lz):
-        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
+        return local_to_world(e, (lx, ly, lz))
 
-    if add_cylinder(comp, P(-0.05, 0, 0), P(0.05, 0, 0), 0.115 * sx, tag + '_Body'):
+    if add_cylinder(comp, P(-(half - T), 0, 0), P(half - T, 0, 0), rw, tag + '_Body'):
         made += 1
     for d in (-1, 1):
         if forged(e):
-            made += socket_boss(comp, e, tag, (d * 0.06, 0, 0), (d, 0, 0), 0.115 * sx, (sx, sy, sz))
-        elif add_cylinder(comp, P(d * 0.05, 0, 0), P(d * 0.078, 0, 0), flange_radius(e, 0.165 * sx), tag + '_Flange'):
+            if add_cylinder(comp, P(d * (half - T), 0, 0), P(d * half, 0, 0), rw * 0.93, tag + '_Socket'):
+                made += 1
+        elif add_cylinder(comp, P(d * (half - T), 0, 0), P(d * half, 0, 0), R, tag + '_Flange'):
             made += 1
-    if add_cylinder(comp, P(0, 0.1, 0), P(0, 0.22, 0), 0.036 * sx, tag + '_Neck'):
+    y0 = rw * 0.9
+    if add_cylinder(comp, P(0, y0, 0), P(0, y0 + 0.1 * rise, 0), 0.034 * plan, tag + '_Neck'):
         made += 1
-    gb = P(0, 0.235, 0)
-    if add_box(comp, gb[0], gb[1], gb[2], 0.15 * sx, 0.11 * sy, 0.12 * sz, rot, tag + '_GearBox', e.get('rmat')):
+    gb = P(0, y0 + 0.15 * rise, 0)
+    if add_box(comp, gb[0], gb[1], gb[2], 0.15 * plan, 0.11 * rise, 0.12 * plan, e.get('rot', 0), tag + '_GearBox', e.get('rmat')):
         made += 1
-    if add_cylinder(comp, P(0, 0.42, 0), P(0, 0.45, 0), 0.095 * sx, tag + '_Handwheel'):
+    if add_cylinder(comp, P(0, y0 + 0.29 * rise, 0), P(0, y0 + 0.32 * rise, 0), 0.095 * plan, tag + '_Handwheel'):
         made += 1
     return made
 

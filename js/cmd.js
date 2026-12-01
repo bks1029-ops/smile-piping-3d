@@ -1,6 +1,6 @@
 // 이지배관 — mm 단위 한 줄 배관 명령 파서
 // 외부 API 없이 브라우저에서 바로 해석한다. 길이 단위는 기본 mm, `1.5m`처럼 m를 붙이면 미터.
-import { BORES, MATERIALS } from './store.js?v=92';
+import { BORES, MATERIALS } from './store.js?v=93';
 
 // ── 음성·구어체 보조 정규화 ─────────────────────────────────────────────
 // 현장에서 말로 하면 "50에이", "오십에이", "천", "천오백", "1,000" 처럼 들어온다.
@@ -452,6 +452,15 @@ export function parseCommand(text) {
       const s = sized.get(i);
       ops.push({
         op: 'equip', type: it.type, size1: s && s.size1, size2: s && s.size2,
+        // v93 — 엘보에 명시한 각도(90°·45°). `엘보`만 쓴 경우는 deg 없음 → 조이스틱 45° 모드를 따른다.
+        //  "90도 엘보"처럼 각도가 앞 낱말로 떨어져 와도 읽는다.
+        ...(it.type === 'elbow' || it.type === 'elbow45'
+          ? {
+            deg: it.t.includes('90') ? 90
+              : (pendingAngle === 90 ? 90
+                : ((pendingAngle === 45 || it.type === 'elbow45') ? 45 : null)),
+          }
+          : {}),
         ...(forgedOnce.has(i) ? { conn: 'forged' } : {}),
       });
       continue;
