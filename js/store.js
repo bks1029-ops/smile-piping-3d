@@ -492,9 +492,16 @@ export const EQUIP_TYPES = {
   },
 
   // ── 계기 ──
+  // 압력계(PG)와 온도계(TG)는 달리는 모습이 다르다 (v94 · 사용자 2026-12-01 `32743` 사진).
+  //  · 압력계 — 니쁠 + 90° 엘보로 **위로 꺾어** 황동 미니 볼밸브(빨간 레버)를 달고 다이얼을 세운다.
+  //  · 온도계 — 센서(써모웰)가 배관 속으로 들어가므로 외벽에 **직각 스템 + 원형 다이얼**로 바로 꽂는다.
   gauge: {
-    cat: 'instr', label: '압력계 · 온도계', short: 'PG',
+    cat: 'instr', label: '압력계 (게이지)', short: 'PG',
     defaults: { w: 0.2, h: 0.34, d: 0.16 }, color: '#e2e8ee',
+  },
+  thermometer: {
+    cat: 'instr', label: '온도계', short: 'TG',
+    defaults: { w: 0.16, h: 0.3, d: 0.14 }, color: '#dfe6ec',
   },
   flow: {
     cat: 'instr', label: '유량계 (플로우미터)', short: 'FM',
@@ -553,8 +560,14 @@ export const VERTICAL_TYPES = new Set([
   'bellows', 'flow', 'union', 'flange', 'nipple', 'cap',
 ]);
 
+// 계기 — 배관 외벽에 니쁠로 붙는 부속(압력계·온도계). 법선(normal)으로 자세를 잡는다.
+export const GAUGE_TYPES = new Set(['gauge', 'thermometer']);
+export function isGaugeType(type) {
+  return GAUGE_TYPES.has(type);
+}
+
 export function isVerticalCapable(type) {
-  return VERTICAL_TYPES.has(type) || type === 'gauge';
+  return VERTICAL_TYPES.has(type) || GAUGE_TYPES.has(type);
 }
 
 // ── 핸들(손잡이) 방향 ──────────────────────────────────────────────────
@@ -657,12 +670,12 @@ export function rollOf(spec) {
 export function equipBasis(spec) {
   if (!spec) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
   const type = spec.type;
-  const verticalNative = type === 'safety_valve' || type === 'gauge';
+  const verticalNative = type === 'safety_valve' || GAUGE_TYPES.has(type);
   const elbowLike = type === 'elbow' || type === 'elbow45';
   const dirOk = Array.isArray(spec.dir) && spec.dir.length === 3
     && Math.hypot(num(spec.dir[0], 0), num(spec.dir[1], 0), num(spec.dir[2], 0)) > 1e-6;
   let b;
-  if (type === 'gauge' && Array.isArray(spec.normal)) {
+  if (GAUGE_TYPES.has(type) && Array.isArray(spec.normal)) {
     b = gaugeBasis(spec.normal);
   } else if (elbowLike && Array.isArray(spec.inDir) && Array.isArray(spec.outDir)) {
     b = elbowBasis(spec.inDir, spec.outDir);
@@ -670,7 +683,7 @@ export function equipBasis(spec) {
     b = dirBasis(spec.dir);
   } else if (spec.axis === 'y' && !verticalNative) {
     b = matMul(rotYM(num(spec.rot, 0)), dirBasis([0, 1, 0]));
-  } else if (type === 'gauge' && (spec.axis === 'x' || spec.axis === 'z')) {
+  } else if (GAUGE_TYPES.has(type) && (spec.axis === 'x' || spec.axis === 'z')) {
     // 계기를 배관 옆면에 붙일 때 — 스템(+Y)을 수평으로 눕히고 다이얼은 앞을 본다.
     const base = spec.axis === 'x'
       ? [0, 1, 0, -1, 0, 0, 0, 0, 1]     // Rz(-90°)
@@ -1700,6 +1713,38 @@ export function equipNozzles(spec) {
   return out;
 }
 
+// ── 안전·감압밸브 치수 (v94) ─────────────────────────────────────────────
+// 현장 사진(`32739`) 그대로 — **하부 입구 플랜지 → 둥근 주물 몸통(보울) + 측면 토출 플랜지
+// → 상부 본넷 플랜지 쌍 → 원통 스프링 커버 → 상단 캡 + 테스트 레버**.
+// 예전에는 바닥에 얇은 판 3장이 겹쳐 뜬 것처럼 보였다.
+//  · 로컬 좌표: 원점 = 부속 중심, +Y = 위, +X = 토출 쪽
+//  · H = 입구 접합면(−H/2) ~ 상단 캡(+H/2) 전체 높이 (spec.h)
+//  · 입구 접합면 = −H/2, 토출 플랜지 바깥면 = +xOut
+// builders.js(3D)·fusion.js(내보내기)·equipConnectFaces(포트)가 같은 값을 쒔다.
+export function safetyDims(spec) {
+  const bore = spec && BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const od = boreOd(bore);
+  const T = flangeTh(bore);
+  const Rf = flangeOd(bore) / 2;
+  const H = Math.max(0.22, Math.min(3.2, num(spec && spec.h, 0.52)));
+  // 보울(몸통) 반지름 — 실물 사진처럼 **입구 플랜지보다 한 뼘 작은 둥근 주물 몸통**
+  // (플랜지 지름의 88% 안팎). 전체 높이의 34%를 넘지 않는다.
+  const Rb = Math.max(0.042, Math.min(H * 0.34, flangeOd(bore) * 0.44));
+  const neckLen = Math.max(0.018, Rb * 0.42);         // 입구 플랜지 → 보울 목
+  const yBot = -H / 2;
+  const neckTop = yBot + T + neckLen;
+  const yb = neckTop + Rb * 0.85;                     // 보울 중심
+  const bowlTop = neckTop + Rb * 1.7;
+  const bonnetT = T * 0.9;                            // 본넷 판 (한 치수 작게)
+  const bonnetTop = bowlTop + bonnetT * 2 + 0.006;
+  const capH = Math.max(0.042, H * 0.16);
+  const yCap = H / 2 - capH;                          // 스프링 커버 위 → 캡 밑
+  const springR = Math.max(0.03, Rb * 0.62);
+  // 토출 플랜지 바깥면(접합면) — 보울 옆에 짧은 목으로 바짝 붙는다(실물 사진처럼).
+  const xOut = Rb * 0.95 + 0.03 + T;
+  return { bore, od, T, Rf, H, Rb, neckLen, yBot, neckTop, yb, bowlTop, bonnetT, bonnetTop, capH, yCap, springR, xOut };
+}
+
 // 부속의 접속면 전체(플랜지 체결·용접 모두) — **회전해도 연결을 유지**할 때 쓴다.
 // 회전 버튼은 부속을 제 중심으로 돌리므로, 아래에 닿아 있던 면이 공중으로 떠 버린다.
 // main.js가 회전 전에 이 목록에서 '지금 붙어 있는 면'을 기억하고, 회전 뒤 같은 면이
@@ -1723,6 +1768,8 @@ export function equipConnectFaces(spec) {
       y: round3(num(spec.y, 0) + ax.y * dims.face),
       z: round3(num(spec.z, 0) + ax.z * dims.face),
     });
+    // 관경도 함께 넘긴다 — 엘보를 고르면 그 면의 관경으로 이어 그린다(v94).
+    const eBore = BORES[spec.bore] ? spec.bore : (BORES[spec.bore1] ? spec.bore1 : SIZE_REF_BORE);
     if (spec.type === 'elbow45') {
       const ux = -Math.SQRT1_2;
       const uy = Math.SQRT1_2;
@@ -1730,11 +1777,40 @@ export function equipConnectFaces(spec) {
       const l = Math.hypot(axB.x, axB.y, axB.z) || 1;
       const uB = { x: round3(axB.x / l), y: round3(axB.y / l), z: round3(axB.z / l) };
       return [
-        { nid: 'legA', tip: tipAt(cx), axis: cx },
-        { nid: 'legB', tip: tipAt(uB), axis: uB },
+        { nid: 'legA', tip: tipAt(cx), axis: cx, bore: eBore, label: '입구' },
+        { nid: 'legB', tip: tipAt(uB), axis: uB, bore: eBore, label: '출구' },
       ];
     }
-    return [cx, cy].map((ax, i) => ({ nid: i === 0 ? 'legA' : 'legB', tip: tipAt(ax), axis: ax }));
+    return [cx, cy].map((ax, i) => ({
+      nid: i === 0 ? 'legA' : 'legB', tip: tipAt(ax), axis: ax, bore: eBore,
+      label: i === 0 ? '입구' : '출구',
+    }));
+  }
+  // 안전·감압밸브 — 아래 입구 플랜지 + 옆 토출 플랜지 두 접합면 (v94).
+  //  · 상단 스프링 커버·테스트 레버는 배관 포트가 아니다.
+  if (spec.type === 'safety_valve') {
+    const S = safetyDims(spec);
+    const b = equipBasis(spec);
+    const ax = { x: b[0], y: b[3], z: b[6] };         // 로컬 +X = 토출 쪽
+    const cx = num(spec.x, 0);
+    const cy = num(spec.y, 0);
+    const cz = num(spec.z, 0);
+    return [
+      {
+        nid: 'inlet', label: '아래', bore: S.bore,
+        tip: { x: round3(cx), y: round3(Math.max(0, cy + S.yBot)), z: round3(cz) },
+        axis: { x: round3(-b[1]), y: round3(-b[4]), z: round3(-b[7]) },
+      },
+      {
+        nid: 'outlet', label: '토출', bore: S.bore,
+        tip: {
+          x: round3(cx + ax.x * S.xOut),
+          y: round3(Math.max(0, cy + ax.y * S.xOut)),
+          z: round3(cz + ax.z * S.xOut),
+        },
+        axis: { x: round3(ax.x), y: round3(ax.y), z: round3(ax.z) },
+      },
+    ];
   }
   // 플랜지로 체결하는 부속(밸브·신축관·유량계·플랜지) — 양쪽 접합면
   const fl = flangedPorts(spec);
@@ -1864,6 +1940,9 @@ export function teePorts(spec) {
 export function equipPorts(spec) {
   if (!spec) return [];
   if (spec.type === 'tee') return teePorts(spec);
+  // 안전·감압밸브 — 아래 입구 + 옆 토출 두 접합면(v94). 3D에서 옆 플랜지를 톡 누으도
+  // 그 자리에서 이어 그린다.
+  if (spec.type === 'safety_valve') return equipConnectFaces(spec);
   return [...equipNozzles(spec), ...flangedPorts(spec)];
 }
 
@@ -2059,7 +2138,7 @@ export function standOnVerticalPipe(state, spec, radius) {
 // y는 부속 중심이다 — 세워 놓았으면 배관 방향 길이(w)의 절반이 아래로 내려와 본체를 스친다.
 export function liftOutOfBodies(state, spec) {
   // 계기는 배관 외벽에 붙는 부속이라 본체와 겹쳐도 올리지 않는다(붙인 자리를 지킨다).
-  if (!spec || BODY_LIKE.has(spec.type) || spec.type === 'support' || spec.type === 'gauge') return false;
+  if (!spec || BODY_LIKE.has(spec.type) || spec.type === 'support' || GAUGE_TYPES.has(spec.type)) return false;
   const half = spec.axis === 'y'
     ? Math.max(0.02, num(spec.w, 0.1) / 2)
     : Math.max(0.02, num(spec.h, 0.1) / 2);
@@ -2126,7 +2205,8 @@ export function aiTypeOf(type) {
   if (/union|유니온|소켓|커플링/.test(s)) return 'union';
   if (/flange|플랜지/.test(s)) return 'flange';
   if (/support|지지|서포|hanger|saddle/.test(s)) return 'support';
-  if (/gauge|압력계|온도계|계기|pg|tg/.test(s)) return 'gauge';
+  if (/thermo|온도계|\btg\b|온도\s*계/.test(s)) return 'thermometer';
+  if (/gauge|압력계|계기|\bpg\b/.test(s)) return 'gauge';
   if (/valve|밸브/.test(s)) return 'valve';
   return 'tank';
 }
@@ -2436,7 +2516,7 @@ export function gaugeNormalAt(spec, hit) {
 
 // 계기 하나를 가장 가까운 배관 외벽에 직각으로 붙인다. 붙일 배관이 없으면 false.
 export function attachGaugeToPipe(pipes, spec) {
-  if (!spec || spec.type !== 'gauge') return false;
+  if (!spec || !GAUGE_TYPES.has(spec.type)) return false;
   const hit = nearestPipeHit(pipes, spec);
   if (!hit || hit.dist > GAUGE_REACH) return false;
   const n = gaugeNormalAt(spec, hit);
@@ -2453,7 +2533,7 @@ export function attachGaugeToPipe(pipes, spec) {
 export function alignGauges(state) {
   let n = 0;
   ((state && state.equipment) || []).forEach((spec) => {
-    if (spec && spec.type === 'gauge' && attachGaugeToPipe((state && state.pipes) || [], spec)) n += 1;
+    if (spec && GAUGE_TYPES.has(spec.type) && attachGaugeToPipe((state && state.pipes) || [], spec)) n += 1;
   });
   return n;
 }
@@ -2674,7 +2754,7 @@ export function sanitizeAiScene(raw) {
       e.x = round3(best.x);
       e.z = round3(best.z);
       // 관경도 그 수직 배관을 따른다 (압력계는 제외 — 관경과 무관하게 그린다)
-      if (e.type !== 'gauge' && BORES[best.bore]) e.bore = best.bore;
+      if (!GAUGE_TYPES.has(e.type) && BORES[best.bore]) e.bore = best.bore;
       report.stood += 1;
     }
     // 본체 안에 묻혔으면 윗면 위로 (세로로 세운 부속만)
@@ -2690,7 +2770,7 @@ export function sanitizeAiScene(raw) {
   //    수직관이든 수평관이든 같은 규칙: 원점 = 배관 위 가장 가까운 점 + 외벽 법선 × 반지름.
   //    (예전에는 수직관 옆 계기만 손봤고, rot만 돌려 니쁠이 옆으로 빗나가 허공에 떴다)
   equipment.forEach((e) => {
-    if (e.type !== 'gauge') return;
+    if (!GAUGE_TYPES.has(e.type)) return;
     if (attachGaugeToPipe(pipes, e)) report.gauged += 1;
   });
 
@@ -2715,8 +2795,8 @@ export function aiResultToScene(result) {
         axis: e.axis, conn: e.conn, mount: e.mount, normal: e.normal,
       });
       // 계기는 배관 관경과 상관없이 알아보기 좋은 크기로 그린다.
-      if (spec.type === 'gauge') {
-        const t = EQUIP_TYPES.gauge;
+      if (GAUGE_TYPES.has(spec.type)) {
+        const t = EQUIP_TYPES[spec.type] || EQUIP_TYPES.gauge;
         spec.w = t.defaults.w;
         spec.h = t.defaults.h;
         spec.d = t.defaults.d;
@@ -2815,7 +2895,7 @@ export function normalizeState(raw) {
       if (num(e.pitch, 0)) item.pitch = norm180(e.pitch);
       if (e.mount === 'side') item.mount = 'side';
       // 계기 정면 방향(배관 외벽 바깥)도 살린다 — 열이 열리면 니쁠이 다시 빗나간다.
-      if (type === 'gauge' && Array.isArray(e.normal) && e.normal.length === 3
+      if (GAUGE_TYPES.has(type) && Array.isArray(e.normal) && e.normal.length === 3
         && e.normal.every((v) => Number.isFinite(Number(v)))) {
         const n = e.normal.map((v) => round3(Number(v)));
         if (Math.hypot(n[0], n[1], n[2]) > 1e-6) item.normal = n;
@@ -2902,7 +2982,7 @@ export function normalizeState(raw) {
   };
   // 계기는 배관 외벽에 직각으로 붙는다 — normal이 없는 예전 도면은 배관에서 방향을 다시 잡는다.
   s.equipment.forEach((e) => {
-    if (e.type === 'gauge' && !e.normal) attachGaugeToPipe(s.pipes, e);
+    if (GAUGE_TYPES.has(e.type) && !e.normal) attachGaugeToPipe(s.pipes, e);
   });
   return s;
 }

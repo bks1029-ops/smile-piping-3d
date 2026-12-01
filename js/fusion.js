@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis } from './store.js?v=93';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis } from './store.js?v=94';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -56,6 +56,8 @@ export function buildFusionScript(state) {
         }
       }
       if (Array.isArray(e.dir) && e.dir.length === 3) item.dir = e.dir;
+      // 계기(압력계·온도계)의 배관 바깥 법선 — 압력계가 옆면/윗면 부착을 구분해 다이얼을 세운다(v94)
+      if ((e.type === 'gauge' || e.type === 'thermometer') && Array.isArray(e.normal)) item.normal = e.normal;
       if (e.yaw) item.yaw = e.yaw;
       if (e.pitch) item.pitch = e.pitch;
       if (e.roll) item.roll = handleRotOf(e);
@@ -547,32 +549,57 @@ def build_valve(comp, e, tag):
 
 
 def build_safety_valve(comp, e, tag):
-    """안전·감압밸브 — 세로 몸체 + 상부 스프링 보닛 + 측면 토출구 (수직 배관 위에 선다)"""
+    """안전·감압밸브 — 하부 입구 플랜지 → 둥근 보울(몸통) + 측면 토출 플랜지 →
+    본넷 플랜지 쌍 → 원통 스프링 커버 → 캡 + 조정 나사 (웹앱 safetyDims와 같은 배치·v94)"""
     made = 0
     sx, sy, sz = _scaled(e, 0.22, 0.52, 0.22)
+    H = max(0.22, e.get('h', 0.52))
+    od = max(0.02, (e.get('fod') or 0.31) / 2.0 * 1.4)      # 대략적인 배관 외경
 
     def P(lx, ly, lz):
         return local_to_world(e, (lx * sx, ly * sy, lz * sz))
 
-    if add_cylinder(comp, P(0, -0.17, 0), P(0, -0.14, 0), flange_radius(e, 0.085 * sx), tag + '_InletFlange'):
+    T = e.get('ft') or 0.016
+    Rf = (e.get('fod') or 0.31) / 2.0
+    Rb = max(0.042, min(H * 0.34, od * 0.95))
+    yBot = -H / 2.0
+    neckTop = yBot + T + max(0.018, Rb * 0.42)
+    yb = neckTop + Rb * 0.85
+    bowlTop = neckTop + Rb * 1.7
+    bonnetT = T * 0.9
+    bonnetTop = bowlTop + bonnetT * 2 + 0.006
+    capH = max(0.042, H * 0.16)
+    yCap = H / 2.0 - capH
+    springR = max(0.03, Rb * 0.62)
+    xOut = Rb + 0.045 + T
+
+    # ① 입구 플랜지 (바깥면 = −H/2) + 목
+    if add_cylinder(comp, P(0, yBot, 0), P(0, yBot + T, 0), Rf, tag + '_InletFlange'):
         made += 1
-    if add_cylinder(comp, P(0, -0.16, 0), P(0, -0.06, 0), 0.045 * sx, tag + '_Neck'):
+    if add_cylinder(comp, P(0, yBot + T, 0), P(0, neckTop, 0), od * 0.62, tag + '_Neck'):
         made += 1
-    if add_cylinder(comp, P(0, -0.085, 0), P(0, 0.065, 0), 0.068 * sx, tag + '_Body'):
+    # ② 보울 — 둥근 주물 몸통(원기둥으로 근사) + 위·아래 살집
+    if add_cylinder(comp, P(0, neckTop, 0), P(0, bowlTop, 0), Rb, tag + '_Bowl'):
         made += 1
-    if add_cylinder(comp, P(0, 0.055, 0), P(0, 0.075, 0), flange_radius(e, 0.088 * sx) * 0.88, tag + '_MidFlange'):
+    if add_cylinder(comp, P(0, yb - Rb * 0.86, 0), P(0, yb + Rb * 0.86, 0), Rb * 0.86, tag + '_BowlCore'):
         made += 1
-    if add_cylinder(comp, P(0.04, -0.01, 0), P(0.185, -0.01, 0), 0.04 * sx, tag + '_Outlet'):
+    # ③ 측면 토출 — 옆 목 + 토출 플랜지 (바깥면 = xOut)
+    if add_cylinder(comp, P(Rb * 0.35, yb, 0), P(xOut - T, yb, 0), od * 0.56, tag + '_Outlet'):
         made += 1
-    if add_cylinder(comp, P(0.175, -0.01, 0), P(0.2, -0.01, 0), flange_radius(e, 0.065 * sx) * 0.75, tag + '_OutletFlange'):
+    if add_cylinder(comp, P(xOut - T, yb, 0), P(xOut, yb, 0), Rf, tag + '_OutletFlange'):
         made += 1
-    if add_cylinder(comp, P(0, 0.075, 0), P(0, 0.125, 0), 0.06 * sz, tag + '_Bonnet'):
+    # ④ 본넷 플랜지 쌍
+    bonR = min(Rf * 0.92, Rb * 1.02)
+    if add_cylinder(comp, P(0, bowlTop, 0), P(0, bowlTop + bonnetT, 0), bonR, tag + '_BonnetFlangeA'):
         made += 1
-    if add_cylinder(comp, P(0, 0.125, 0), P(0, 0.275, 0), 0.056 * sz, tag + '_SpringHousing'):
+    if add_cylinder(comp, P(0, bowlTop + bonnetT + 0.006, 0), P(0, bonnetTop, 0), bonR, tag + '_BonnetFlangeB'):
         made += 1
-    if add_cylinder(comp, P(0, 0.275, 0), P(0, 0.305, 0), 0.048 * sz, tag + '_Cap'):
+    # ⑤ 원통 스프링 커버 + 캡 + 조정 나사
+    if add_cylinder(comp, P(0, bonnetTop, 0), P(0, yCap, 0), springR, tag + '_SpringCover'):
         made += 1
-    if add_cylinder(comp, P(0, 0.305, 0), P(0, 0.365, 0), 0.014 * sz, tag + '_AdjustScrew'):
+    if add_cylinder(comp, P(0, yCap, 0), P(0, yCap + capH * 0.62, 0), springR * 0.96, tag + '_Cap'):
+        made += 1
+    if add_cylinder(comp, P(0, yCap + capH * 0.62, 0), P(0, yCap + capH, 0), springR * 0.40, tag + '_AdjustScrew'):
         made += 1
     return made
 
@@ -1053,24 +1080,70 @@ def build_support(comp, e, tag):
     return made
 
 
-def build_gauge(comp, e, tag):
-    """압력계·온도계 — 원형 다이얼 + 배관에 꽂히는 니쁠
-    웹앱과 같은 로컬 규약: 원점 = 배관 외벽 접합점, −Z = 배관 속으로 꽂히는 니쁠(10mm),
-    +Z = 다이얼이 보는 바깥. e.rmat(배관 바깥 법선)이 이 축을 돌린다."""
+def build_thermometer(comp, e, tag):
+    """온도계 — 써모웰이 배관 속으로 들어가므로 외벽에 직각 스템 + 원형 다이얼 (v94)
+    로컬 규약: 원점 = 배관 외벽 접합점, −Z = 배관 속으로 꽂히는 스템(10mm), +Z = 다이얼 정면."""
     made = 0
-    sx, sy, sz = _scaled(e, 0.2, 0.34, 0.16)
+    sx, sy, sz = _scaled(e, 0.16, 0.3, 0.14)
 
     def P(lx, ly, lz):
         return local_to_world(e, (lx * sx, ly * sy, lz * sz))
 
-    if add_cylinder(comp, P(0, 0, -0.01), P(0, 0, 0.055), 0.011 * sx, tag + '_Nipple'):
+    if add_cylinder(comp, P(0, 0, -0.01), P(0, 0, 0.055), 0.012 * sx, tag + '_Well'):
         made += 1
-    if add_cylinder(comp, P(0, 0, 0.055), P(0, 0, 0.081), 0.021 * sx, tag + '_Socket'):
+    if add_cylinder(comp, P(0, 0, 0.055), P(0, 0, 0.081), 0.022 * sx, tag + '_Socket'):
         made += 1
-    if add_cylinder(comp, P(0, 0, 0.125), P(0, 0, 0.155), 0.082 * sx, tag + '_Case'):
+    if add_cylinder(comp, P(0, 0, 0.125), P(0, 0, 0.155), 0.075 * sx, tag + '_Case'):
         made += 1
-    if add_cylinder(comp, P(0, 0, 0.155), P(0, 0, 0.161), 0.072 * sx, tag + '_Dial'):
+    if add_cylinder(comp, P(0, 0, 0.155), P(0, 0, 0.162), 0.066 * sx, tag + '_Dial'):
         made += 1
+    return made
+
+
+def build_pressure_gauge(comp, e, tag):
+    """압력계 — 니쁠 + 90° 엘보로 위로 꺾고 황동 미니 볼밸브 + **세운 다이얼** (v94)
+    수평 배관(윗면 부착)이면 곧게 위로 올라가 다이얼을 세운다."""
+    made = 0
+    sx, sy, sz = _scaled(e, 0.2, 0.34, 0.16)
+    nrm = e.get('normal') or [0, 0, 1]
+    top = abs(nrm[1]) > 0.9
+    nip = 0.055
+    run = 0.075
+    R = 0.072
+
+    def P(lx, ly, lz):
+        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
+
+    if add_cylinder(comp, P(0, 0, -0.01), P(0, 0, nip), 0.011 * sx, tag + '_Nipple'):
+        made += 1
+    if add_cylinder(comp, P(0, 0, nip), P(0, 0, nip + 0.026), 0.021 * sx, tag + '_Socket'):
+        made += 1
+    if top:
+        z0 = nip + 0.026
+        if add_cylinder(comp, P(0, 0, z0), P(0, 0, z0 + run), 0.017 * sx, tag + '_Brass'):
+            made += 1
+        if add_cylinder(comp, P(0, 0, z0 + run), P(0, 0, z0 + run + 0.026), 0.021 * sx, tag + '_BallValve'):
+            made += 1
+        if add_box(comp, P(0.03, 0, z0 + run)[0], P(0.03, 0, z0 + run)[1], P(0.03, 0, z0 + run)[2],
+                   0.058 * sx, 0.012 * sy, 0.016 * sz, e.get('rot', 0), tag + '_Lever', e.get('rmat')):
+            made += 1
+        zc = z0 + run + 0.026 + R * 0.95
+        # 다이얼 — 세워서 옆(local +X)을 본다
+        if add_cylinder(comp, P(-0.012, 0, zc), P(0.012, 0, zc), R * sx, tag + '_Case'):
+            made += 1
+    else:
+        if add_cylinder(comp, P(0, 0.018, nip + 0.026), P(0, run + 0.018, nip + 0.026), 0.015 * sx, tag + '_Brass'):
+            made += 1
+        if add_cylinder(comp, P(0, run + 0.018, nip + 0.026), P(0, run + 0.044, nip + 0.026), 0.021 * sx, tag + '_BallValve'):
+            made += 1
+        if add_box(comp, P(0.03, run + 0.031, nip + 0.026)[0], P(0.03, run + 0.031, nip + 0.026)[1],
+                   P(0.03, run + 0.031, nip + 0.026)[2],
+                   0.058 * sx, 0.012 * sy, 0.016 * sz, e.get('rot', 0), tag + '_Lever', e.get('rmat')):
+            made += 1
+        yc = run + 0.044 + R * 0.95
+        # 다이얼 — 세워서 바깥(local +Z)을 본다
+        if add_cylinder(comp, P(0, yc, nip + 0.026 - 0.012), P(0, yc, nip + 0.026 + 0.012), R * sx, tag + '_Case'):
+            made += 1
     return made
 
 
@@ -1206,7 +1279,8 @@ def build(comp, scene, report):
         'flow': build_flow,
         'flange': build_flange,
         'support': build_support,
-        'gauge': build_gauge,
+        'gauge': build_pressure_gauge,
+        'thermometer': build_thermometer,
     }
     for idx, e in enumerate(scene.get('equipment', [])):
         tag = '%02d_%s' % (idx + 1, (e.get('name') or e.get('type') or 'EQ'))

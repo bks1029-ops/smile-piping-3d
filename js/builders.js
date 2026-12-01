@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf } from './store.js?v=93';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims } from './store.js?v=94';
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -828,50 +828,73 @@ function buildCheck(spec) {
   return g;
 }
 
-// ── 안전·감압밸브 (세로 몸체 + 상부 스프링 보닛 + 측면 토출구) ────────────────
-// 현장 사진 오른쪽처럼 수직 배관 위에 서서, 위로 스프링 보닛이 솟고 옆으로 토출구가 나온다.
-// 로컬 기준: y=0이 부속 중심, 아래(−Y)가 입구(수직 배관에 접합), +X가 토출구.
-// 그래서 기본 방향(axis: 'y')에서 따로 돌리지 않아도 세로로 선다.
+// ── 안전·감압밸브 (하부 입구 → 둥근 보울 + 측면 토출 → 본넷 → 스프링 커버 → 캡) ──
+// 사용자 제보(2026-12-01 `32739`): "바닥에 얇은 플랜지 원판 3개가 겹쳐 뜬 것처럼 보인다".
+// 실물 사진 그대로 다시 그린다 — 치수는 store.js safetyDims() 한 곳에서 정하고
+// 3D(builders)·포트(equipConnectFaces)·Fusion 내보내기가 **같은 값**을 쓴다.
+//  · 아래 입구 플랜지(KS 10K) → 짧은 목 → 둥근 주물 몸통(보울)
+//  · 보울 옆면 토출 플랜지(KS 10K) — 그 바깥면이 토출 접합면(+xOut)
+//  · 보울 위 본넷 플랜지 쌍(볼트 머리 6개) → 원통 스프링 커버 → 둥근 캡 + 테스트 레버
 function buildSafetyValve(spec) {
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.42, 0.62);
-  const bonnetMat = MAT(shade(spec.color, 0.9), 0.45, 0.6);
-  const steel = MAT('#9aa3ab', 0.35, 0.85);
+  const S = safetyDims(spec);
+  const { bore, od, T, Rf, Rb, yBot, neckTop, yb, bowlTop, bonnetT, bonnetTop, capH, yCap, springR, xOut } = S;
+  const bodyMat = MAT(spec.color, 0.42, 0.58);
+  const bonnetMat = MAT(shade(spec.color, 0.93), 0.46, 0.56);
+  const steel = MAT('#9aa3ab', 0.35, 0.82);
   const dark = MAT('#2c3238', 0.65, 0.5);
-
-  // 입구 (아래) — 얇은 링 플랜지 + 목
-  // 안전밸브는 세로 몸체라 g.scale의 y(h)·z(d) 배율이 달라 판이 타원이 되었다 — 판은
-  // flangeFrame()으로 배율을 되돌려 월드에서 정확한 원으로 그린다(v71).
-  const bore = spec.bore || SIZE_REF_BORE;
-  const rise = (Number(spec.h) || 0.52) / 0.52;
-  const S = { x: (Number(spec.w) || 0.22) / 0.22, y: rise, z: (Number(spec.d) || 0.22) / 0.22 };
   const Y = new THREE.Vector3(0, 1, 0);
-  const FR = flangeOd(bore) / 2;                     // KS 10K 판 외경 반지름
-  const FT = flangeTh(bore);                         // KS 10K 판 두께
-  const ORIGIN = new THREE.Vector3(0, 0, 0);
-  const plate = (frame, dir, R, T, material, b) => flangeMesh(frame, ORIGIN, dir, R,
-    Math.min(R * 0.8, boreOd(bore) / 2 * 1.03), T, material, b);
-  // 입구 — 배관이 체결되는 자리라 외경·두께가 배관 끝 플랜지와 똑같다
-  plate(flangeFrame(g, { x: 0, y: -0.16 * S.y, z: 0 }, S), Y, FR, FT, steel, bore);
-  add(g, cyl(0.045, 0.09, 18), bodyMat, 0, -0.11, 0);
-  // 본체 (세로) + 중간 플랜지 2개 — 보닛·몸체 이음판이라 한 치수 작다
-  add(g, cyl(0.068, 0.15, 22), bodyMat, 0, -0.01, 0);
-  plate(flangeFrame(g, { x: 0, y: 0.065 * S.y, z: 0 }, S), Y, FR * 0.88, FT * 0.9, steel);
-  plate(flangeFrame(g, { x: 0, y: -0.075 * S.y, z: 0 }, S), Y, FR * 0.84, FT * 0.85, steel);
-  // 측면 토출구 (+X) + 플랜지
-  add(g, cyl(0.04, 0.16, 18), bodyMat, 0.1, -0.01, 0, 0, 0, Math.PI / 2);
-  plate(flangeFrame(g, { x: 0.185 * S.x, y: -0.01 * S.y, z: 0 }, S), new THREE.Vector3(1, 0, 0),
-    FR * 0.75, FT * 0.85, steel);
-  // 보닛 · 스프링 하우징 · 캡 · 조정 나사
-  add(g, cyl2(0.048, 0.07, 0.05, 20), bonnetMat, 0, 0.1, 0);
-  add(g, cyl(0.056, 0.15, 22), bonnetMat, 0, 0.2, 0);
-  add(g, cyl(0.048, 0.03, 20), dark, 0, 0.29, 0);
-  add(g, cyl(0.014, 0.06, 10), steel, 0, 0.33, 0);
-  add(g, cyl(0.022, 0.025, 6), dark, 0, 0.365, 0);
-  // 터는 레버
-  add(g, box(0.09, 0.012, 0.02), steel, 0.055, 0.13, 0);
+  const X = new THREE.Vector3(1, 0, 0);
+  const boreR = Math.min(Rf * 0.8, (od / 2) * 1.03);
 
-  g.scale.set(spec.w / 0.22, spec.h / 0.52, spec.d / 0.22);
+  // ① 입구 플랜지 — 판의 **바깥면이 접합면(−H/2)** 에 딱 닿는다.
+  flangeMesh(g, new THREE.Vector3(0, yBot + T / 2, 0), Y, Rf, boreR, T, steel, bore);
+  // ② 입구 목 — 플랜지 위에서 보울 아래까지 (배관 외경보다 살짝 굵은 주물 목)
+  const neckH = Math.max(0.012, neckTop - (yBot + T));
+  add(g, cyl(od * 0.62, neckH, 20), bodyMat, 0, yBot + T + neckH / 2, 0);
+
+  // ③ 보울 — 둥근 주물 몸통. 세로로 살짝 눌러 접시형으로 만들고,
+  //    위·아래에 살집(숄더)을 더해 주물 밸브 몸통처럼 보이게 한다.
+  const bowl = add(g, sphere(Rb, 26), bodyMat, 0, yb, 0);
+  bowl.scale.set(1, 0.86, 1);
+  add(g, cyl(Rb * 0.74, Rb * 0.56, 24), bodyMat, 0, yb - Rb * 0.58, 0);
+  add(g, cyl(Rb * 0.80, Rb * 0.42, 24), bodyMat, 0, yb + Rb * 0.60, 0);
+
+  // ④ 측면 토출 — 보울 옆에서 나오는 짧은 목 + KS 10K 플랜지 (바깥면 = 토출 접합면)
+  const outR = Rf * 0.90;
+  const outLen = Math.max(0.018, xOut - T - Rb * 0.30);
+  add(g, cyl(od * 0.56, outLen, 18), bodyMat, Rb * 0.30 + outLen / 2, yb, 0, 0, 0, Math.PI / 2);
+  flangeMesh(g, new THREE.Vector3(xOut - T / 2, yb, 0), X, outR, boreR, T, steel, bore);
+
+  // ⑤ 본넷 플랜지 쌍 — 보울 위에 얹히는 두 판 + 둘레 볼트 머리 6개
+  const bonR = Math.min(Rf * 0.92, Rb * 1.02);
+  const yBon = bowlTop + bonnetT / 2;
+  flangeMesh(g, new THREE.Vector3(0, yBon, 0), Y, bonR, boreR * 0.92, bonnetT, steel);
+  flangeMesh(g, new THREE.Vector3(0, yBon + bonnetT + 0.008, 0), Y, bonR, boreR * 0.92, bonnetT, steel);
+  const boltR = Math.max(0.005, bonR * 0.055);
+  for (let i = 0; i < 6; i += 1) {
+    const a = (Math.PI * 2 * i) / 6 + Math.PI / 12;
+    add(g, cyl(boltR, bonnetT * 1.6 + 0.014, 6), dark,
+      Math.cos(a) * bonR * 0.80, yBon + bonnetT / 2, Math.sin(a) * bonR * 0.80);
+  }
+
+  // ⑥ 원통 스프링 커버 — 보울 위에서 캡 밑까지 올라가는 보닛
+  const springH = Math.max(0.05, yCap - bonnetTop);
+  add(g, cyl2(springR * 0.94, springR, Math.min(0.03, springH * 0.25), 22), bonnetMat,
+    0, bonnetTop + Math.min(0.03, springH * 0.25) / 2, 0);
+  add(g, cyl(springR, springH, 22), bonnetMat, 0, bonnetTop + springH / 2, 0);
+  add(g, cyl(springR * 1.06, Math.max(0.006, springH * 0.05), 22), steel, 0, yCap - 0.004, 0);
+
+  // ⑦ 상단 캡 · 조정 나사 · 테스트 레버
+  add(g, cyl2(springR * 0.92, springR * 1.02, capH * 0.62, 22), bonnetMat, 0, yCap + capH * 0.31, 0);
+  add(g, cyl(springR * 0.42, Math.max(0.008, capH * 0.16), 18), dark, 0, yCap + capH * 0.70, 0);
+  add(g, cyl(springR * 0.16, Math.max(0.01, capH * 0.20), 10), steel, 0, yCap + capH * 0.86, 0);
+  // 테스트 레버 — 캡 옆에서 비스듬히 내려오는 쇠막대 (실물 캡 옆 레버)
+  const lv = addTube(g, [springR * 0.55, yCap + capH * 0.22, 0], [springR * 1.55, yCap - capH * 0.55, 0],
+    Math.max(0.0035, springR * 0.075), steel, 8);
+  if (lv) lv.castShadow = true;
+  add(g, box(Math.max(0.016, springR * 0.30), Math.max(0.008, springR * 0.10), Math.max(0.01, springR * 0.16)),
+    dark, springR * 1.55, yCap - capH * 0.55, 0);
   return g;
 }
 
@@ -1190,45 +1213,133 @@ function buildSupport(spec) {
   return g;
 }
 
-// ── 압력계·온도계 (원형 다이얼 + 꽂히는 니쁠) ────────────────────────────────
-// 로컬 규약 — 배관에 꽂히는 방향을 여기 한 곳에서 정한다(store.js attachGaugeToPipe와 짝):
+// ── 계기 (압력계 · 온도계) ──────────────────────────────────────────────────
+// 로컬 규약 — 배관에 꽂히는 방향을 여기 한 곳에서 정한다(store.js attachGaugeToPipe·gaugeBasis와 짝):
 //  · 원점(0,0,0) = 배관 외벽에 닿는 접합점
 //  · −Z = 니쁠이 배관 속으로 들어가는 방향 (니쁠 끝이 벽 안 GAUGE_NIP_PEN만큼 꽂힌다)
-//  · +Z = 다이얼이 보는 바깥 방향 (다이얼 중심 z ≈ 0.14) · +Y = 다이얼의 12시
-// buildEquipment가 로컬 +Z를 spec.normal(배관 바깥 법선)에 맞추므로, 니쁠은 언제나
-// 배관 중심을 향해 직각으로 꽂히고 다이얼은 바깥을 정면으로 본다.
+//  · +Z = 배관 바깥 법선 (니쁠이 나가는 쪽) · +Y = 12시(월드 위쪽에 가장 가까운 방향)
+// buildEquipment가 로컬 +Z를 spec.normal 에 맞추므로 니쁠은 언제나 배관 중심을 향해
+// 직각으로 꽂힌다. v94에서 압력계와 온도계를 **다른 모양**으로 나눴다 (사용자 `32743` 사진).
 const GAUGE_NIP_LEN = 0.055;   // 외벽 접합점 → 육각 소켓까지 니쁠 길이(m)
 const GAUGE_NIP_PEN = 0.01;    // 니쁠이 배관 벽 안으로 들어가는 깊이(m)
-function buildGauge(spec) {
+
+// 다이얼 한 장 — center에 놓고 면이 normal 을 본다. (원판 + 테두리 + 흰 면 + 눈금판 + 바늘)
+function gaugeDial(parent, center, normal, R, caseMat, faceMat, dark, steel) {
+  const d = new THREE.Group();
+  d.position.set(center.x, center.y, center.z);
+  d.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal.clone().normalize());
+  add(d, cyl(R, R * 0.36, 30), caseMat, 0, 0, 0, Math.PI / 2, 0, 0);
+  add(d, torus(R * 0.97, R * 0.10), steel, 0, 0, R * 0.17, 0, 0, 0);
+  add(d, cyl(R * 0.86, R * 0.06, 30), faceMat, 0, 0, R * 0.19, Math.PI / 2, 0, 0);
+  add(d, cyl(R * 0.60, R * 0.03, 26), MAT('#dfe7ee', 0.6, 0.05), 0, 0, R * 0.205, Math.PI / 2, 0, 0);
+  add(d, box(R * 0.66, R * 0.06, R * 0.03), dark, R * 0.10, 0, R * 0.22, 0, 0, -0.5);
+  add(d, cyl(R * 0.10, R * 0.08, 10), dark, 0, 0, R * 0.23, Math.PI / 2, 0, 0);
+  parent.add(d);
+  return d;
+}
+
+// ── 온도계 (TG) ────────────────────────────────────────────────────────────
+// 센서(써모웰)가 배관 **속으로** 들어가는 계기라 배관 외벽에 직각 스템 + 원형 다이얼로 바로 붙는다.
+// (압력계처럼 사이폰관·볼밸브로 세우지 않는다 — v94)
+function buildThermometer(spec) {
   const g = new THREE.Group();
   const caseMat = MAT(spec.color, 0.35, 0.55);
   const steel = MAT('#9aa3ab', 0.35, 0.85);
   const faceMat = MAT('#f2f6fa', 0.5, 0.05);
   const dark = MAT('#1e242a', 0.6, 0.3);
 
-  // 크기 배율 (기본 0.2×0.34×0.16 = 압력계 164mm 다이얼 + 140mm 스탠드오프)
-  const sx = Math.max(0.4, (Number(spec.w) || 0.2) / 0.2);
-  const sy = Math.max(0.4, (Number(spec.h) || 0.34) / 0.34);
-  const sz = Math.max(0.4, (Number(spec.d) || 0.16) / 0.16);
+  // 크기 배율 (기본 0.16×0.3×0.14 = 다이얼 150mm + 스탠드오프)
+  const sx = Math.max(0.4, (Number(spec.w) || 0.16) / 0.16);
+  const sy = Math.max(0.4, (Number(spec.h) || 0.3) / 0.3);
+  const sz = Math.max(0.4, (Number(spec.d) || 0.14) / 0.14);
 
-  // 니쁠 — 벽을 뚫고 들어가는 깊이는 배율과 상관없이 항상 10mm로 맞춘다.
+  // 써모웰 — 배관 벽을 뚫고 들어가는 센서 보스 + 육각 너트 + 목
   const pen = GAUGE_NIP_PEN / sz;
-  const nipLen = GAUGE_NIP_LEN + pen;
-  add(g, cyl(0.011, nipLen, 14), steel, 0, 0, (GAUGE_NIP_LEN - pen) / 2, Math.PI / 2, 0, 0);
-  // 육각 소켓 + 목
-  add(g, cyl(0.021, 0.026, 6), steel, 0, 0, GAUGE_NIP_LEN + 0.013, Math.PI / 2, 0, 0);
-  add(g, cyl(0.013, 0.03, 14), steel, 0, 0, GAUGE_NIP_LEN + 0.041, Math.PI / 2, 0, 0);
-  // 다이얼 케이스 (면이 +Z 바깥을 본다)
-  add(g, cyl(0.082, 0.03, 30), caseMat, 0, 0, 0.14, Math.PI / 2, 0, 0);
-  add(g, torus(0.084, 0.01), steel, 0, 0, 0.156, 0, 0, 0);
-  add(g, cyl(0.072, 0.006, 30), faceMat, 0, 0, 0.158, Math.PI / 2, 0, 0);
-  add(g, cyl(0.05, 0.003, 26), MAT('#dfe7ee', 0.6, 0.05), 0, 0, 0.161, Math.PI / 2, 0, 0);
-  // 바늘 · 중심 핀
-  add(g, box(0.055, 0.006, 0.003), dark, 0.01, 0, 0.164, 0, 0, -0.5);
-  add(g, cyl(0.008, 0.01, 10), dark, 0, 0, 0.166, Math.PI / 2, 0, 0);
+  add(g, cyl(0.012, (GAUGE_NIP_LEN + pen), 14), steel, 0, 0, (GAUGE_NIP_LEN - pen) / 2, Math.PI / 2, 0, 0);
+  add(g, cyl(0.022, 0.026, 6), steel, 0, 0, GAUGE_NIP_LEN + 0.013, Math.PI / 2, 0, 0);
+  add(g, cyl(0.034, 0.03, 18), caseMat, 0, 0, GAUGE_NIP_LEN + 0.04, Math.PI / 2, 0, 0);
+  // 다이얼 — 옆면(수직관)이면 배관 바깥(+Z)을 보고 서고,
+  // 윗면(수평관)이면 눕지 않고 **세워서** 옆을 본다(눕힌 다이얼은 읽을 수 없다).
+  const nY = Array.isArray(spec.normal) ? Math.abs(Number(spec.normal[1]) || 0) : 0;
+  const topMount = nY > 0.9;
+  const R = 0.075;
+  if (topMount) {
+    add(g, cyl(0.013, 0.05, 12), steel, 0, 0, GAUGE_NIP_LEN + 0.09, Math.PI / 2, 0, 0);
+    gaugeDial(g, { x: 0, y: 0, z: 0.13 + R * 0.92 }, new THREE.Vector3(1, 0, 0), R, caseMat, faceMat, dark, steel);
+  } else {
+    gaugeDial(g, { x: 0, y: 0, z: 0.148 }, new THREE.Vector3(0, 0, 1), R, caseMat, faceMat, dark, steel);
+  }
 
   g.scale.set(sx, sy, sz);
   g.userData.nipple = { len: GAUGE_NIP_LEN, pen: GAUGE_NIP_PEN };   // 검증용
+  return g;
+}
+
+// ── 압력계 (PG) ────────────────────────────────────────────────────────────
+// 실무 설치 모습(사용자 `32743` 사진) — **니쁠 + 90° 엘보로 위로 꺾고, 황동 미니 볼밸브
+// (빨간 레버)를 달고, 다이얼을 세워서** 단다. 사이폰관 역할의 수직 구간이 있어 증기·고온
+// 배관에서도 다이얼이 배관 열을 바로 받지 않는다.
+//  · 수직 배관(옆면 부착): 외벽에서 니쁠(가로) → 90° 엘보로 **위**로 → 볼밸브 → 세운 다이얼
+//  · 수평 배관(윗면 부착): 위로 니쁠 → 볼밸브 → 다이얼을 **세워서** 옆을 보게
+// 두 경우 모두 다이얼은 세워지고(면이 수직), 다이얼 밑동이 볼밸브 위에 앉는다.
+function buildPressureGauge(spec) {
+  const g = new THREE.Group();
+  const caseMat = MAT(spec.color, 0.35, 0.55);
+  const steel = MAT('#9aa3ab', 0.35, 0.85);
+  const brass = MAT('#c8a02e', 0.34, 0.85);
+  const faceMat = MAT('#f2f6fa', 0.5, 0.05);
+  const dark = MAT('#1e242a', 0.6, 0.3);
+  const red = MAT('#c0392b', 0.45, 0.35);
+
+  const k = Math.max(0.55, Math.min(1.8, (Number(spec.w) || 0.2) / 0.2));
+  const R = 0.072;                                    // 다이얼 반지름(기본 144mm 다이얼)
+
+  // ① 니쁠 — 배관 벽에서 바깥(+Z)으로. 들어가는 깊이는 배율과 무관하게 10mm.
+  const pen = GAUGE_NIP_PEN;
+  const nipLen = GAUGE_NIP_LEN + pen;
+  add(g, cyl(0.011, nipLen, 14), steel, 0, 0, (GAUGE_NIP_LEN - pen) / 2, Math.PI / 2, 0, 0);
+  // 육각 소켓
+  add(g, cyl(0.021, 0.026, 6), steel, 0, 0, GAUGE_NIP_LEN + 0.013, Math.PI / 2, 0, 0);
+
+  // ② 부착 방향 — 옆면(수직 배관)이면 위(+Y)로 꺾고, 윗면(수평 배관)이면 그대로 위로 간다.
+  const nY = Array.isArray(spec.normal) ? Math.abs(Number(spec.normal[1]) || 0) : 0;
+  const topMount = nY > 0.9;            // 수평 배관 윗면에 붙은 경우(법선 = 위)
+  const runLen = 0.075;                 // 엘보~볼밸브 사이 수직 구간
+
+  if (topMount) {
+    // ③ 위로 곧게 — 니쁠 위에 바로 황동 미니 볼밸브
+    add(g, cyl(0.017, runLen, 16), brass, 0, 0, GAUGE_NIP_LEN + 0.026 + runLen / 2, Math.PI / 2, 0, 0);
+  } else {
+    // ③ 90° 엘보 — 바깥(+Z)에서 위(+Y)로 꺾는다 (곡관 + 육각 이음)
+    add(g, sphere(0.019, 14), brass, 0, 0, GAUGE_NIP_LEN + 0.026);
+    add(g, cyl(0.015, runLen, 16), brass, 0, runLen / 2 + 0.018, GAUGE_NIP_LEN + 0.026);
+  }
+  // 볼밸브 몸통 — 그 구간의 끝(황동 육각 + 빨간 레버)
+  const runTop = topMount
+    ? new THREE.Vector3(0, 0, GAUGE_NIP_LEN + 0.026 + runLen)
+    : new THREE.Vector3(0, runLen + 0.018, GAUGE_NIP_LEN + 0.026);
+  const valveAt = runTop.clone();
+  add(g, cyl(0.021, 0.026, 6), brass, valveAt.x, valveAt.y, valveAt.z, topMount ? Math.PI / 2 : 0, 0, 0);
+  // 레버 — 빨간 막대. 다이얼 바로 밑에서 옆으로 뻗는다(실물 사진과 같이).
+  add(g, box(0.058, 0.012, 0.016), red, 0.03, topMount ? 0 : valveAt.y, valveAt.z, 0, 0, 0);
+  add(g, cyl(0.008, 0.014, 8), red, valveAt.x, valveAt.y, valveAt.z, topMount ? Math.PI / 2 : 0, 0, 0);
+
+  // ④ 다이얼 — 세워서. 밑동이 볼밸브 위에 앉는다(중심 = 밸브 끝 + 반지름).
+  const dialC = topMount
+    ? new THREE.Vector3(0, 0, valveAt.z + R * 0.95)
+    : new THREE.Vector3(0, valveAt.y + R * 0.95, valveAt.z);
+  const dialN = topMount ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+  // 목(다이얼 밑동 → 케이스)
+  if (topMount) {
+    add(g, cyl(0.011, R * 0.5, 12), steel, 0, 0, valveAt.z + R * 0.35, Math.PI / 2, 0, 0);
+  } else {
+    add(g, cyl(0.011, R * 0.5, 12), steel, 0, valveAt.y + R * 0.35, valveAt.z);
+  }
+  gaugeDial(g, dialC, dialN, R, caseMat, faceMat, dark, steel);
+
+  g.scale.setScalar(k);
+  g.userData.nipple = { len: GAUGE_NIP_LEN, pen: GAUGE_NIP_PEN };   // 검증용
+  g.userData.pressure = { topMount, runLen, dialR: R };
   return g;
 }
 
@@ -1475,7 +1586,8 @@ const EQUIP_BUILDERS = {
   flow: buildFlow,
   flange: buildFlange,
   support: buildSupport,
-  gauge: buildGauge,
+  gauge: buildPressureGauge,
+  thermometer: buildThermometer,
 };
 
 export function buildScene(state) {

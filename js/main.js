@@ -18,14 +18,15 @@ import {
   equipPorts, teePorts, flangedPorts, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
-} from './store.js?v=93';
-import { buildScene } from './builders.js?v=93';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=93';
-import { buildOBJ } from './obj.js?v=93';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=93';
-import { parseCommand, CMD_HELP } from './cmd.js?v=93';
-import { buildDimItems } from './dims.js?v=93';
-import { buildAiImageParts } from './zoom.js?v=93';
+  GAUGE_TYPES,
+} from './store.js?v=94';
+import { buildScene } from './builders.js?v=94';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=94';
+import { buildOBJ } from './obj.js?v=94';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=94';
+import { parseCommand, CMD_HELP } from './cmd.js?v=94';
+import { buildDimItems } from './dims.js?v=94';
+import { buildAiImageParts } from './zoom.js?v=94';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -138,9 +139,13 @@ const INSERT_GROUPS = [
     ],
   },
   {
-    //  계기 — 배관을 자르지 않고 외벽에 다는 부속 (v93). 시공 마지막에 압력계를 달 때 쓴다.
+    //  계기 — 배관을 자르지 않고 외벽에 다는 부속 (v93 · 압력계/온도계 분리 v94).
+    //  시공 마지막에 압력계·온도계를 달 때 쓴다.
     label: '계기',
-    items: [{ type: 'gauge', label: '◐ 압력계 (게이지)', hint: '배관을 자르지 않고 고른 자리 외벽에 니쁠로만 답니다' }],
+    items: [
+      { type: 'gauge', label: '◐ 압력계 (게이지)', hint: '니쁠 + 90° 엘보로 위로 꺾어 미니 볼밸브를 달고 다이얼을 세웁니다. 배관은 그대로' },
+      { type: 'thermometer', label: '🌡️ 온도계', hint: '써모웰이 배관 속으로 들어가므로 외벽에 직각 스템 + 원형 다이얼로 답니다' },
+    ],
   },
 ];
 // 끼워넣은 뒤 양쪽 배관이 남겨야 하는 최소 길이(m) — 이보다 짧아지면 부속이 멈춘다.
@@ -943,7 +948,7 @@ class App {
         this.updateKbDirBar();
       });
     });
-    // 45° 상태 칩 — 누를 때마다 90° → 위 45° → 아래 45° → 수평 45° 로 돈다 (v85).
+    // 45° 상태 칩 — 90° ↔ 45° 단순 토글 (v94 · 조이스틱 45° 버튼과 같은 동작).
     //  (키보드가 올라오면 조이스틱은 숨는다 — 그때도 45° 상태를 보고 바꿀 수 있어야 한다)
     const chip45 = $('#kbDiag45');
     if (chip45) {
@@ -952,10 +957,7 @@ class App {
       });
       chip45.addEventListener('click', (e) => {
         e.preventDefault();
-        if (!this.diag45) this.setDiagMode('up');
-        else if (this.diagMode === 'up') this.setDiagMode('down');
-        else if (this.diagMode === 'down') this.setDiagMode('xz');
-        else this.setDiag45(false);
+        this.setDiag45(!this.diag45);
         this.focusCmdInput();
         this.updateKbDirBar();
       });
@@ -971,8 +973,8 @@ class App {
     if (bore) bore.textContent = this.cmdBore || '50A';
     const chip = $('#kbDiag45');
     if (chip) {
-      const label = !this.diag45 ? '90°'
-        : (this.diagMode === 'down' ? '45°↓' : (this.diagMode === 'xz' ? '45°⤢' : '45°↑'));
+      // v94 — 45° 는 위 45° 하나만 쓴다(수평 대각은 기존 회전 기능으로 처리).
+      const label = !this.diag45 ? '90°' : '45°';
       chip.textContent = label;
       chip.classList.toggle('active', !!this.diag45);
       chip.setAttribute('aria-pressed', this.diag45 ? 'true' : 'false');
@@ -2454,6 +2456,31 @@ class App {
   // 노즐 없는 부속·장비면 null.
   equipAimNozzle(spec) {
     if (!spec) return null;
+    // 엘보 — 두 다리 중 **열린 끝면(출구, spec.outDir)** 에 커서를 놓는다 (v94).
+    //  예전에는 equipPorts에 엘보 면이 없어 equipExit가 엘보 중심(spec.x, spec.y+h, spec.z)을
+    //  돌려줬다 — 노란 커서가 엘보 한가운데 찍히고 aimAt도 outDir를 읽지 않아
+    //  이어 그린 배관이 엘보를 파고들었다(사용자 `32725`~`32731`).
+    if (spec.type === 'elbow' || spec.type === 'elbow45') {
+      const faces = equipConnectFaces(spec);
+      if (!faces.length) return null;
+      const outV = Array.isArray(spec.outDir) ? spec.outDir.map(Number) : null;
+      if (outV && Math.hypot(outV[0] || 0, outV[1] || 0, outV[2] || 0) > 1e-6) {
+        const l = Math.hypot(outV[0], outV[1], outV[2]) || 1;
+        const u = { x: outV[0] / l, y: outV[1] / l, z: outV[2] / l };
+        let pick = null;
+        faces.forEach((f) => {
+          const dot = f.axis.x * u.x + f.axis.y * u.y + f.axis.z * u.z;
+          if (!pick || dot > pick.dot) pick = { f, dot };
+        });
+        if (pick && pick.dot > 0.5) return pick.f;
+      }
+      return faces.find((f) => f.nid === 'legB') || faces[0];
+    }
+    // 안전·감압밸브 — 위 캡이 아니라 **옆 토출 플랜지**에서 이어 그린다(v94).
+    if (spec.type === 'safety_valve') {
+      const faces = equipConnectFaces(spec);
+      return faces.find((f) => f.nid === 'outlet') || faces[0] || null;
+    }
     const list = equipPorts(spec);
     if (!list.length) return null;
     if (spec.type === 'pump') {
@@ -2501,6 +2528,7 @@ class App {
   // 관경은 그 노즐 관경으로. nozContinue(📍 위/아래/…·IN/OUT)와 aimAt(선택·📍 여기서)이 함께 쓴다.
   aimAtNozzle(n) {
     if (!n) return null;
+    this.pending = null;          // 골라 둔 조이스틱 방향을 놓는다 — 이 면의 축으로 이어 그린다(v94)
     // 노즐이 뻗는 바깥 방향을 그대로 이어 그리는 방향으로 삼는다(수직 노즐이면 위로).
     const ax = Math.abs(n.axis.y) > Math.max(Math.abs(n.axis.x), Math.abs(n.axis.z)) ? 'y'
       : (Math.abs(n.axis.x) >= Math.abs(n.axis.z) ? 'x' : 'z');
@@ -2510,6 +2538,9 @@ class App {
     this.cmdRot = this.cmdRotFor(ax, sgn);
     this.lastDirV = { x: n.axis.x, y: n.axis.y, z: n.axis.z };
     this.setCmdBore(n.bore, true);
+    // 소켓(니쁠) 노즐에서 이어 그리면 연결 방식도 **단조(소켓/나사)** 로 이어받는다 (v94).
+    // 예전에는 조이스틱이 '플랜지'로 남아 소켓 노즐에 플랜지형 볼밸브가 달렸다(사용자 `32735`).
+    if (n.conn === 'socket' && connOf({ conn: this.cmdConn }) !== 'forged') this.setCmdConn('forged', true);
     this.setCmdCursor({ x: n.tip.x, y: Math.max(0, n.tip.y), z: n.tip.z }, true);
     return n;
   }
@@ -2544,6 +2575,17 @@ class App {
   // end: 배관의 어느 끝에서 이어 그릴지('start' | 'end'). 없으면 열린 끝을 우선한다(v76).
   aimAt(spec, end) {
     if (!spec) return;
+    // 이어 그릴 자리·방향을 여기서 정했으니 조이스틱에 골라 둔 방향은 놓는다 —
+    //  남아 있으면 `500` 같은 숫자 명령이 그 방향으로 그려 엘보·토출 면에서 딴 데로 간다(v94).
+    this.pending = null;
+    // 단조 부속(니쁠·유니온)이나 conn:'forged' 부속에서 이어 그리면 조이스틱 연결 방식도
+    // 단조(소켓/나사)로 이어받는다 (v94 — 소켓 끝에 플랜지형 밸브가 달리지 않게).
+    if (!Array.isArray(spec.points) && spec.type) {
+      const single = spec.type === 'nipple' || spec.type === 'union';
+      if ((single || spec.conn === 'forged') && connOf({ conn: this.cmdConn }) !== 'forged') {
+        this.setCmdConn('forged', true);
+      }
+    }
     if (Array.isArray(spec.points) && spec.points.length) {
       const pts = spec.points;
       const side = end === 'start' || end === 'end' ? end : this.pipePrefEnd(spec);
@@ -3883,7 +3925,7 @@ class App {
         const type = b.dataset.ins;
         this.closeModal();
         // 계기는 배관을 자르지 않고 외벽에 달기만 한다 (v93)
-        if (type === 'gauge') { this.insertGaugeOnPipe(mm); return; }
+        if (GAUGE_TYPES.has(type)) { this.insertGaugeOnPipe(mm, type); return; }
         // 길이를 차지하는 부품은 **어떻게 넣을지** 먼저 고른다 (v93)
         this.askInsertMode(type, mm);
       }));
@@ -3992,7 +4034,9 @@ class App {
     fit.y = Math.max(0, r3(centerPt.y));
     fit.z = r3(centerPt.z);
     fit.dir = [r3(ax.x), r3(ax.y), r3(ax.z)];
-    const faces0 = equipConnectFaces(fit);
+    // 안전·감압밸브는 세로로 서는 부속(입구 아래·토출 옆)이라 배관 축 양끝 면이 없다 —
+    // 끼워넣을 때는 예전처럼 자른 자리 중심에 두고 배관을 w/2씩 비운다(v94).
+    const faces0 = type === 'safety_valve' ? [] : equipConnectFaces(fit);
     const dotAx = (f) => f.axis.x * ax.x + f.axis.y * ax.y + f.axis.z * ax.z;
     const faceL = faces0.filter((f) => dotAx(f) < 0).sort((p2, q2) => dotAx(p2) - dotAx(q2))[0];
     const faceR = faces0.filter((f) => dotAx(f) > 0).sort((p2, q2) => dotAx(q2) - dotAx(p2))[0];
@@ -4129,7 +4173,7 @@ class App {
   //  · 사용자: "시공 마지막에 게이지를 다는 경우가 많아 중간에 끼워넣기에 압력계도"
   //  · 지정 위치(mm)나 가운데의 배관 외벽에 니쁠로 직각으로 붙는다(store.js attachGaugeToPipe).
   //  · 배관 점·길이는 그대로이고, 실행취소 한 번이면 계기만 사라진다.
-  insertGaugeOnPipe(atMm) {
+  insertGaugeOnPipe(atMm, type) {
     const pipe = this.getSelectedSpec();
     if (!pipe || !Array.isArray(pipe.points) || pipe.points.length < 2) return;
     const pts = pipe.points;
@@ -4153,14 +4197,15 @@ class App {
       y: Math.max(0, r3(seg.a.y + (seg.b.y - seg.a.y) * tt)),
       z: r3(seg.a.z + (seg.b.z - seg.a.z) * tt),
     };
-    const t = EQUIP_TYPES.gauge;
-    const same = this.state.equipment.filter((e) => e.type === 'gauge').length;
-    const spec = makeEquipment('gauge', {
+    const gType = GAUGE_TYPES.has(type) ? type : 'gauge';
+    const t = EQUIP_TYPES[gType];
+    const same = this.state.equipment.filter((e) => e.type === gType).length;
+    const spec = makeEquipment(gType, {
       name: `${t.short}-${100 + same + 1} ${t.label}`,
       x: c.x, y: Math.max(0.02, c.y), z: c.z,
       bore, conn: 'forged',
     });
-    this.pushUndo('◐ 게이지 달기');
+    this.pushUndo(gType === 'thermometer' ? '🌡️ 온도계 달기' : '◐ 압력계 달기');
     // 관 중심에 둔 계기를 가장 가까운 배관 외벽으로 직각으로 붙인다
     const ok = attachGaugeToPipe(this.state.pipes, spec);
     this.state.equipment.push(spec);
@@ -4171,10 +4216,10 @@ class App {
     this.rebuild();
     const at = Math.round((seg.acc + seg.L * tt) * 1000);
     if (ok) {
-      this.toast(`◐ ${t.label}을(를) ${pipe.name} ${at}mm 자리 외벽에 달았습니다 · 배관은 그대로`,
+      this.toast(`${gType === 'thermometer' ? '🌡️' : '◐'} ${t.label}을(를) ${pipe.name} ${at}mm 자리 외벽에 달았습니다 · 배관은 그대로`,
         { action: '되돌리기', onAction: () => this.undo() });
     } else {
-      this.toast('게이지를 배관 외벽에 붙이지 못했습니다 — 배관을 고른 뒤 다시 시도해 주세요.', { type: 'err' });
+      this.toast('계기를 배관 외벽에 붙이지 못했습니다 — 배관을 고른 뒤 다시 시도해 주세요.', { type: 'err' });
     }
   }
 
@@ -5588,8 +5633,9 @@ class App {
     return faces.map((f, i) => {
       const a = f.axis;
       const ax = Math.abs(a.x), ay = Math.abs(a.y), az = Math.abs(a.z);
-      const dirName = (ay >= ax && ay >= az) ? (a.y >= 0 ? '위' : '아래')
-        : (ax >= az ? (a.x >= 0 ? '오른쪽' : '왼쪽') : (a.z >= 0 ? '앞' : '뒤'));
+      // 면이 스스로 이름을 들고 있으면 그 이름을 쓴다 (안전밸브 '토출' 등 · v94)
+      const dirName = f.label || ((ay >= ax && ay >= az) ? (a.y >= 0 ? '위' : '아래')
+        : (ax >= az ? (a.x >= 0 ? '오른쪽' : '왼쪽') : (a.z >= 0 ? '앞' : '뒤')));
       const used = pts.some((q) => Math.hypot(q.x - f.tip.x, q.y - f.tip.y, q.z - f.tip.z) < 0.02);
       return {
         nid: f.nid, tip: f.tip, axis: f.axis, bore: i === 0 ? b1 : b2, dirName, used,
@@ -5993,7 +6039,7 @@ class App {
     });
     if (boreIn !== this.cmdBore && (isBoreSized(type) || type === 'tee' || type === 'reducer')) this.setCmdBore(boreIn, true);
     this.pushUndo(t.label + ' 추가');
-    if (spec.type === 'gauge') attachGaugeToPipe(this.state.pipes, spec);
+    if (GAUGE_TYPES.has(spec.type)) attachGaugeToPipe(this.state.pipes, spec);
     this.state.equipment.push(spec);
     this.lastAdded = { kind: 'equipment', id: spec.id };
     this.selection = { kind: 'equipment', id: spec.id };
@@ -6157,14 +6203,16 @@ class App {
     const r = radius || 0.3;
     const cur = this.cmdCursor;
     let best = null;
-    const take = (p, axis, bore, label) => {
+    const take = (p, axis, bore, label, extra) => {
       if (!p || !axis) return;
       const d = Math.hypot(p.x - cur.x, p.y - cur.y, p.z - cur.z);
       if (d > r || (best && d >= best.d)) return;
-      best = { p: { x: p.x, y: p.y, z: p.z }, axis: { ...axis }, bore: bore || null, d, label };
+      best = { p: { x: p.x, y: p.y, z: p.z }, axis: { ...axis }, bore: bore || null, d, label, ...(extra || {}) };
     };
     this.state.equipment.forEach((e) => {
-      equipPorts(e).forEach((n) => take(n.tip, n.axis, n.bore, `${e.name} ${n.label || ''}`.trim()));
+      // 노즐의 연결 타입(플랜지/소켓)도 함께 넘긴다 — 소켓 노즐에 붙이면 단조 부속으로 단다(v94).
+      equipPorts(e).forEach((n) => take(n.tip, n.axis, n.bore, `${e.name} ${n.label || ''}`.trim(),
+        { conn: n.conn || null }));
       if (e.type === 'flange') {
         // 플랜지 부속은 두 면이 모두 접합면 — 가까운 쪽을 고른다
         let ux = 1;
@@ -6382,13 +6430,17 @@ class App {
     const bore = portBore || this.inheritedBore();
     const elbow = type === 'elbow' || type === 'elbow45';
     const same = this.state.equipment.filter((e) => e.type === type).length;
+    // 소켓(니쁠) 노즐에 붙이면 이 부속도 **단조(소켓/나사)** 형으로 단다 (v94) —
+    // 플랜지 원판 없이 소켓 보스만. 이어 그리는 배관도 같은 방식을 물려받는다.
+    const connMode = (port && port.conn === 'socket') ? 'forged' : this.cmdConn;
     const spec = makeEquipment(type, {
       name: `${t.short}-${100 + same + 1} ${t.label}`,
       x: cur.x, y: cur.y, z: cur.z,
       bore, bore1: bore,
-      conn: this.cmdConn,
+      conn: connMode,
       ...(elbow ? {} : { dir: [d.x, d.y, d.z] }),
     });
+    if (connMode === 'forged' && connOf({ conn: this.cmdConn }) !== 'forged') this.setCmdConn('forged', true);
     let out = d;
     let face = 0;
     if (elbow) {
@@ -6419,6 +6471,17 @@ class App {
       spec.x = r3(cur.x + d.x * face);
       spec.y = Math.max(0, r3(cur.y + d.y * face));
       spec.z = r3(cur.z + d.z * face);
+    } else if (type === 'safety_valve') {
+      // 안전·감압밸브 — 세로로 서는 부속이라 **아래 입구 플랜지 면**을 커서에 앉힌다(v94).
+      // (중심을 커서에 두면 몸통이 배관·노즐을 파고들었다)
+      const f0 = equipConnectFaces(spec);
+      const inlet0 = f0.find((f) => f.nid === 'inlet') || f0[0];
+      if (inlet0) {
+        spec.x = r3(spec.x + (cur.x - inlet0.tip.x));
+        spec.y = Math.max(0, r3(spec.y + (cur.y - inlet0.tip.y)));
+        spec.z = r3(spec.z + (cur.z - inlet0.tip.z));
+      }
+      face = 0;
     } else {
       // 티는 본관 절반 길이(중심~직진 끝 C)가 곧 접합면 — 중심을 그만큼 앞에 둬야 들어오는 면이 커서에 딱 닿는다.
       // (v84 — 예전에는 2.6×외경/2라는 어림값이라 100A 티가 44mm 더 앞에 섰다)
@@ -6437,11 +6500,22 @@ class App {
     this.selection = { kind: 'equipment', id: spec.id };
     this.rebuild();
     // 커서를 부속 출구 끝으로 — 바로 다음 배관을 이어 그린다.
-    const tip = {
-      x: r3(spec.x + out.x * face),
-      y: Math.max(0, r3(spec.y + out.y * face)),
-      z: r3(spec.z + out.z * face),
-    };
+    // 안전·감압밸브는 출구가 옆 토출 플랜지다 — 그 면으로 커서를 옮긴다(v94).
+    let tip;
+    if (type === 'safety_valve') {
+      const f1 = equipConnectFaces(spec);
+      const out1 = f1.find((f) => f.nid === 'outlet') || f1[1] || f1[0];
+      tip = out1
+        ? { x: r3(out1.tip.x), y: Math.max(0, r3(out1.tip.y)), z: r3(out1.tip.z) }
+        : { x: spec.x, y: spec.y, z: spec.z };
+      if (out1) out = { x: out1.axis.x, y: out1.axis.y, z: out1.axis.z };
+    } else {
+      tip = {
+        x: r3(spec.x + out.x * face),
+        y: Math.max(0, r3(spec.y + out.y * face)),
+        z: r3(spec.z + out.z * face),
+      };
+    }
     this.cmdAxis = Math.abs(out.x) >= Math.abs(out.y) && Math.abs(out.x) >= Math.abs(out.z) ? 'x'
       : (Math.abs(out.z) >= Math.abs(out.y) ? 'z' : 'y');
     this.cmdSign = (this.cmdAxis === 'x' ? out.x : this.cmdAxis === 'z' ? out.z : out.y) < 0 ? -1 : 1;
@@ -6485,7 +6559,7 @@ class App {
       ...spec, x: spec.x + 0.8, name: spec.name + ' (복제)',
     });
     // 복제한 계기도 배관 외벽에 다시 붙인다(니쁠이 허공을 향하지 않게).
-    if (copy.type === 'gauge') attachGaugeToPipe(this.state.pipes, copy);
+    if (GAUGE_TYPES.has(copy.type)) attachGaugeToPipe(this.state.pipes, copy);
     this.state.equipment.push(copy);
     this.selection = { kind: 'equipment', id: copy.id };
     this.rebuild();
@@ -6579,7 +6653,7 @@ class App {
         const copy = makeEquipment(s.type, {
           ...s, id: undefined, x: r3((s.x || 0) + dx), name: this.nextCopyName(s.name),
         });
-        if (copy.type === 'gauge') attachGaugeToPipe(this.state.pipes, copy);
+        if (GAUGE_TYPES.has(copy.type)) attachGaugeToPipe(this.state.pipes, copy);
         this.state.equipment.push(copy);
         made.push({ kind: 'equipment', id: copy.id });
       });
@@ -6617,7 +6691,7 @@ class App {
       z: spot.z,
       name: this.nextCopyName(src.name),
     });
-    if (copy.type === 'gauge') attachGaugeToPipe(this.state.pipes, copy);
+    if (GAUGE_TYPES.has(copy.type)) attachGaugeToPipe(this.state.pipes, copy);
     this.state.equipment.push(copy);
     // 다음 붙여넣기도 이 새 장비 옆으로 이어지게 원본을 새 장비로 바꿔 둔다.
     this.clipboard = { kind: 'equipment', id: copy.id, spec: JSON.parse(JSON.stringify(copy)) };
@@ -7474,11 +7548,16 @@ class App {
           : (axis !== 'y' ? { axis, sign } : this.heading());
         const vert = op.vert < 0 ? -1 : 1;
         const c = Math.cos(ang);
-        const v = {
+        let v = {
           x: (h.axis === 'x' ? (h.sign < 0 ? -1 : 1) : 0) * c,
           y: vert * Math.sin(ang),
           z: (h.axis === 'z' ? (h.sign < 0 ? -1 : 1) : 0) * c,
         };
+        // 조이스틱 45° — 직전 배관 방향을 그대로 이어받아 **바깥 45°** 로만 꺾는다 (v94).
+        if (this.diag45 && op.pad && Math.abs(ang - Math.PI / 4) < 1e-6) {
+          const snap = this.outward45(prevDir || this.lastDirV, v);
+          if (snap) v = snap;
+        }
         axis = h.axis;
         sign = h.sign < 0 ? -1 : 1;
         rot = this.cmdRotFor(axis, sign);
@@ -7810,7 +7889,7 @@ class App {
     this.repairJoints(pipes, equip);
     // 계기는 방금 그린 배관 외벽에 바로 붙인다(니쁠이 배관 중심을 향해 직각으로 꽂힘).
     equip.forEach((e) => {
-      if (e.type === 'gauge') attachGaugeToPipe(this.state.pipes, e);
+      if (GAUGE_TYPES.has(e.type)) attachGaugeToPipe(this.state.pipes, e);
     });
     if (equip.length) this.lastAdded = { kind: 'equipment', id: equip[equip.length - 1].id };
     else if (pipes.length) this.lastAdded = { kind: 'pipe', id: pipes[pipes.length - 1].id };
@@ -8111,31 +8190,20 @@ class App {
       if (sel.op === 'diag' && sel.axis == null) return axis === 'y' && sign === (sel.vert < 0 ? -1 : 1);
       return ax === axis && (sel.sign < 0 ? -1 : 1) === sign;
     };
-    // 수평 45°(바닥면 대각선)에서는 좌·우·앞·뒤 버튼이 각각 대각선 한 방향이 된다 —
-    //  45° 껐을 때는 원래 글자(←·→·앞·뒤)로 되돌린다. (글자와 실제 방향이 어긋나면 안 된다)
-    const xz = !!this.diag45 && this.diagMode === 'xz';
-    const GLYPH = { 'x:-1': ['←', '↙'], 'x:1': ['→', '↗'], 'z:1': ['앞', '↖'], 'z:-1': ['뒤', '↘'] };
+    // 방향 버튼은 늘 ←·→·앞·뒤 그대로 (v94 — 45°에서 대각 화살표로 바꾸지 않는다).
+    const TITLES = { 'x:-1': '왼쪽', 'x:1': '오른쪽', 'z:1': '앞', 'z:-1': '뒤' };
     $$('#dirPad [data-dir]').forEach((b) => {
       const [axis, s] = b.dataset.dir.split(':');
-      const g = GLYPH[b.dataset.dir];
-      if (g) {
-        b.textContent = xz ? g[1] : g[0];
-        b.title = xz
-          ? ({ 'x:-1': '왼쪽+뒤 45°', 'x:1': '오른쪽+앞 45°', 'z:1': '앞+왼쪽 45°', 'z:-1': '뒤+오른쪽 45°' })[b.dataset.dir]
-          : ({ 'x:-1': '왼쪽', 'x:1': '오른쪽', 'z:1': '앞', 'z:-1': '뒤' })[b.dataset.dir];
-      }
+      if (TITLES[b.dataset.dir]) b.title = TITLES[b.dataset.dir];
       b.classList.toggle('active', on(axis, Number(s)));
     });
     const d45 = $('#pad45');
-    if (d45) d45.classList.toggle('active', !!this.diag45);
-    const drow = $('#padDiagRow');
-    if (drow) {
-      drow.hidden = !this.diag45;
-      $$('[data-diag]', drow).forEach((b) => {
-        const act = !!this.diag45 && b.dataset.diag === this.diagMode;
-        b.classList.toggle('active', act);
-        b.setAttribute('aria-pressed', act ? 'true' : 'false');
-      });
+    if (d45) {
+      d45.classList.toggle('active', !!this.diag45);
+      d45.setAttribute('aria-pressed', this.diag45 ? 'true' : 'false');
+      d45.title = this.diag45
+        ? '45° 경사 모드 켜짐 — 방향 버튼이 45° 위 경사로 그립니다 (다시 누르면 90°)'
+        : '45° 경사 모드 — 방향 버튼이 45° 위 경사로 그립니다';
     }
     this.updateKbDirBar();
     const fr = $('#btnFrame');
@@ -8221,6 +8289,7 @@ class App {
 
   // 45° 경사 종류 — 위 45° / 아래 45° / 수평 45° (v85)
   setDiagMode(mode) {
+    // v94 — 조이스틱은 '45°' 토글 하나뿐이라 위 45°만 쓴다. (명령창 `45도 아래 …`는 그대로)
     const m = (mode === 'down' || mode === 'xz') ? mode : 'up';
     const changed = m !== this.diagMode || !this.diag45;
     this.diagMode = m;
@@ -8253,6 +8322,35 @@ class App {
     return { x: r3(v.x), y: 0, z: r3(v.z) };
   }
 
+  // 45° 경사 방향을 **직전 배관 진행 방향 기준 '바깥 45°'** 로 맞춘다 (v94).
+  //  · into = 배관 몸통 쪽(직전 진행의 반대) · 고른 방향 w 의 into 수직 성분으로 꺾는 쪽을 정하고
+  //    나가는 방향 = √½(w − into) — 언제나 into 와 135°다(45° 엘보 다리와 정확히 같은 방향).
+  //  · 이렇게 하면 ① 엘보 출구 면의 법선 = 새 배관 방향 ② 배관이 옆으로 비틀리거나
+  //    엘보를 파고들지 않는다. 고른 방향이 진행 축과 나란하면 진행 축에 수직인 쪽으로 꺾는다.
+  outward45(prev, want) {
+    if (!prev || !want) return null;
+    const pl = Math.hypot(prev.x, prev.y, prev.z);
+    if (pl < 1e-6) return null;
+    const into = { x: -prev.x / pl, y: -prev.y / pl, z: -prev.z / pl };
+    const dot = want.x * into.x + want.y * into.y + want.z * into.z;
+    let w = { x: want.x - dot * into.x, y: want.y - dot * into.y, z: want.z - dot * into.z };
+    let wl = Math.hypot(w.x, w.y, w.z);
+    if (wl < 1e-3) {
+      const t = this.turnDirFor(prev);
+      const dt = t.x * into.x + t.y * into.y + t.z * into.z;
+      w = { x: t.x - dt * into.x, y: t.y - dt * into.y, z: t.z - dt * into.z };
+      wl = Math.hypot(w.x, w.y, w.z);
+      if (wl < 1e-6) return null;
+    }
+    const c = Math.SQRT1_2;
+    const u = { x: w.x / wl, y: w.y / wl, z: w.z / wl };
+    return {
+      x: r3(c * (u.x - into.x)),
+      y: r3(c * (u.y - into.y)),
+      z: r3(c * (u.z - into.z)),
+    };
+  }
+
   padDraw(sel, meters) {
     if (!sel) return null;
     const m = Math.max(0.005, Number(meters) || (this.padLen / 1000));
@@ -8267,7 +8365,7 @@ class App {
     }
     let op;
     if (kind === 'diag') {
-      op = { op: 'diag', axis: sel.axis, sign: sel.sign, vert: sel.vert || 1, angle: sel.angle || 45, meters: m };
+      op = { op: 'diag', axis: sel.axis, sign: sel.sign, vert: sel.vert || 1, angle: sel.angle || 45, meters: m, pad: true };
     } else if (kind === 'diagxz') {
       op = { op: 'seg', world: true, dir: this.horizDiagVec(sel.axis, sel.sign), meters: m };
     } else {
@@ -8446,9 +8544,10 @@ class App {
     });
     const fitBtn = $('#btnFitAuto');
     if (fitBtn) fitBtn.addEventListener('click', () => this.setFitAuto(!this.fitAuto));
-    $('#pad45').addEventListener('click', () => this.setDiag45(!this.diag45));
-    $$('#padDiagRow [data-diag]').forEach((b) => {
-      b.addEventListener('click', () => this.setDiagMode(b.dataset.diag));
+    $('#pad45').addEventListener('click', () => {
+      // 켤 때는 늘 '위 45°' — 예전의 위/아래/수평 서브 바를 없애 방향 버튼만으로 그린다(v94).
+      if (!this.diag45) this.diagMode = 'up';
+      this.setDiag45(!this.diag45);
     });
     $('#padUndo').addEventListener('click', () => this.undo());
     $$('#dirPad [data-dir]').forEach((b) => {
@@ -8765,10 +8864,14 @@ class App {
     return true;
   }
 
-  // 그린 끝점(활성 커서)과 주변이 화면에서 잘리지 않게 카메라가 따라간다.
-  //  · 커서 주변 3.5m의 그림(커서 포함)이 보이는 구간에 다 들어와 있으면 카메라는 건드리지 않는다
-  //    (매번 흔들면 어지럽고, 다시 맞춰도 같은 자리면 의미가 없다).
-  //  · 잘렸으면 그 그림을 담을 거리로 **줌아웃**하고(줌인은 하지 않는다) 그 가운데로 옮긴다.
+  // 그린 끝점(활성 커서)이 화면에서 잘리지 않게 카메라가 따라간다.
+  //  · **확대해서 그리는 중에는 절대 줌아웃하지 않는다** (v94 · 사용자 `32733`).
+  //    예전에는 커서 주변 3.5m의 그림(runBoxNear)을 상자로 잡고 그 상자가 화면에 들어오게
+  //    거리를 다시 계산했다 — 열교환기처럼 큰 장비 위에서 확대해 놓고 부속 하나만 달아도
+  //    상자에 장비 전체가 들어와 '화면 밖'으로 판정, 멀리 줌아웃해 버렸다.
+  //  · 지금은 ① 커서가 보이는 구간 안이면 **카메라를 건드리지 않고**
+  //           ② 커서가 구간 밖으로 나갔을 때만 **지금 거리(dist) 그대로** 커서 쪽으로 옮긴다.
+  //    (확대 배율을 지키므로 그리던 결이 그대로 이어진다.)
   followCursorIntoView(dur) {
     const c = this.cmdCursor;
     if (!c || !this.camera || !this.controls || !this.renderer) return false;
@@ -8776,18 +8879,27 @@ class App {
     const band = this.visibleBand();
     if (!band) return false;
     const p = new THREE.Vector3(c.x, Math.max(0, c.y), c.z);
-    const r = band.rect;
-    const bh = band.bottom - band.top;
-    const box = this.runBoxNear(p, 3.5);
-    if (this.boxInBand(box, band, 30)) return false;
+    const band2 = { ...band, margin: 34 };
+    if (this.pointInBand(p, band2)) return false;
     const off = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
     const dist = off.length() || 1;
-    const dirV = off.clone().normalize();
-    const limitY = 0.86 * (bh / Math.max(1, r.height));
-    const fit = this.fitBoxDistance(box, 0.9, limitY, dist, dirV);
-    const want = Math.min(24, Math.max(dist, fit));
-    this.camPanTo(box.getCenter(new THREE.Vector3()), want, dur == null ? 460 : dur);
+    // 거리는 그대로 — 커서가 보이는 구간 한가운데로만 부드럽게 옮긴다.
+    this.camPanTo(p, dist, dur == null ? 420 : dur);
     return true;
+  }
+
+  // 3D 점 하나가 보이는 구간(위 튜토리얼 바 ~ 아래 명령창·속성 시트) 안에 있는가.
+  //  band = { rect, top, bottom, margin } — visibleBand()가 돌려주는 값에 margin을 더한 것.
+  pointInBand(p, band) {
+    if (!p || !band || !band.rect) return false;
+    const r = band.rect;
+    const mg = band.margin == null ? 0 : band.margin;
+    const v = new THREE.Vector3(p.x, p.y, p.z).project(this.camera);
+    if (v.z < -1 || v.z > 1) return false;
+    const px = r.left + (v.x * 0.5 + 0.5) * r.width;
+    const py = r.top + (-v.y * 0.5 + 0.5) * r.height;
+    return px >= r.left + mg && px <= r.right - mg
+      && py >= band.top + mg && py <= band.bottom - mg;
   }
 
   // 새로 놓은 장비가 화면에서 점처럼 작으면 부드럽게 다가간다.
@@ -10502,7 +10614,7 @@ class App {
     const icons = {
       header: '▬', hx: '▭', pump: '◉', vpump: '⊕', tank: '▮', stank: '▯', rtank: '▣', panel: '▤',
       valve: '✳', bfly: '⊗', yvalve: '⊘', ball: '⊙', check: '◑', safety_valve: '⌂',
-      bellows: '≡', elbow: '⌐', tee: '┳', reducer: '◁', flange: '◎', support: '⊥', gauge: '◐',
+      bellows: '≡', elbow: '⌐', tee: '┳', reducer: '◁', flange: '◎', support: '⊥', gauge: '◐', thermometer: '🌡',
       nipple: '⬡', elbow45: '◜', cap: '◕', union: '⋈', flow: '⏲',
     };
     EQUIP_CATEGORIES.forEach((cat) => {
