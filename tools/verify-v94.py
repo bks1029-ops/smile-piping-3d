@@ -225,6 +225,27 @@ GAUGE_INFO = '''(type) => {
 }'''
 
 
+
+FRAME = """() => {
+  // 미리보기용 화면 맞춤 — 지금 그린 것들이 한 화면에 보기 좋게 들어오게(자동 추적은 하지 않는다).
+  const a = window.__app;
+  const T = a.__THREE;
+  const box = new T.Box3();
+  a.root.traverse((o) => { if (o.isMesh && o.visible) box.expandByObject(o); });
+  if (box.isEmpty()) return;
+  const c = box.getCenter(new T.Vector3());
+  const size = box.getSize(new T.Vector3());
+  const d = Math.max(2.6, Math.max(size.x, size.y, size.z) * 2.0 + 1.8);
+  a.camAnim = null;
+  a.camera.position.set(c.x + d * 0.62, c.y + d * 0.52, c.z + d * 0.70);
+  a.controls.target.set(c.x, c.y, c.z);
+  a.controls.update();
+  a.camera.updateMatrixWorld();
+  // 화면 구석의 X·Y·Z 축 글자(스프라이트)는 미리보기에서 가린다
+  a.scene.traverse((o) => { if (o.isSprite) o.visible = false; });
+}"""
+
+
 def dismiss(page, rounds=3):
     for _ in range(rounds):
         if page.evaluate("() => !document.querySelector('#modalRoot').hidden"):
@@ -307,6 +328,8 @@ def main():
               abs(seg45['dx'] - 0.707) < 0.01 and abs(seg45['dy'] - 0.707) < 0.01
               and abs(seg45['dz']) < 0.005 and abs(seg45['L'] - 1.0) < 0.02, json.dumps(seg45))
         page.evaluate("() => window.__app.setDiag45(false, true)")
+        page.evaluate(FRAME)
+        page.wait_for_timeout(300)
         page.screenshot(path=os.path.join(ROOT, 'preview-v94-pad.png'))
 
         # ── ② 엘보 선택 — 커서가 출구 끝면 ─────────────────────────────
@@ -327,6 +350,8 @@ def main():
         check('② 이어 그린 배관이 엘보 출구 면에서 0.000m · 같은 방향(파고듦 없음)',
               cont and cont['gap'] < 0.002 and cont['dot'] > 0.999 and abs(cont['len'] - 0.5) < 0.02,
               json.dumps(cont))
+        page.evaluate(FRAME)
+        page.wait_for_timeout(300)
         page.screenshot(path=os.path.join(ROOT, 'preview-v94-elbow-aim.png'))
         # 45° 엘보도 같은 규칙
         fresh(page, {'x': 0, 'y': 0.5, 'z': 0})
@@ -360,6 +385,8 @@ def main():
         check('③ 다른 방향으로 꺾어도 45° · 비틀림 0',
               d2 and d2['type'] == 'elbow45' and abs(d2['bend'] - 45) < 1.0 and abs(d2['dot'] - 1.0) < 0.002,
               json.dumps(d2, ensure_ascii=False))
+        page.evaluate(FRAME)
+        page.wait_for_timeout(300)
         page.screenshot(path=os.path.join(ROOT, 'preview-v94-diag45.png'))
         page.evaluate("() => window.__app.setDiag45(false, true)")
 
@@ -428,6 +455,8 @@ def main():
           return { conn: c1, type: np.type };
         }""")
         check('⑤ 니쁠 부속을 고르면 다음 연결 방식이 단조', nip['conn'] == 'forged', json.dumps(nip))
+        page.evaluate(FRAME)
+        page.wait_for_timeout(300)
         page.screenshot(path=os.path.join(ROOT, 'preview-v94-socket.png'))
 
         # ── ⑥ 안전밸브 형상 · 측면 토출 포트 ──────────────────────────
@@ -484,6 +513,8 @@ def main():
                    dot: +(u.x * out.axis.x + u.y * out.axis.y + u.z * out.axis.z).toFixed(3), len: +L.toFixed(3) }; }""")
         check('⑥ 📍 토출 로 이어 그린 배관 — 토출 면에서 0.000m · 토출 축 방향',
               from_out['gap'] < 0.003 and from_out['dot'] > 0.999, json.dumps(from_out))
+        page.evaluate(FRAME)
+        page.wait_for_timeout(300)
         page.screenshot(path=os.path.join(ROOT, 'preview-v94-safety.png'))
         # 3D에서 옆 토출 플랜지를 톡 누르면 그 자리로 커서
         #  (방금 그린 배관이 앞을 가리지 않게 되돌리고, 사용자처럼 그 부속으로 다가가 눌러 본다)
@@ -583,6 +614,8 @@ def main():
               ghinfo and ghinfo['dialAxis'] in ('x', 'z') and ghinfo['pressure']
               and ghinfo['pressure']['topMount'] is True,
               json.dumps({'axis': ghinfo and ghinfo['dialAxis'], 'p': ghinfo and ghinfo['pressure']}))
+        page.evaluate(FRAME)
+        page.wait_for_timeout(300)
         page.screenshot(path=os.path.join(ROOT, 'preview-v94-gauge.png'))
         # 온도계 — 직각 스템 + 다이얼
         th = page.evaluate("""() => {
@@ -608,6 +641,8 @@ def main():
                              pipes: a.state.pipes.length }; }""")
         check('⑦ 온도계 달기 실행취소 1회 — 계기만 사라지고 배관 그대로',
               undo['th'] == 0 and undo['pipes'] >= 1, json.dumps(undo))
+        page.evaluate(FRAME)
+        page.wait_for_timeout(300)
         page.screenshot(path=os.path.join(ROOT, 'preview-v94-thermo.png'))
 
         # ── 저장·내보내기 ────────────────────────────────────────────
@@ -683,6 +718,8 @@ def main():
         check('⑥ 데스크톱 — 안전밸브 형상·포트 정상',
               sv2i and len(sv2i['faces']) == 2 and abs(sv2i['lowestPlate']['bottom'] - sv2i['yBot']) < 0.003,
               json.dumps(sv2i and sv2i['faces'], ensure_ascii=False))
+        page2.evaluate(FRAME)
+        page2.wait_for_timeout(300)
         page2.screenshot(path=os.path.join(ROOT, 'preview-v94-desktop.png'))
         check('콘솔 오류 0건 (데스크톱)', len(errs2) == 0, json.dumps(errs2[:3], ensure_ascii=False))
         ctx2.close()
