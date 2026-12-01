@@ -1,0 +1,79 @@
+[   0.0s] PASS 캐시 버스터 ?v=93 (CSS·JS) — {"css": true, "js": true}
+[   0.4s] PASS ① 첫 실행 — 피팅값 자동계산 기본 OFF — {"on": false, "ls": null, "btn": "📐 피팅값 자동계산 · OFF", "sw": false}
+[   0.4s] PASS ① 버튼·스위치도 OFF로 표시 — 📐 피팅값 자동계산 · OFF
+[  18.1s] PASS ① 사용자가 켠 값(on)은 기억한다 — ls=on kept=True
+[  18.1s] PASS ① 다시 끄면(off) 새로 열어도 OFF — off=False
+[  18.9s] PASS ① 새 도면(초기화) 뒤에도 OFF
+[  30.2s] PASS ② 스트레이너가 흡입 노즐에 안 붙었으면 3단계 ✓ 아님
+[  31.5s] PASS ② 흡입(IN) 노즐을 잡으면 2단계 ✓
+[  35.5s] PASS ② 1000·엘보·500이 엉뚱한 곳에 있으면 5·6·7·8단계 ✓ 아님 — [False, False, False, False]
+dbg-before-rot {"sel": "yvalve", "hidden": false, "n": 6}
+dbg-after-rot {"roll": 45, "yaw": null, "pitch": null}
+steps [True, False, True, True, True, True, True, True]
+[  46.5s] PASS ② 올바른 순서로 그리면 3~8단계 모두 ✓ — [True, False, True, True, True, True, True, True]
+[  46.5s] PASS ② 1단계(펌프) ✓
+demo steps [True, False, True, True, True, True, True, True]
+[  97.3s] PASS ② 자동 시연 — 1·3~8단계 통과 — [True, False, True, True, True, True, True, True]
+[  97.9s] PASS ② 자동 시연 결과 — 펌프·스트레이너·밸브·플랜지·엘보 + 배관 2개 — ["pump", "yvalve", "valve", "flange", "elbow"]
+[ 101.7s] PASS ③ 45°(up) 모드에서 `엘보` → 45° 엘보 · 방향 [0.707, 0.707, 0.0] — {"type": "elbow45", "outDir": [0.707, 0.707, 0], "inDir": [-1, -0.0, -0.0]}
+[ 108.9s] PASS ③ 45°(down) 모드에서 `엘보` → 45° 엘보 · 방향 [0.707, -0.707, 0.0] — {"type": "elbow45", "outDir": [0.707, -0.707, 0], "inDir": [-1, -0.0, -0.0]}
+[ 112.1s] PASS ③ 45°(xz) 모드에서 `엘보` → 45° 엘보 · 방향 [0.707, 0.0, 0.707] — {"type": "elbow45", "outDir": [0.707, 0, 0.707], "inDir": [-1, -0.0, -0.0]}
+[ 115.1s] PASS ③ 조이스틱 위45° 방향까지 반영(위로 꺾임) — {"type": "elbow45", "outDir": [0.707, 0.707, 0], "inDir": [-1, -0.0, -0.0]}
+[ 117.7s] PASS ③ 45° 모드에서 `90도 엘보`는 90° 엘보 — {"type": "elbow", "outDir": [0, 1, 0], "inDir": [-1, -0.0, -0.0]}
+[ 120.3s] PASS ③ 45° 꺼짐 — `엘보`는 90° — {"type": "elbow", "outDir": [0, 1, 0], "inDir": [-1, -0.0, -0.0]}
+pipe actions {"left": 0, "right": 390, "sw": 388, "cw": 388, "bodySw": 388, "bodyCw": 388, "winW": 390, "btns": [{"text": "📍 끝점에서 이어 그리기", "left": 12, "right": 192, "top": 1253, "h": 29}, {"text": "🔁 반대쪽 끝", "left": 198, "right": 378, "top": 1253, "h": 29}, {"text": "✂️ 중간에 끼워넣기", "left": 12, "right": 378, "top": 1287, "h": 29}]}
+[ 122.5s] PASS ④ 세 버튼이 모두 있다 — ["📍 끝점에서 이어 그리기", "🔁 반대쪽 끝", "✂️ 중간에 끼워넣기"]
+[ 122.5s] PASS ④ 버튼이 창 밖으로 잘리지 않는다 — [[12, 192], [198, 378], [12, 378]] panel=0~390
+[ 122.5s] PASS ④ 속성창 가로 넘침 0 — sw=388 cw=388 bodySw=388 bodyCw=388
+[ 122.5s] PASS ④ 두 줄로 접혀 세 버튼이 모두 보인다(높이 20px 이상) — [1253, 1287]
+[ 128.0s] PASS ⑤ 끼워넣기 목록에 ◐ 압력계(게이지)가 있다 — PL-001 새 배관 · 100A · 2m 배관을 둘로 나누고, 고른 부속·밸브를 같은 관경·같은 축으로 끼워 넣습니다(양쪽 틈 0.0mm).
+
+gauge {"gauge": {"x": 0, "y": 0.657, "z": -1, "normal": [0, 1, 0], "mount": "side"}, "pipes": [2], "count": 1, "pipeA": [0, 0.6, 0], "pipeB": [0, 0.6, -2]}
+[ 129.7s] PASS ⑤ 게이지가 달렸다
+[ 129.7s] PASS ⑤ 배관은 자르지 않았다(배관 1개·점 2개 그대로) — count=1 pts=[2]
+[ 129.7s] PASS ⑤ 배관 외벽 위에 직각으로 붙었다(니쁠 position) — {"x": 0, "y": 0.657, "z": -1, "normal": [0, 1, 0], "mount": "side"}
+[ 135.4s] PASS ⑤ 실행취소 한 번이면 게이지만 사라진다 — {"gauges": 0, "pipes": 1}
+[ 139.1s] PASS ⑥ 열교환기가 놓였다 — {"id": "emx4eo8cw10", "noz": [{"nid": "n1", "at": "shellL", "dir": "up", "bore": "100A"}, {"nid": "n2", "at": "shellR", 
+down nozzle screen {"x": 223.23500606573964, "y": 318.84307454208795, "tip": [0.522, 0.275, -1], "nid": "n2"}
+view {"sx": 195, "sy": 279, "bandTop": 58, "bandBottom": 782, "inCanvas": true, "inBand": true, "cursorDist": 0, "propsHidden": true, "camAnim": false}
+[ 144.1s] PASS ⑥ 노즐을 누르면 그 노즐 끝이 커서가 된다 — dist=0
+[ 144.1s] PASS ⑥ 노즐이 보이는 3D 영역 안에 들어온다(장비 몸통 중심 아님) — sy=279 band=58~782
+up view {"sx": 154, "sy": 351, "bandTop": 58, "bandBottom": 782, "inCanvas": true, "inBand": true, "cursorDist": 0, "propsHidden": true, "camAnim": false}
+[ 156.9s] PASS ⑦ 배관이 물린 노즐도 그 노즐로 잡힌다 — dist=0
+[ 162.0s] PASS ⑦ 노즐 카드에 연결(플랜지/소켓) 선택이 있다
+[ 167.0s] PASS ⑦ 연결을 소켓(니쁠)으로 바꾸면 데이터에 남는다 — socket
+nozzle mesh [{"plates": 1, "tipParts": 2, "plateR": 0.105, "conn": "flange", "len": 0.244, "r": 0.057}, {"plates": 0, "tipParts": 3, "plateR": 0, "conn": "socket", "len": 0.244, "r": 0.057}]
+[ 167.7s] PASS ⑦ 소켓이면 플랜지 판 없이 보스만 그려진다 — [{"plates": 1, "tipParts": 2, "plateR": 0.105, "conn": "flange", "len": 0.244, "r": 0.057}, {"plates": 0, "tipParts": 3, "plateR": 0, "conn": "socket", "len": 0.244, "r": 0.057}]
+[ 175.2s] PASS ⑦ Fusion 360 스크립트에 소켓 노즐이 반영된다 — len=46481
+[ 179.6s] PASS ⑦ 플랜지로 되돌릴 수 있다 — flange
+bfly [{"bore": "80A", "w": 0.136, "d": 0.15, "bodyR": 0.075, "plateR": 0.093, "plateExp": 0.0925}, {"bore": "100A", "w": 0.174, "d": 0.175, "bodyR": 0.087, "plateR": 0.105, "plateExp": 0.105}, {"bore": "150A", "w": 0.251, "d": 0.24, "bodyR": 0.12, "plateR": 0.14, "plateExp": 0.14}, {"bore": "200A", "w": 0.329, "d": 0.29, "bodyR": 0.145, "plateR": 0.165, "plateExp": 0.165}]
+[ 188.0s] PASS ⑧ 네 관경 모두 웨이퍼 몸체가 플랜지 판보다 작다 — [["80A", 0.075, 0.0925], ["100A", 0.087, 0.105], ["150A", 0.12, 0.14], ["200A", 0.145, 0.165]]
+[ 188.0s] PASS ⑧ 150A 몸체 = 볼트원(PCD) 안쪽 240mm — {"bore": "150A", "w": 0.251, "d": 0.24, "bodyR": 0.12, "plateR": 0.14, "plateExp": 0.14}
+[ 192.3s] PASS ⑧ Fusion 스크립트 — 200A 버터플라이 데이터에 웨이퍼 몸체 290mm(볼트원)가 실린다 — len=46201
+[ 192.3s] PASS ⑧ Fusion 스크립트 — 웨이퍼 반경 rw 식으로 몸체를 그린다
+[ 192.3s] PASS ⑧ Fusion 스크립트 파이썬 문법 정상
+[ 199.7s] PASS ⑧ 겹친 플랜지를 터치하면 그 플랜지가 선택된다 — sel=emx4epfvg1e flange=emx4epfvg1e valve=emx4epf8g1d
+[ 203.7s] PASS ⑧ 밸브 몸통을 누르면 밸브가 선택된다 — sel=emx4epf8g1d
+[ 204.2s] PASS ⑧ 밸브 속성창에 끼인 플랜지 바로 고르기 버튼 — ◎ FL-101 플랜지
+[ 205.7s] PASS ⑧ 그 버튼으로 플랜지가 선택된다 — flange
+choice {"open": true, "modes": ["trim", "push"], "gaugeChip": false, "text": "이 부품은 배관 방향으로 264mm를 차지합니다. 둘 중에 고르세요.\n\n📐 전체 길이 유지 (배관 줄이기)\n배관 총 길이는 그대로 두고, 끼운 부품 길이(264mm)만큼 앞뒤 배관을 줄여 대체합니다.\n➡️ 부품 길이만큼 늘리기 (뒤쪽 밀기)\n앞쪽 배관·장비는 그대로 두고, 뒤쪽 배관과 거기에 이어진 부속·장비를 264mm 밀어 전체 길이를 늘립니다.\n\n어느 쪽이든 되돌리기 한 번이면 넣기 전으로
+[ 209.6s] PASS ⑨ 밸브를 고르면 묻지 않고 넣지 않고 선택 창이 뜬다 — ['trim', 'push']
+[ 214.6s] PASS ⑨ [전체 길이 유지] 배관+부품 총 길이가 그대로(2.0m) — 2.000
+[ 214.6s] PASS ⑨ [전체 길이 유지] 뒤쪽 밸브·플랜지는 그 자리 그대로 — [["valve", -2.128], ["flange", -2.263]]
+[ 215.9s] PASS ⑨ [전체 길이 유지] 실행취소 1회로 원래대로 — [1, 2]
+push {"pipes": [{"id": "pmx4eppbk1f", "len": 1, "n": 2, "a": [0, 0.6, 0], "b": [0, 0.6, -1]}, {"id": "pmx4epxu41n", "len": 1, "n": 2, "a": [0, 0.6, -1.264], "b": [0, 0.6, -2.264]}], "equip": [{"id": "emx4eppmw1g", "type": "valve", "x": 0, "y": 0.6, "z": -2.392}, {"id": "emx4eppyx1h", "type": "flange", "x": 0, "y": 0.6, "z": -2.527}, {"id": "emx4epxu41m", "type": "valve", "x": 0, "y": 0.6, "z": -1.132}]}
+[ 218.6s] PASS ⑨ [늘리기] 배관 총 길이가 부품 길이만큼 늘어난다(2.264m) — 2.264
+[ 218.6s] PASS ⑨ [늘리기] 뒤쪽 밸브·플랜지가 264mm 밀린다 — [["valve", -2.392], ["flange", -2.527], ["valve", -1.132]]
+[ 223.5s] PASS ⑨ [늘리기] 실행취소 1회로 원래대로 — [[1, [-2.128, -2.263]]]
+[ 223.9s] PASS 모바일 가로 넘침 0 — 0px
+[ 223.9s] PASS 콘솔 오류 0건 (모바일)
+[ 233.2s] PASS ① 데스크톱도 피팅값 자동계산 기본 OFF
+[ 243.4s] PASS ④ 데스크톱 — 세 버튼 한 줄에 모두 보인다 — ['📍 끝점에서 이어 그리기', '🔁 반대쪽 끝', '✂️ 중간에 끼워넣기']
+[ 246.5s] PASS 콘솔 오류 0건 (데스크톱)
+[ 251.5s] PASS 라이브 — 피팅값 자동계산 기본 OFF — False
+[ 253.5s] PASS 라이브 — 150A 버터플라이 몸체가 판(280mm)보다 작다 — {"bore": "150A", "w": 0.251, "d": 0.24, "bodyR": 0.12, "plateR": 0.14}
+[ 254.3s] PASS 라이브 — 끼워넣기 목록에 압력계(게이지)가 있다 — True
+[ 255.8s] PASS 라이브 — HTTP 200 · 콘솔 오류 0 — 200 / 
+
+62/62 PASS
+exit=0

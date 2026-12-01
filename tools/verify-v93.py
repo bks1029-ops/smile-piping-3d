@@ -25,6 +25,7 @@ PORT = 8797
 ROOT = '/workspace/projects/smile-piping-3d'
 BASE = f'http://127.0.0.1:{PORT}/'
 VER = '93'
+LIVE = 'https://bks1029-ops.github.io/smile-piping-3d/'
 results = []
 T0 = [0.0]
 
@@ -739,6 +740,40 @@ def main():
         pg.screenshot(path=os.path.join(ROOT, 'preview-v93-desktop.png'))
         check('콘솔 오류 0건 (데스크톱)', len(errs2) == 0, ' / '.join(errs2[:3]))
         ctx2.close()
+
+        # ── 라이브 (GitHub Pages) — 올린 그대로 도는지 ──────────────
+        ctx3 = b.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, has_touch=True)
+        live = ctx3.new_page()
+        errs3 = []
+        live.on('console', lambda m: errs3.append(m.text) if m.type == 'error' else None)
+        live.on('pageerror', lambda e: errs3.append('pageerror: ' + str(e)))
+        resp = live.goto(LIVE + '?v=93', wait_until='domcontentloaded', timeout=45000)
+        live.wait_for_function('window.__app && window.__app.state', timeout=45000)
+        live.wait_for_timeout(1000)
+        dismiss(live)
+        live_fa = live.evaluate("() => window.__app.fitAuto")
+        check('라이브 — 피팅값 자동계산 기본 OFF', live_fa is False, str(live_fa))
+        live.evaluate("""() => { const a = window.__app; a.clearAll({silent: true});
+          a.setCmdCursor({x:0,y:0.6,z:0}, true); a.setCmdBore('100A', true); }""")
+        live.wait_for_timeout(250)
+        live.evaluate("(c) => window.__app.runCommandLine(c)", '150a 오른쪽 500')
+        live.wait_for_timeout(300)
+        live.evaluate("(c) => window.__app.runCommandLine(c)", '150a 버터플라이밸브')
+        live.wait_for_timeout(500)
+        live.evaluate("(async () => { window.__app.__THREE = await import('three'); })()")
+        live.wait_for_timeout(300)
+        bl = live.evaluate(BF_INFO, '150A')
+        check('라이브 — 150A 버터플라이 몸체가 판(280mm)보다 작다',
+              bool(bl) and bl['bodyR'] <= 0.14 - 0.008, json.dumps(bl))
+        live.evaluate("() => { const a = window.__app; a.select('pipe', a.state.pipes[0].id); a.openInsertPicker(); }")
+        live.wait_for_timeout(500)
+        lv = live.evaluate(INSERT_CHOICE)
+        check('라이브 — 끼워넣기 목록에 압력계(게이지)가 있다', lv['gaugeChip'] and lv['open'] is True,
+              str(lv['gaugeChip']))
+        live.screenshot(path=os.path.join(ROOT, 'preview-v93-live.png'))
+        check('라이브 — HTTP 200 · 콘솔 오류 0', bool(resp) and resp.status == 200 and len(errs3) == 0,
+              f"{getattr(resp, 'status', None)} / {' / '.join(errs3[:3])}")
+        ctx3.close()
         b.close()
 
     ok = sum(1 for _, o, _ in results if o)
