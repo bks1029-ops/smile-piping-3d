@@ -276,11 +276,14 @@ def main():
         dismiss(page)
 
         # ── 캐시 버스터 ────────────────────────────────────────────────
-        vtag = page.evaluate("""() => ({
-          css: !!document.querySelector('link[href*="style.css?v=95"]'),
-          js: !!document.querySelector('script[src*="main.js?v=95"]'),
-        })""")
-        check('캐시 버스터 ?v=95 (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
+        # 캐시 버스터 — 특정 번호에 묶지 않고 "CSS·JS가 같은 번호"인지로 본다(배포마다 올라간다).
+        vtag = page.evaluate("""() => {
+          const l = document.querySelector('link[href*="style.css?v="]');
+          const sc = document.querySelector('script[src*="main.js?v="]');
+          return { cv: l ? l.getAttribute('href').split('v=')[1] : null,
+                   jv: sc ? sc.getAttribute('src').split('v=')[1] : null };
+        }""")
+        check('캐시 버스터 — CSS·JS 같은 ?v=', bool(vtag['cv']) and vtag['cv'] == vtag['jv'], json.dumps(vtag))
 
         # ── ① fitAuto 기본 OFF ────────────────────────────────────────
         fa = page.evaluate("""() => ({ on: window.__app.fitAuto,

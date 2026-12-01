@@ -233,17 +233,24 @@ def main():
           a.__store = await import('./js/store.js?v=95'); }""")
         dismiss(page)
 
-        vtag = page.evaluate("""() => ({
-          css: !!document.querySelector('link[href*="style.css?v=95"]'),
-          js: !!document.querySelector('script[src*="main.js?v=95"]'),
-          store: !![...document.querySelectorAll('script')].length,
-        })""")
-        check('캐시 버스터 ?v=95 (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
-        mods = page.evaluate("""() => fetch('./js/store.js').then((r) => r.text()).then((txt) => ({
-          v94: txt.includes('store.js?v=94'), head: txt.includes('gaugeHeadParts'),
-        }))""")
-        check('모든 모듈이 ?v=95 로 물려 있다(store.js 내부 import 포함)',
-              mods['v94'] is False and mods['head'] is True, json.dumps(mods))
+        # 캐시 버스터 — 배포마다 번호가 올라간다. 특정 번호에 묶지 않고
+        # ① CSS·JS가 같은 번호 ② 모든 모듈 import가 그 같은 번호인지로 본다.
+        vtag = page.evaluate("""() => {
+          const l = document.querySelector('link[href*="style.css?v="]');
+          const sc = document.querySelector('script[src*="main.js?v="]');
+          return { cv: l ? l.getAttribute('href').split('v=')[1] : null,
+                   jv: sc ? sc.getAttribute('src').split('v=')[1] : null };
+        }""")
+        check('캐시 버스터 — CSS·JS 같은 ?v= (배포마다 올린다)',
+              bool(vtag['cv']) and vtag['cv'] == vtag['jv'], json.dumps(vtag))
+        mods = page.evaluate("""(v) => fetch('./js/main.js').then((r) => r.text()).then((txt) => {
+          const all = new Set((txt.match(/\?v=(\d+)/g) || []).map((m) => m.slice(3)));
+          const store = txt.includes("store.js?v=" + v) && txt.includes("builders.js?v=" + v)
+            && txt.includes("fusion.js?v=" + v) && txt.includes("cmd.js?v=" + v);
+          return { vers: [...all], store, head: txt.includes('nippleHitAt') || txt.includes('gaugeHeadParts') };
+        })""", vtag['cv'])
+        check('모든 모듈이 같은 ?v= 로 물려 있다(index.html과 동일)',
+              mods['store'] and mods['head'] and mods['vers'] == [vtag['cv']], json.dumps(mods))
 
         # ── ① 계기 크기 ────────────────────────────────────────────────
         dflt = page.evaluate("""() => { const a = window.__app;

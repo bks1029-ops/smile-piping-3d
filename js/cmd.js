@@ -1,6 +1,6 @@
 // 이지배관 — mm 단위 한 줄 배관 명령 파서
 // 외부 API 없이 브라우저에서 바로 해석한다. 길이 단위는 기본 mm, `1.5m`처럼 m를 붙이면 미터.
-import { BORES, MATERIALS } from './store.js?v=95';
+import { BORES, MATERIALS } from './store.js?v=96';
 
 // ── 음성·구어체 보조 정규화 ─────────────────────────────────────────────
 // 현장에서 말로 하면 "50에이", "오십에이", "천", "천오백", "1,000" 처럼 들어온다.
@@ -154,6 +154,15 @@ const CONN_WORDS = new Map([
 
 // 부속 이름 앞에 붙어 그 한 개만 단조형으로 만드는 말 — "단조 볼밸브", "소켓 엘보", "나사 밸브"
 const FORGED_PREFIX = new Set(['단조', '소켓', '나사', '포지드']);
+
+// 니쁠 나사산 — "양나사 니쁠" · "편나사 니쁠" (v96)
+//  both: 양쪽 나사산(양나사·기본) · one: 한쪽 나사산(편나사 — 반대쪽은 용접용 민자 끝단)
+const NIPPLE_THREAD_WORDS = new Map([
+  ['양나사', 'both'], ['양쪽나사', 'both'], ['양쪽나사산', 'both'], ['양나사산', 'both'],
+  ['양니쁠', 'both'], ['양쪽니쁠', 'both'], ['장니쁠', 'both'],
+  ['편나사', 'one'], ['한쪽나사', 'one'], ['한쪽나사산', 'one'], ['편나사산', 'one'],
+  ['한니쁠', 'one'], ['한쪽니쁠', 'one'], ['편니쁠', 'one'],
+]);
 
 const MATERIAL_ALIASES = [
   ['스테인리스', 'sus'], ['스테인레스', 'sus'], ['스텐', 'sus'], ['sus', 'sus'],
@@ -317,6 +326,7 @@ export function parseCommand(text) {
       if (t === word) return { raw, t, kind: 'material', material: id };
     }
     if (CONN_WORDS.has(t)) return { raw, t, kind: 'conn', conn: CONN_WORDS.get(t) };
+    if (NIPPLE_THREAD_WORDS.has(t)) return { raw, t, kind: 'nthread', thread: NIPPLE_THREAD_WORDS.get(t) };
     const rawLower = String(raw).toLowerCase();
     for (const [word, id] of COMMANDS) {
       if (t === word || rawLower === word) return { raw, t, kind: 'cmd', cmd: id };
@@ -341,6 +351,29 @@ export function parseCommand(text) {
   // 2) 이경 부속(레듀샤·티) 앞뒤 관경 모으기 — "100a에서 50a 레듀샤", "100x50 레듀샤", "100a 티 50a 분기"
   const sized = new Map();
   const consumed = new Set();
+
+  // 1-c) 니쁠 나사산 — "양나사 니쁠" · "니쁠 편나사"처럼 붙어 온 말은 그 니쁠 하나에만 적용하고,
+  //      홀로 온 말("편나사")은 이후에 놓는 니쁠의 기본값으로 쓴다 (v96).
+  const nipThread = new Map();
+  for (let i = 0; i < items.length; i += 1) {
+    if (items[i].kind !== 'nthread') continue;
+    const near = (from, step) => {
+      for (let j = from; j >= 0 && j < items.length; j += step) {
+        const k = items[j].kind;
+        if (k === 'cmd' || k === 'bore' || k === 'dir' || k === 'angle' || k === 'len') continue;
+        return j;
+      }
+      return -1;
+    };
+    const fwd = near(i + 1, 1);
+    const back = near(i - 1, -1);
+    const target = (fwd >= 0 && items[fwd].kind === 'equip' && items[fwd].type === 'nipple') ? fwd
+      : ((back >= 0 && items[back].kind === 'equip' && items[back].type === 'nipple') ? back : -1);
+    if (target >= 0) {
+      nipThread.set(target, items[i].thread);
+      consumed.add(i);
+    }
+  }
 
   // 2-0) "단조 볼밸브" · "소켓 엘보" · "나사 밸브" — 부속 앞의 단조/소켓/나사는
   //      모드를 바꾸지 않고 그 한 개 부속만 단조형으로 놓는다.
@@ -435,6 +468,7 @@ export function parseCommand(text) {
     if (it.kind === 'equip' && lastKind === 'equip' && lastEquip === it.type) continue;
     if (it.kind !== 'cmd') { lastKind = it.kind; lastEquip = it.kind === 'equip' ? it.type : ''; }
     if (it.kind === 'bore') { ops.push({ op: 'bore', bore: it.bore }); continue; }
+    if (it.kind === 'nthread') { ops.push({ op: 'nippleThread', thread: it.thread }); continue; }
     if (it.kind === 'offset') { pendingOffset = true; continue; }
     if (it.kind === 'angle') { pendingAngle = it.angle; continue; }
     if (it.kind === 'dir') {
@@ -453,6 +487,7 @@ export function parseCommand(text) {
       const s = sized.get(i);
       ops.push({
         op: 'equip', type: it.type, size1: s && s.size1, size2: s && s.size2,
+        ...(it.type === 'nipple' && nipThread.has(i) ? { thread: nipThread.get(i) } : {}),
         // v93 — 엘보에 명시한 각도(90°·45°). `엘보`만 쓴 경우는 deg 없음 → 조이스틱 45° 모드를 따른다.
         //  "90도 엘보"처럼 각도가 앞 낱말로 떨어져 와도 읽는다.
         ...(it.type === 'elbow' || it.type === 'elbow45'
@@ -568,7 +603,7 @@ export const CMD_HELP = `
     <li><code>플랜지모드</code> · <code>플렌지모드</code> · <code>플랜지타입</code> · <code>플랜지형</code> — 다시 플랜지 접합으로</li>
     <li><code>단조모드</code> · <code>단조타입</code> · <code>단조형</code> · <code>소켓타입</code> · <code>나사식</code> — 단조형으로 전환</li>
     <li><code>단조 볼밸브</code> · <code>소켓 엘보</code> · <code>단조 티</code> · <code>나사 밸브</code> — 앞에 <b>단조·소켓·나사</b>를 붙이면 그 한 개만 단조형</li>
-    <li><code>니쁠</code> · <code>45도엘보</code> · <code>캡</code> · <code>유니온</code> · <code>유량계</code> — 지금 위치에 그 부속을 답니다</li>
+    <li><code>니쁠</code> · <code>양나사 니쁠</code> · <code>편나사 니쁠</code> · <code>45도엘보</code> · <code>캡</code> · <code>유니온</code> · <code>유량계</code> — 지금 위치에 그 부속을 답니다</li>
     <li><code>25a 볼벨브</code> · <code>단조 25a 볼 벨브</code> — 배관 없이 부속부터 바로 답니다(지금 커서·방향, 없으면 오른쪽)</li>
     <li><code>새배관</code> — 새 배관을 시작합니다 (지금 위치에서)</li>
     <li><code>밸브 하나 달아줘</code> · <code>50미리 위로 좀 올려줘 500</code> — 말하듯 써도 알아듣습니다(군더더기 무시)</li>

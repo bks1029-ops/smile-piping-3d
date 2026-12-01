@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf } from './store.js?v=95';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf } from './store.js?v=96';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -56,6 +56,8 @@ export function buildFusionScript(state) {
         }
       }
       if (Array.isArray(e.dir) && e.dir.length === 3) item.dir = e.dir;
+      // 니쁠 나사산 양쪽/한쪽 — 퓨전360에도 같은 형상으로 그린다(v96)
+      if (e.type === 'nipple') item.nippleThread = nippleThreadOf(e);
       // 계기(압력계·온도계)의 배관 바깥 법선 — 압력계가 옆면/윗면 부착을 구분해 다이얼을 세운다(v94)
       if ((e.type === 'gauge' || e.type === 'thermometer') && Array.isArray(e.normal)) item.normal = e.normal;
       // 계기 헤드(다이얼) 배치 — 웹앱 buildPressureGauge/buildThermometer와 **같은 함수**
@@ -922,20 +924,36 @@ def build_reducer(comp, e, tag):
 
 
 def build_nipple(comp, e, tag):
-    """니쁠(단니쁠) — 육각 너트부 + 양단 수나사"""
+    """니쁠(장니플) — 매끈한 원통 몸통 + 양 끝 수나사 (v96)
+
+    웹앱 buildNipple과 같은 규칙: 길이 100mm 고정(접합면 ±0.05m) · 굵기(h)만 관경 외경 ·
+    nippleThread 'one'이면 한쪽 끝만 수나사이고 반대쪽은 용접용 민자 끝단이다.
+    """
     made = 0
-    sx, sy, sz = _scaled(e, 0.146, 0.1, 0.1)
-    rs = (sx + sy + sz) / 3.0
+    L = 0.10                        # NIPPLE_LEN — 장니플 100mm
+    bore = e.get('bore') or '100A'
+    od = float(e.get('h') or BORES.get(bore, 0.1143))
+    r = od / 2.0
+    thL = min(0.030, L * 0.30)       # 나사산 길이 30mm
+    thread = 'one' if e.get('nippleThread') == 'one' else 'both'
 
     def P(lx, ly, lz):
-        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
+        return local_to_world(e, (lx, ly, lz))
 
-    if add_cylinder(comp, P(-0.025, 0, 0), P(0.025, 0, 0), 0.05 * rs, tag + '_HexNut'):
+    # ① 몸통 — 중앙 육각 너트 없이 매끈한 원통 (끝면이 접합면 ±L/2)
+    if add_cylinder(comp, P(-L / 2.0, 0, 0), P(L / 2.0, 0, 0), r * 0.97, tag + '_Body'):
         made += 1
-    if add_cylinder(comp, P(-0.07, 0, 0), P(-0.026, 0, 0), 0.03 * rs, tag + '_ThreadA'):
-        made += 1
-    if add_cylinder(comp, P(0.026, 0, 0), P(0.07, 0, 0), 0.03 * rs, tag + '_ThreadB'):
-        made += 1
+    # ② 수나사 끝 — 살짝 굵은 나사 부분
+    ends = [1] if thread == 'one' else [-1, 1]
+    for sx in ends:
+        a = sx * (L / 2.0 - thL)
+        b = sx * (L / 2.0)
+        if add_cylinder(comp, P(a, 0, 0), P(b, 0, 0), r * 1.02, tag + '_Thread%d' % (0 if sx < 0 else 1)):
+            made += 1
+    # ③ 편나사 반대쪽 — 용접용 민자 끝단
+    if thread == 'one':
+        if add_cylinder(comp, P(-L / 2.0, 0, 0), P(-(L / 2.0 - 0.006), 0, 0), r * 0.99, tag + '_PlainEnd'):
+            made += 1
     return made
 
 

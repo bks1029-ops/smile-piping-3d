@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN } from './store.js?v=95';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf } from './store.js?v=96';
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -1180,28 +1180,48 @@ function buildReducer(spec) {
   return g;
 }
 
-// ── 니쁠 (단니쁠 · 육각 너트부 + 양단 수나사) ────────────
+// ── 니쁠 (장니플) — 매끈한 원통 몸통 + 양 끝 수나사 (v96) ───────────────────
+// 사용자 제보 `32761`·`32763` + 사진 `32765`(엠케이 스텐 장니플 15A):
+//  · 중앙 육각 너트를 **없애고** 배관처럼 매끈한 원통 몸통에 나사산만 롤링한 장니플 형상.
+//  · 길이는 관경과 무관하게 **100mm 고정**(접합면 ±0.05m) · 굵기만 관경 외경을 따른다.
+//    (예전엔 15A에서 길이가 28mm까지 줄어 소켓 노즐 위에서 손가락으로 잡기 어려웠다)
+//  · `spec.nippleThread` — 'both'(양나사·기본)는 양 끝에 수나사, 'one'(편나사)은 한쪽만
+//    수나사이고 반대쪽은 용접용 민자 끝단(베벨)이다.
 function buildNipple(spec) {
   const g = new THREE.Group();
-  const hexMat = MAT(shade(spec.color, 0.95), 0.4, 0.85);
-  const steel = MAT('#9aa3ab', 0.35, 0.9);
-  const threadMat = MAT('#7d868e', 0.5, 0.75);
+  const bodyMat = MAT(spec.color, 0.38, 0.84);
+  const threadMat = MAT(shade(spec.color, 0.86), 0.55, 0.7);
+  const edgeMat = MAT('#8b949c', 0.5, 0.7);
 
-  // 중앙 육각 너트부
-  add(g, cyl(0.05, 0.05, 6), hexMat, 0, 0, 0, 0, 0, Math.PI / 2);
-  add(g, cyl(0.052, 0.008, 6), hexMat, -0.026, 0, 0, 0, 0, Math.PI / 2);
-  add(g, cyl(0.052, 0.008, 6), hexMat, 0.026, 0, 0, 0, 0, Math.PI / 2);
+  const L = NIPPLE_LEN;                                    // 장니플 100mm
+  const od = Math.max(0.012, Number(spec.h) || nippleOd(spec.bore || '100A'));
+  const r = od / 2;                                        // 배관 외경 반지름
+  const thread = nippleThreadOf(spec);
+  const thL = Math.min(0.030, L * 0.30);                   // 나사산 길이 30mm
 
-  // 양단 수나사 + 나사산 + 끝면
-  [-1, 1].forEach((sx) => {
-    add(g, cyl(0.03, 0.045, 18), steel, sx * 0.0475, 0, 0, 0, 0, Math.PI / 2);
-    for (let i = 0; i < 4; i += 1) {
-      add(g, cyl(0.032, 0.005, 18), threadMat, sx * (0.032 + i * 0.012), 0, 0, 0, 0, Math.PI / 2);
+  // ① 몸통 — 매끈한 원통. 중앙 육각 너트 없음.
+  add(g, cyl(r * 0.97, L, 26), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2);
+
+  // ② 수나사 끝 — 나사산 골(얇은 링)을 4.5mm 간격으로 롤링해 그린다.
+  const ends = thread === 'one' ? [1] : [-1, 1];
+  ends.forEach((sx) => {
+    add(g, cyl(r * 1.02, thL, 22), bodyMat, sx * (L / 2 - thL / 2), 0, 0, 0, 0, Math.PI / 2);
+    const n = Math.max(5, Math.round(thL / 0.0045));
+    for (let i = 0; i < n; i += 1) {
+      const x = sx * (L / 2 - 0.003 - i * (thL - 0.006) / Math.max(1, n - 1));
+      add(g, cyl(r * 1.07, 0.0026, 22), threadMat, x, 0, 0, 0, 0, Math.PI / 2);
     }
-    add(g, cyl(0.03, 0.006, 18), threadMat, sx * 0.07, 0, 0, 0, 0, Math.PI / 2);
+    // 끝단 면취 — 나사 끝이 배관처럼 살짝 깎인 모양
+    add(g, cyl2(r * 1.0, r * 0.86, 0.004, 22), edgeMat, sx * (L / 2 - 0.002), 0, 0, 0, 0, Math.PI / 2);
   });
 
-  g.scale.set(spec.w / 0.146, spec.h / 0.1, spec.d / 0.1);
+  // ③ 한쪽 나사산(편나사)의 반대쪽은 용접용 민자 끝단 — 베벨(경사)과 깔끔한 끝면
+  if (thread === 'one') {
+    add(g, cyl2(r * 0.97, r * 0.99, 0.006, 26), bodyMat, -(L / 2 - 0.003), 0, 0, 0, 0, Math.PI / 2);
+    add(g, cyl2(r * 0.99, r * 0.80, 0.004, 26), edgeMat, -(L / 2 - 0.002), 0, 0, 0, 0, Math.PI / 2);
+  }
+
+  g.userData.nipple = { len: L, od: +od.toFixed(4), thread, hex: false };   // 검증용
   return g;
 }
 

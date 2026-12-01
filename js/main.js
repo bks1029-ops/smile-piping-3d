@@ -18,15 +18,15 @@ import {
   equipPorts, teePorts, flangedPorts, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
-  GAUGE_TYPES,
-} from './store.js?v=95';
-import { buildScene } from './builders.js?v=95';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=95';
-import { buildOBJ } from './obj.js?v=95';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=95';
-import { parseCommand, CMD_HELP } from './cmd.js?v=95';
-import { buildDimItems } from './dims.js?v=95';
-import { buildAiImageParts } from './zoom.js?v=95';
+  GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
+} from './store.js?v=96';
+import { buildScene } from './builders.js?v=96';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=96';
+import { buildOBJ } from './obj.js?v=96';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=96';
+import { parseCommand, CMD_HELP } from './cmd.js?v=96';
+import { buildDimItems } from './dims.js?v=96';
+import { buildAiImageParts } from './zoom.js?v=96';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -418,6 +418,8 @@ class App {
     this.cmdMaterial = 'carbon';
     // 연결 방식 — 선택안함(기본) / 플랜지 / 단조형(소켓웰드·나사식). 이후 배관·부속에 적용된다.
     this.cmdConn = 'none';
+    // 니쁠 나사산 — 양쪽('both', 기본) / 한쪽('one'). 이후에 놓는 니쁠에 적용된다(v96).
+    this.cmdNippleThread = 'both';
     // 피팅값 자동계산 — 켜면 꺾임에서 엘보값을 빼고 직관을 그린다(중심선 기준).
     // 끄면 엘보 다음 직관을 입력한 길이 그대로 그린다.
     // v93 — 기본은 **OFF**(사용자 요청 2026-12-01). 저장값이 명시적으로 'on'/'true'일 때만 켜진다.
@@ -3861,6 +3863,42 @@ class App {
     return out;
   }
 
+  // ── 니쁠 터치 판정 — 손가락으로 톡 눌러도 잘 잡히게 넉넉한 원통 (v96) ──────────
+  // 15A·25A 장니플은 지름 22~34mm라 레이캐스트가 비켜 가기 쉽고, 소켓 노즐 위에 달린
+  // 니쁠은 노즐·배관이 레이를 먼저 맞아 선택이 안 됐다(사용자 `32761`·`32763`).
+  //  · 맞은 점이 니쁠 축에서 **반지름 + 12mm** 안이고 길이 방향 ±(L/2+10mm) 안이면 그 니쁠을 고른다.
+  //  · 소켓 노즐 자체를 누를 때(노즐 끝 25mm 안)는 노즐 선택이 먼저 가져가도록 건너뛴다.
+  nippleHitAt(p, opts) {
+    if (!p) return null;
+    const skipTips = !(opts && opts.ignoreTips);
+    const tips = skipTips ? this.nozzleTips() : [];
+    let best = null;
+    this.state.equipment.forEach((e) => {
+      if (!e || e.type !== 'nipple') return;
+      const a = equipFlowAxis(e);
+      const v = { x: p.x - (e.x || 0), y: p.y - (e.y || 0), z: p.z - (e.z || 0) };
+      const along = v.x * a.x + v.y * a.y + v.z * a.z;
+      const L = Math.abs(Number(e.w) || NIPPLE_LEN);
+      if (Math.abs(along) > L / 2 + 0.010) return;
+      const radial = Math.hypot(v.x - a.x * along, v.y - a.y * along, v.z - a.z * along);
+      const lip = Math.max(0.009, (Number(e.h) || 0.05) / 2 * 1.6) + 0.008;
+      if (radial > lip) return;
+      if (skipTips && tips.some((t) => Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) < 0.025)) return;
+      const d = Math.hypot(v.x, v.y, v.z);
+      if (!best || d < best.d) best = { id: e.id, d };
+    });
+    return best;
+  }
+
+  // 모든 장비 노즐의 끝점(월드) — 니쁠 터치 판정이 노즐 끝을 양보할 때 쓴다.
+  nozzleTips() {
+    const out = [];
+    this.state.equipment.forEach((e) => {
+      equipNozzles(e).forEach((n) => { if (n.tip) out.push(n.tip); });
+    });
+    return out;
+  }
+
   // 겹쳐 끼인 얇은 플랜지 찾기 (v93) — 맞은 점이 **따로 놓인 플랜지의 판 원판 안**이면
   // 그 플랜지를 고른다. 밸브·배관 사이에 끼운 플랜지는 밸브 자기 판과 같은 자리라
   // 레이가 밸브 판을 먼저 맞아, 판을 눌러도 플랜지가 잡히지 않았다(사용자 제보).
@@ -5112,6 +5150,7 @@ class App {
         ${this.selToolsRow()}
         ${this.rot3Field(spec)}
         ${this.gaugeHeadFields(spec)}
+        ${this.nippleThreadFields(spec)}
         <label class="field">이름<input type="text" data-f="name" value="${esc(spec.name)}"></label>
         ${this.boreFields(spec)}
         ${this.connField(spec)}
@@ -5591,6 +5630,23 @@ class App {
           ${deg ? btn(0, '0° 초기화', '다이얼을 처음 자리로') : ''}
         </div>
         <p class="hint">니쁠·스템이 박힌 자리와 방향은 그대로 — <b>다이얼 케이스만</b> 세로축 둘레로 돌아 배관 우측·뒤쪽에 달아도 정면으로 읽을 수 있습니다. 저장·불러오기·퓨전360 내보내기에도 그대로 반영됩니다.</p>`;
+  }
+
+  // ── 니쁠 나사산 — 양쪽(양나사) / 한쪽(편나사) (v96) ──────────────────
+  // 사용자 제보 `32761`·`32763`: 장니플은 양쪽 수나사가 기본이지만, 한쪽이 용접용 민자 끝단인
+  // 편나사도 현장에서 쓴다. 니쁠을 고르면 속성창에서 바로 바꿀 수 있게 한다.
+  nippleThreadFields(spec) {
+    if (!spec || spec.type !== 'nipple') return '';
+    const cur = nippleThreadOf(spec);
+    const btn = (v, label, title) => `<button type="button" class="noz-chip${cur === v ? ' on' : ''}"
+            data-act="nth" data-th="${v}" title="${title}">${label}</button>`;
+    return `
+        <div class="prop-section">🔩 니쁠 나사산 <span class="rot3-now">길이 ${Math.round(NIPPLE_LEN * 1000)}mm · ${esc(NIPPLE_THREAD_LABELS[cur])}</span></div>
+        <div class="noz-presets">
+          ${btn('both', '양쪽 나사산(양나사)', '양 끝 모두 수나사 — 배관·소켓에 양쪽으로 돌려 끼우는 장니플')}
+          ${btn('one', '한쪽 나사산(편나사)', '한쪽만 수나사, 반대쪽은 용접용 민자 끝단')}
+        </div>
+        <p class="hint">길이는 관경과 상관없이 <b>${Math.round(NIPPLE_LEN * 1000)}mm</b>이고 굵기만 배관 관경을 따릅니다. 나사산을 바꾸면 붙어 있는 배관·접합면은 그대로입니다.</p>`;
   }
 
   rot3Field(spec) {
@@ -6461,6 +6517,7 @@ class App {
       bore, bore1: bore,
       conn: connMode,
       ...(elbow ? {} : { dir: [d.x, d.y, d.z] }),
+      ...(type === 'nipple' ? { thread: this.cmdNippleThread } : {}),
     });
     if (connMode === 'forged' && connOf({ conn: this.cmdConn }) !== 'forged') this.setCmdConn('forged', true);
     let out = d;
@@ -7513,6 +7570,12 @@ class App {
       if (op.op === 'bore') { bore = op.bore; continue; }
       if (op.op === 'material') { material = op.material; continue; }
       if (op.op === 'conn') { conn = connOf({ conn: op.conn }); continue; }
+      if (op.op === 'nippleThread') {
+        // 니쁠 나사산 — 이후에 놓는 니쁠의 기본값 (v96).
+        this.cmdNippleThread = op.thread === 'one' ? 'one' : 'both';
+        notes.push(`니쁠 ${NIPPLE_THREAD_LABELS[this.cmdNippleThread]}`);
+        continue;
+      }
       if (op.op === 'newpipe') { flush(); this.lastDirV = null; prevDir = null; continue; }
       if (op.op === 'seg') {
         // world: 손 그리기가 고른 축은 화면 기준이 아니라 실제 3D 축이다.
@@ -7745,6 +7808,11 @@ class App {
           ? { bore, conn: pieceConn }
           : (op.size1 && op.size2 ? { bore1: op.size1, bore2: op.size2, conn: pieceConn } : { conn: pieceConn });
         if (op.type === 'hx' && hxType) extra.hxType = hxType;
+        // 니쁠 — 이 명령에 붙은 나사산(양나사·편나사)이나 마지막으로 고른 기본값을 따른다(v96)
+        if (op.type === 'nipple') {
+          const th = op.thread === 'one' || op.thread === 'both' ? op.thread : this.cmdNippleThread;
+          extra.thread = th === 'one' ? 'one' : 'both';
+        }
         const spec = putEquip(eqType, extra);
         if (isElbow) {
           // 엘보 — 커서(직전 배관 끝)에 **입구 면**을 맞추고 꺾임점을 face만큼 앞에 둔다.
@@ -9093,6 +9161,14 @@ class App {
     const noz = this.nozzlePickAt(ev, 32, firstHit);
     if (noz) { this.selectNozzle(noz.id, noz.nozzle); return; }
     if (firstHit) {
+      // 니쁠(장니플) — 맞은 점이 니쁠 몸통 주변이면 그 니쁠을 먼저 고른다 (v96).
+      //  · 위에 달린 밸브·유니온처럼 니쁠 끝보다 바깥에 있는 것은 판정 밖(along)이라 안 걸린다.
+      //  · 소켓 노즐 끝을 직접 누른 경우는 아래 nozzlePickAt이 가져간다.
+      const npl = this.nippleHitAt(firstHit.point);
+      if (npl && !(firstHit.kind === 'equipment' && firstHit.id === npl.id)) {
+        this.select('equipment', npl.id);
+        return;
+      }
       // 끼인 플랜지 — 레이가 맞은 점이 따로 놓인 플랜지의 판 위면 그 플랜지를 고른다 (v93)
       const fl = this.flangeHitAt(firstHit.point);
       if (fl && !(firstHit.kind === 'equipment' && firstHit.id === fl.id)) {
@@ -11008,6 +11084,19 @@ class App {
         this.toast(spec.yflip
           ? '⇄ Y가지를 반대쪽(하류)으로 뒤집었습니다 — 배관 유로·관경은 그대로입니다'
           : '⇄ Y가지를 원래 방향으로 되돌렸습니다 — 배관 유로·관경은 그대로입니다');
+      }
+      else if (act === 'nth') {
+        // 니쁠 나사산 — 양쪽(양나사) / 한쪽(편나사). 배관·접합면·길이는 그대로 (v96).
+        if (!spec || spec.type !== 'nipple') return;
+        const want = btn.dataset.th === 'one' ? 'one' : 'both';
+        if (want === nippleThreadOf(spec)) return;
+        this.pushUndo('니쁠 나사산');
+        spec.nippleThread = want;
+        this.refreshScene();
+        this.renderProps();
+        this.toast(want === 'one'
+          ? '🔩 한쪽 나사산(편나사) — 반대쪽은 용접용 민자 끝단입니다'
+          : '🔩 양쪽 나사산(양나사) — 양 끝 수나사 장니플입니다');
       }
       else if (act === 'grot') {
         // 계기 헤드(다이얼) 회전 — 니쁠·스템·배관 접촉은 그대로 두고 케이스만 돈다(v95).

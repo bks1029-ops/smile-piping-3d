@@ -207,26 +207,6 @@
     margin-top: 2px;
     letter-spacing: -0.1px;
   }
-  .dl-btn .arrow {
-    flex: 0 0 auto;
-    font-size: 18px;
-    opacity: 0.55;
-    font-weight: 700;
-  }
-  .dl-btn .fit {
-    display: none;
-    position: absolute;
-    top: -8px;
-    right: 12px;
-    font-size: 10px;
-    font-weight: 800;
-    letter-spacing: -0.1px;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--bg);
-    border: 1px solid rgba(245, 166, 35, 0.5);
-    color: var(--accent-2);
-  }
   /* 자동 감지된 기기의 버튼을 골드로 강조 */
   .dl-btn.primary {
     background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
@@ -238,9 +218,7 @@
     background: rgba(26, 18, 6, 0.14);
     border-color: rgba(26, 18, 6, 0.12);
   }
-  .dl-btn.primary .fit { display: inline-block; }
   .dl-btn.primary .s { opacity: 0.78; }
-  .dl-btn.primary .arrow { opacity: 0.8; }
 
   .under {
     margin: 8px 3px 0;
@@ -415,16 +393,14 @@
     </div>
     <div class="btn-stack">
       <a class="dl-btn" id="apkBtn" data-dev="android"
-         href="./downloads/easypipe-v1.0.7.apk"
-         download="이지배관-v1.0.7.apk"
+         href="./downloads/easypipe-v1.0.8.apk"
+         download="이지배관-v1.0.8.apk"
          type="application/vnd.android.package-archive">
         <span class="ico" aria-hidden="true">🤖</span>
         <span class="txt">
           <span class="t">안드로이드 앱 다운로드</span>
-          <span class="s">v1.0.7 · 5.3MB · Android 8.0 이상</span>
+          <span class="s">v1.0.8 · 5.3MB · Android 8.0 이상</span>
         </span>
-        <span class="fit">이 기기</span>
-        <span class="arrow" aria-hidden="true">↓</span>
       </a>
       <a class="dl-btn" id="webBtn" data-dev="web"
          href="https://bks1029-ops.github.io/smile-piping-3d/">
@@ -433,8 +409,6 @@
           <span class="t">아이폰 · 웹에서 바로 쓰기</span>
           <span class="s">설치 없이 Safari에서 바로 열려요</span>
         </span>
-        <span class="fit">이 기기</span>
-        <span class="arrow" aria-hidden="true">→</span>
       </a>
     </div>
 
@@ -446,7 +420,7 @@
       </div>
     </div>
     <div class="meta-line">
-      <span>최신 v1.0.7</span><span class="dot"></span><span>2026.12.01</span><span class="dot"></span><span>아이폰은 설치 파일 없음</span>
+      <span>최신 v1.0.8</span><span class="dot"></span><span>2026.12.01</span><span class="dot"></span><span>아이폰은 설치 파일 없음</span>
     </div>
   </div>
 
@@ -464,7 +438,7 @@
       <div class="num">2</div>
       <div>
         <div class="t">알림창 또는 <b>내 파일 → 다운로드</b> 열기</div>
-        <div class="s">받은 <b>이지배관-v1.0.7.apk</b>를 누르면 설치가 시작됩니다. 삼성 인터넷은 오른쪽 아래 <b>메뉴 → 다운로드</b>에서도 볼 수 있어요.</div>
+        <div class="s">받은 <b>이지배관-v1.0.8.apk</b>를 누르면 설치가 시작됩니다. 삼성 인터넷은 오른쪽 아래 <b>메뉴 → 다운로드</b>에서도 볼 수 있어요.</div>
       </div>
     </div>
     <div class="step">
@@ -500,7 +474,7 @@
     </div>
     <p class="under" style="margin-top:11px;">
       카톡·인스타 안에서 열렸다면 오른쪽 위 <b>⋯ → Safari로 열기</b>를 먼저 눌러 주세요.<br />
-      웹 버전은 도면이 <b>이 기기 브라우저에만</b> 저장됩니다.
+      웹 버전은 도면이 <b>사용 중인 브라우저에만</b> 저장됩니다.
     </p>
   </div>
 
@@ -558,11 +532,11 @@
 
   var apk = document.getElementById("apkBtn");
   var web = document.getElementById("webBtn");
+  // 기기에 맞는 버튼만 골드로 강조한다 — 배지·화살표 없이 아이콘과 글자만(v1.0.8).
   if (dev === "android") {
     apk.classList.add("primary");
   } else {
     web.classList.add("primary");
-    web.querySelector(".fit").textContent = dev === "ios" ? "이 기기" : "PC에서 바로";
   }
 
   // 아이폰에서는 아이폰 안내 카드를 먼저 보여 준다
@@ -580,7 +554,7 @@
     p.id = "dlNote";
     p.className = "under";
     p.style.color = "#a7e3b3";
-    p.innerHTML = "⏳ 내려받는 중… 다 되면 <b>알림창</b>이나 <b>내 파일 → 다운로드</b>에서 <b>이지배관-v1.0.7.apk</b>를 눌러 설치하세요.";
+    p.innerHTML = "⏳ 내려받는 중… 다 되면 <b>알림창</b>이나 <b>내 파일 → 다운로드</b>에서 <b>이지배관-v1.0.8.apk</b>를 눌러 설치하세요.";
     apk.parentNode.insertBefore(p, apk.nextSibling);
   });
 })();

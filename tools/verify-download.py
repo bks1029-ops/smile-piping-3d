@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """download.html 검증 — 390×844 실브라우저에서 깨짐·넘침 없음 + 기기 감지 3종.
 
+v1.0.8(v96)부터 — 버튼에서 `이 기기` 배지·오른쪽 화살표(↓·→)를 모두 뺐다.
+  · .fit / .arrow 요소 0개 · 두 버튼 글자에 화살표 0개 · 페이지에 `이 기기` 0회
+  · 기기에 따른 골드 강조(.primary)만 남는다
+
+
 로컬 정적 서버를 띄워 실제 HTTP로 연다(GitHub Pages와 같은 상대경로 동작 확인).
 """
 import functools
@@ -65,7 +70,11 @@ MEASURE = r'''() => {
     primary: [...document.querySelectorAll('.dl-btn.primary')].map(e => e.id),
     apk: (() => { const a = document.getElementById('apkBtn'); return {href: a.getAttribute('href'), download: a.getAttribute('download'), type: a.getAttribute('type'), text: a.innerText.replace(/\s+/g, ' ').trim()}; })(),
     web: (() => { const a = document.getElementById('webBtn'); return {href: a.getAttribute('href'), text: a.innerText.replace(/\s+/g, ' ').trim()}; })(),
-    fit: [...document.querySelectorAll('.fit')].map(e => [e.closest('.dl-btn').id, getComputedStyle(e).display, e.textContent]),
+    fit: [...document.querySelectorAll('.fit')].map(e => e.closest('.dl-btn').id),
+    fitCount: document.querySelectorAll('.fit').length,
+    arrowCount: document.querySelectorAll('.arrow').length,
+    btnArrows: [...document.querySelectorAll('.dl-btn')].map(e => (e.innerText.match(/[↓→]/g) || []).length),
+    fitText: (document.body.innerText + document.documentElement.outerHTML).includes('이 기기'),
     icon: (() => { const i = document.querySelector('.app-icon'); return {src: i.currentSrc || i.src, w: i.naturalWidth, h: i.naturalHeight}; })(),
     overflow: over.slice(0, 8),
     cardAndroid: box('#cardAndroid'), cardIos: box('#cardIos'),
@@ -101,24 +110,25 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844, url=URL):
         check(f'[{tag}] 가로 넘침 0', m['doc']['scrollW'] <= m['doc']['clientW'] + 0 and not m['overflow'],
               f'scrollW={m["doc"]["scrollW"]} clientW={m["doc"]["clientW"]} over={m["overflow"]}')
         check(f'[{tag}] 앱 아이콘 로드', m['icon']['w'] == 512 and m['icon']['h'] == 512, str(m['icon']))
-        check('[apk] href/download/type', m['apk']['href'] == './downloads/easypipe-v1.0.7.apk'
-              and m['apk']['download'] == '이지배관-v1.0.7.apk'
+        check('[apk] href/download/type', m['apk']['href'] == './downloads/easypipe-v1.0.8.apk'
+              and m['apk']['download'] == '이지배관-v1.0.8.apk'
               and m['apk']['type'] == 'application/vnd.android.package-archive', str(m['apk']))
         check('[web] 링크', m['web']['href'] == 'https://bks1029-ops.github.io/smile-piping-3d/', m['web']['href'])
-        check(f'[{tag}] 버전 표기 v1.0.7', m['apkVer'] == 'v1.0.7 · 5.3MB · Android 8.0 이상'
-              and m['metaVer'] == '최신 v1.0.7', f"apk={m['apkVer']!r} meta={m['metaVer']!r}")
+        check(f'[{tag}] 버전 표기 v1.0.8', m['apkVer'] == 'v1.0.8 · 5.3MB · Android 8.0 이상'
+              and m['metaVer'] == '최신 v1.0.8', f"apk={m['apkVer']!r} meta={m['metaVer']!r}")
+        check(f'[{tag}] 버튼 단순화 — .fit 배지 0 · .arrow 0 · 버튼 안 화살표 0',
+              m['fitCount'] == 0 and m['arrowCount'] == 0 and sum(m['btnArrows']) == 0,
+              f"fit={m['fitCount']} arrow={m['arrowCount']} btnArrows={m['btnArrows']}")
+        check(f'[{tag}] 페이지에 "이 기기" 배지 문구 0회', not m['fitText'], f"fitText={m['fitText']}")
         if tag == 'android':
-            check('[android] apk 버튼 강조 + 이 기기 태그', m['primary'] == ['apkBtn']
-                  and dict((a, (b2, c)) for a, b2, c in m['fit'])['apkBtn'][0] != 'none',
-                  f'primary={m["primary"]} fit={m["fit"]}')
+            check('[android] apk 버튼만 골드 강조(배지 없이)', m['primary'] == ['apkBtn'],
+                  f'primary={m["primary"]}')
         if tag == 'iphone':
             check('[iphone] 웹 버튼 강조', m['primary'] == ['webBtn'], f'primary={m["primary"]}')
-            check('[iphone] 웹 버튼에 "이 기기"', dict((a, (b2, c)) for a, b2, c in m['fit'])['webBtn'][0] != 'none', str(m['fit']))
             check('[iphone] 아이폰 안내 카드가 먼저', m['cardIos']['t'] < m['cardAndroid']['t'],
                   f"ios={m['cardIos']['t']} android={m['cardAndroid']['t']}")
         if tag == 'pc':
-            check('[pc] 웹 버튼 강조 + PC에서 바로', m['primary'] == ['webBtn']
-                  and dict((a, (b2, c)) for a, b2, c in m['fit'])['webBtn'][1] == 'PC에서 바로', str(m['fit']))
+            check('[pc] 웹 버튼 강조', m['primary'] == ['webBtn'], f'primary={m["primary"]}')
         if tag == 'ipad':
             check('[ipad] Macintosh UA + 터치 → 아이폰·웹 취급', m['primary'] == ['webBtn'] and 'is-ios' in m['devClass'],
                   f'primary={m["primary"]} dev={m["devClass"]}')
@@ -136,7 +146,7 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844, url=URL):
             pg.evaluate("document.getElementById('apkBtn').click()")
             pg.wait_for_timeout(300)
             note = pg.evaluate("() => { const n=document.getElementById('dlNote'); return n ? n.innerText : null; }")
-            check('[android] 다운로드 안내 문구 표시', bool(note) and '이지배관-v1.0.7.apk' in (note or ''), str(note))
+            check('[android] 다운로드 안내 문구 표시', bool(note) and '이지배관-v1.0.8.apk' in (note or ''), str(note))
             with pg.expect_download() as dl:
                 pg.evaluate("() => { const a=document.getElementById('apkBtn'); const c=a.cloneNode(true); a.replaceWith(c); c.click(); }")
             d = dl.value
@@ -146,8 +156,8 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844, url=URL):
 
 
 import os as _os
-_apk = _os.path.join(ROOT, 'downloads', 'easypipe-v1.0.7.apk')
-check('[file] downloads/easypipe-v1.0.7.apk 존재', _os.path.isfile(_apk),
+_apk = _os.path.join(ROOT, 'downloads', 'easypipe-v1.0.8.apk')
+check('[file] downloads/easypipe-v1.0.8.apk 존재', _os.path.isfile(_apk),
       f'{_os.path.getsize(_apk) if _os.path.isfile(_apk) else 0} bytes')
 check('[file] APK 크기 5.3MB 표기와 일치(±0.1MB)',
       _os.path.isfile(_apk) and abs(_os.path.getsize(_apk) / (1024 * 1024) - 5.3) < 0.1,

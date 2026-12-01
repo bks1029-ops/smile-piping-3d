@@ -146,6 +146,36 @@ export function isBoreSized(type) {
   return BORE_SIZED_TYPES.has(type);
 }
 
+// ── 니쁠(장니플) 치수·나사산 (v96) ─────────────────────────────────────────────
+// 사용자 제보 `32761`·`32763`·`32765`: 15A·25A 배관에 달면 니쁠 길이가 30~40mm로 줄어
+// 실물 장니플(100mm)과 달랐고, 중앙 육각 너트가 붙어 있었다.
+//  · 길이 : **관경과 무관하게 100mm(0.10m)** — 접합면은 늘 ±0.05m
+//  · 굵기 : h·d = 관경 외경(배관과 같은 굵기)
+//  · 나사산 : nippleThread = 'both'(양나사 · 기본) / 'one'(편나사 · 반대쪽은 용접용 민자 끝단)
+export const NIPPLE_LEN = 0.10;
+export const NIPPLE_THREADS = ['both', 'one'];
+export const NIPPLE_THREAD_LABELS = { both: '양쪽 나사산(양나사)', one: '한쪽 나사산(편나사)' };
+
+export function nippleThreadOf(spec) {
+  return spec && spec.nippleThread === 'one' ? 'one' : 'both';
+}
+
+// 니쁠 굵기(m) — 달린 배관 관경의 외경 그대로.
+export function nippleOd(bore) {
+  return round3(boreOd(bore));
+}
+
+// 니쁠 치수를 정본으로 다시 잡는다 — makeEquipment·applyBoreSize·normalizeState가 같은 값을 쓴다.
+export function applyNippleSize(spec) {
+  if (!spec) return spec;
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  spec.bore = bore;
+  spec.w = NIPPLE_LEN;
+  spec.h = nippleOd(bore);
+  spec.d = spec.h;
+  return spec;
+}
+
 // 관경 → 크기 배율
 export function boreScale(bore) {
   const r = boreOd(bore) / boreOd(SIZE_REF_BORE);
@@ -173,6 +203,8 @@ export function applyBoreSize(spec) {
     spec.h = round3(wafer + Math.max(0.16, 0.30 * bs.rise));
     return spec;
   }
+  // 니쁠 — 길이는 100mm 고정, 굵기(h·d)만 관경 외경 비례 (v96)
+  if (spec.type === 'nipple') return applyNippleSize(spec);
   spec.w = round3(t.defaults.w * bs.plan);
   // 플랜지 — 판 두께(w)와 접시 외경(h·d)을 KS 10K 표 그대로 잡는다
   //  (100A 210mm > 80A 185mm, 두께는 14~22mm). 접합면 ±w/2가 곧 판의 바깥면이다.
@@ -466,9 +498,12 @@ export const EQUIP_TYPES = {
     defaults: { w: 0.1016, h: 0.22, d: 0.22 }, color: '#c9d0d6',
     bore1: '100A', bore2: '50A',
   },
+  // 니쁠 — 실물 '장니플'(엠케이 스텐 장니플 15A, 사용자 사진 `32765`)처럼 **매끈한 원통 몸통 +
+  // 양 끝 수나사**다. 중앙 육각 너트는 그리지 않고, 길이는 관경과 무관하게 100mm로 고정,
+  // 굵기(h·d)만 관경 외경을 따른다(v96). 기본 h·d는 100A 외경.
   nipple: {
-    cat: 'fitting', label: '니쁠 (단니쁠)', short: 'NI',
-    defaults: { w: 0.146, h: 0.1, d: 0.1 }, color: '#b9c0c7',
+    cat: 'fitting', label: '니쁠 (장니플)', short: 'NI',
+    defaults: { w: 0.10, h: 0.1143, d: 0.1143 }, color: '#b9c0c7',
   },
   elbow45: {
     cat: 'fitting', label: '45° 엘보', short: 'E45', bore: '100A',
@@ -764,7 +799,12 @@ export function gaugeHeadParts(spec) {
   const thermo = !!spec && spec.type === 'thermometer';
   const pivot = gaugeHeadPivot(spec, top);
   const normal = top ? [1, 0, 0] : [0, 0, 1];       // 다이얼 정면(로컬)
-  const dialOff = thermo ? [0, 0, 0.020 + R * 0.90] : (top ? [0, 0, 0.034 + R * 0.95] : [0, 0.034 + R * 0.95, 0]);
+  // 온도계(옆면 부착) 다이얼이 스템 목 끝에서 3.3cm 떠 있던 문제(사용자 `32759`) —
+  // 윗면 부착식 반지름 R*0.90을 앞쪽(+Z) 두께 방향에 그대로 써 버려 목 끝(0.092)과
+  // 다이얼 뒷면(0.125) 사이가 벌어졌다. 옆면 부착은 다이얼 뒷면이 목 끝에 닿게 R*0.16만 준다.
+  const dialOff = thermo
+    ? [0, 0, 0.020 + R * (top ? 0.90 : 0.16)]
+    : (top ? [0, 0, 0.034 + R * 0.95] : [0, 0.034 + R * 0.95, 0]);
   const neckOff = thermo ? [0, 0, 0.010] : (top ? [0, 0, 0.034] : [0, 0.034, 0]);
   const valveOff = top ? [0, 0, 0.012] : [0, 0.012, 0];
   const leverOff = top ? [0.026, 0, 0.012] : [0.026, 0.012, 0];
@@ -933,6 +973,11 @@ export function makeEquipment(type, opts) {
   // 버터플라이밸브 — 웨이퍼 몸체 외경만 플랜지 볼트원(PCD) 안쪽으로 다시 잡는다 (v93).
   // (기본 치수 × 외경비로만 두면 150A에서 몸체가 판보다 커진다 — applyBoreSize 참고)
   if (type === 'bfly') applyBoreSize(spec);
+  // 니쁠 — 길이 100mm 고정 · 굵기만 관경 비례 · 나사산 양쪽/한쪽 (v96)
+  if (type === 'nipple') {
+    applyNippleSize(spec);
+    spec.nippleThread = (o.thread === 'one' || o.nippleThread === 'one') ? 'one' : 'both';
+  }
   return spec;
 }
 
@@ -3006,6 +3051,12 @@ export function normalizeState(raw) {
       if (Array.isArray(e.dir) && e.dir.length === 3 && e.dir.every((v) => Number.isFinite(Number(v)))) {
         const d = e.dir.map((v) => round3(Number(v)));
         if (Math.hypot(d[0], d[1], d[2]) > 1e-6) item.dir = d;
+      }
+      // 니쁠 — 길이 100mm·굵기 관경 비례·양쪽/한쪽 나사산을 그대로 살린다 (v96).
+      // (예전 도면의 30~40mm 니쁠도 장니플 100mm로 바로 세운다)
+      if (type === 'nipple') {
+        applyNippleSize(item);
+        item.nippleThread = e.nippleThread === 'one' ? 'one' : 'both';
       }
       // Y자 스트레이너 방향 반전(v92) — 다시 열어도 Y가지 방향을 유지한다.
       if (type === 'yvalve' && (e.yflip === 1 || e.yflip === true)) item.yflip = 1;
