@@ -261,6 +261,26 @@ def main():
               len(bl) == 1 and bl[0]['label'] == '플렉시블 조인트', json.dumps(picker, ensure_ascii=False))
         close_modal(page)
 
+        # 장비 탭 카드 — 누르면 표준 규격으로 놓인다
+        pal = page.evaluate("""() => { const b = document.querySelector('#equipGrid button[data-type="bellows"]');
+          return b ? { lbl: b.querySelector('.lbl').textContent.trim(),
+                       sub: b.querySelector('.sub').textContent.trim(), title: b.title } : null; }""")
+        check('① 장비 탭 카드 = `플렉시블 조인트` · 0.23×0.21×0.21 m',
+              pal and pal['lbl'] == '플렉시블 조인트' and pal['sub'].startswith('0.23×0.21×0.21'),
+              json.dumps(pal, ensure_ascii=False))
+        page.evaluate("""() => { const a = window.__app;
+          a.clearAll({silent: true}); a.setCmdCursor({x: 0, y: 0.5, z: 0}, true);
+          a.cmdBore = '100A'; a.lastDirV = null; a.pending = null; a.clearSelection(); }""")
+        page.evaluate("() => document.querySelector('#equipGrid button[data-type=\"bellows\"]').click()")
+        page.wait_for_timeout(450)
+        close_modal(page)
+        pal_put = page.evaluate("""() => { const a = window.__app;
+          const e = a.state.equipment.filter((x) => x.type === 'bellows').pop();
+          return e ? { w: e.w, h: e.h, d: e.d, name: e.name } : null; }""")
+        check('① 장비 탭에서 플렉시블 조인트를 놓으면 0.230×0.210×0.210으로 놓인다',
+              pal_put and abs(pal_put['w'] - 0.23) < 1e-6 and abs(pal_put['h'] - 0.21) < 1e-6,
+              json.dumps(pal_put, ensure_ascii=False))
+
         # ── ② 펌프 토출에서 이어 그리기 ──────────────────────────────────
         pump = page.evaluate("""() => { const a = window.__app, st = a.__store;
           a.clearAll({silent: true});

@@ -5,14 +5,15 @@
   - **이름·명령 통일**: 장비 목록·속성창·`✂️ 끼워넣기` 목록·알림 모두 `플렉시블 조인트`. 명령창은 `플렉시블` · `플렉시블 조인트`(띄어 쓴 말 포함) · `후렉시블` · `신축관` · `신축이음관` · `벨로우즈` · `조인트` · `bellows`를 알아듣는다(`cmd.js` SPACED_FITTINGS에 띄어쓴 이름 추가). `ai.js` 프롬프트 설명·기본 크기도 `bellows 0.23×0.21×0.21(100A)`로 맞췄다.
   - **배치·연결**: 펌프 토출(OUT)·배관 끝·밸브 뒤에서 이어 그리기(접합면 ±w/2, 부속끼리 4mm 겹침은 기존 규칙 그대로), `✂️ 중간에 끼워넣기`(전체 길이 유지 2.000m / 부품 길이만큼 늘리기 2.230m), 실행취소, 저장·불러오기, 복사/붙여넣기 모두 동작.
   - **Fusion 360 (`fusion.js`)**: `build_bellows`도 타이로드 루프를 지우고 `flexLen`(JS `flexibleLen`)·`fod`·`ft`로 같은 실치수(라이너·주름·목·플랜지)를 그린다. 내보낸 `.py`의 `build_bellows` 본문에 `TieRod`·`Nut` 0건, `py_compile` 통과.
-- **검증**: `tools/verify-v97.py` — Playwright 실브라우저 **42/42 PASS** (모바일 390×844 · 데스크톱 1440×900):
-  ① 15A·50A·100A·150A·200A — 면간거리 0.200/0.230/0.230/0.280/0.300m(접합면·메시 동일) · 플랜지 외경·두께 KS 10K 표와 0.0mm · 판 바깥면 = ±w/2 · **타이로드·너트 0개** · 주름 링 5~10개 · `userData.bellows.tieRods = 0` · 이름 `플렉시블 조인트` · 기본값 0.230×0.210×0.210 · 끼워넣기 목록 이름
+- **검증**: `tools/verify-v97.py` — Playwright 실브라우저 **44/44 PASS** (모바일 390×844 · 데스크톱 1440×900):
+  ① 15A·50A·100A·150A·200A — 면간거리 0.200/0.230/0.230/0.280/0.300m(접합면·메시 동일) · 플랜지 외경·두께 KS 10K 표와 0.0mm · 판 바깥면 = ±w/2 · **타이로드·너트 0개** · 주름 링 5~10개 · `userData.bellows.tieRods = 0` · 이름 `플렉시블 조인트` · 기본값 0.230×0.210×0.210 · 끼워넣기 목록 이름 · 장비 탭 카드(`0.23×0.21×0.21 m`)와 눌러 놓기
   ② 펌프 토출 이어 그리기(150A · 0.004m 이내) · 출구에서 배관 재연결 · 게이트밸브와 판 외경 일치(80A 185mm) · 끼워넣기 유지 2.000m(틈 0) · 되돌리기 · 선택 창 2종 · 늘리기 2.230m
   ③ 명령창 5가지 · 저장/불러오기 · 예전 도면(0.304×0.34) 정규화 · 관경 변경(50A 0.230×0.155 · 200A 0.300×0.330) · Fusion 타이로드 0·flexLen 0.23·문법
   ④ 390·1440 가로 넘침 0 · 속성창 배지 `플렉시블 조인트` · 콘솔 오류 0.
-  회귀: `verify-v96.py` **43/43**(캐시 버스터 검사를 번호 고정 없이 바꿈) · `verify-v95.py` **31/31** · `verify-download.py` 로컬+라이브(푸시 뒤). 캐시 버스터 `?v=97`. 미리보기 `preview-v97-closeup.png`(1440×900) · `preview-v97-bores.png`(15A~200A) · `preview-v97-mobile.png`.
+  회귀: `verify-v96.py` **43/43**(캐시 버스터 검사를 번호 고정 없이 바꿈) · `verify-v95.py` **31/31** · `verify-v93.py` **62/62** · `verify-download.py` **114/114**(로컬+라이브). 캐시 버스터 `?v=97`. 미리보기 `preview-v97-closeup.png`(1440×900) · `preview-v97-bores.png`(15A~200A) · `preview-v97-mobile.png`.
 - **📦 v1.0.9 빌드**: `versionCode 10` · `versionName "1.0.9"` — `assembleRelease`+`bundleRelease`, 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`, apksigner v2 검증 · AAB jarsigner verified). APK **5,532,000 bytes**(5.27MB) · AAB **3,631,249 bytes**. APK `assets`에 `?v=97`·`FLEXIBLE_LEN`·`flexibleLen`·`applyFlexibleSize`·`플렉시블 조인트`·`tieRods: 0`·`flexLen` 포함 확인. `downloads/easypipe-v1.0.9.apk` · `/workspace/downloads/이지배관-v1.0.9.apk`·`.aab`.
 - **📲 download.html v1.0.9**: APK 링크 `./downloads/easypipe-v1.0.9.apk` · `download="이지배관-v1.0.9.apk"` · `v1.0.9 · 5.3MB · Android 8.0 이상` · `최신 v1.0.9` · 2026.12.03(스마일산업 0건·소개 2줄·단순 버튼 유지).
+- **🛰️ 라이브 확인(2026-12-03)**: `main` `a46d76b` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/ **200** · `?v=97` · `js/store.js?v=97` **200** · `download.html` **200**(v1.0.9·최신 v1.0.9) · APK `downloads/easypipe-v1.0.9.apk` **200** `content-length 5532000` · MD5 `eccd80a6d7e3d39d2422cedb4b23b5c8`(로컬과 일치). `tools/verify-v97-live.py` **10/10**(라이브 15A·100A·200A 표준 면간·KS 10K 판·타이로드 0).
 
 ## 완료 — v96 (2026-12-01) · v1.0.8
 - **🔩 니쁠(장니플) 형상·길이 100mm·양쪽/한쪽 나사산·터치 보강** (사용자 제보 `32761`·`32763`·`32765` + 사진 `32765` 엠케이 스텐 장니플 15A):
