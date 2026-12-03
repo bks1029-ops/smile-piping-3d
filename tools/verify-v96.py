@@ -11,6 +11,7 @@
 import functools
 import http.server
 import json
+import re
 import math
 import os
 import socketserver
@@ -246,17 +247,25 @@ def main():
         prep_page(page)
         page.evaluate("""async () => { const a = window.__app;
           a.__THREE = await import('three');
-          a.__store = await import('./js/store.js?v=96'); }""")
+          a.__store = await import('./js/store.js?v=97'); }""")
 
-        vtag = page.evaluate("""() => ({
-          css: !!document.querySelector('link[href*="style.css?v=96"]'),
-          js: !!document.querySelector('script[src*="main.js?v=96"]'),
-        })""")
-        check('캐시 버스터 ?v=96 (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
-        mods = page.evaluate("""() => fetch('./js/main.js').then((r) => r.text()).then((t) => ({
-          old: t.includes('store.js?v=95') || t.includes('builders.js?v=95'),
-          neu: t.includes("store.js?v=96") }))""")
-        check('모든 모듈이 ?v=96 으로 물려 있다', (not mods['old']) and mods['neu'], json.dumps(mods))
+        # 캐시 버스터 — 배포마다 번호가 올라간다. 특정 번호에 묶지 않고 같은 번호인지로 본다.
+        vtag = page.evaluate("""() => {
+          const l = document.querySelector('link[href*="style.css?v="]');
+          const sc = document.querySelector('script[src*="main.js?v="]');
+          return { cv: l ? l.getAttribute('href').split('v=')[1] : null,
+                   jv: sc ? sc.getAttribute('src').split('v=')[1] : null };
+        }""")
+        check('캐시 버스터 — CSS·JS 같은 ?v= (배포마다 올린다)',
+              bool(vtag['cv']) and vtag['cv'] == vtag['jv'], json.dumps(vtag))
+        mods = page.evaluate("""(v) => fetch('./js/main.js').then((r) => r.text()).then((txt) => {
+          const all = new Set((txt.match(/\?v=(\d+)/g) || []).map((m) => m.slice(3)));
+          const store = txt.includes("store.js?v=" + v) && txt.includes("builders.js?v=" + v)
+            && txt.includes("fusion.js?v=" + v) && txt.includes("cmd.js?v=" + v);
+          return { vers: [...all], store };
+        })""", vtag['cv'])
+        check('모든 모듈이 같은 ?v= 로 물려 있다(index.html과 동일)',
+              mods['store'] and mods['vers'] == [vtag['cv']], json.dumps(mods))
 
         # ── ① 니쁠(장니플) 길이·형상 ─────────────────────────────────────
         def nipple_on(bore):
@@ -374,10 +383,10 @@ def main():
           a.clearAll({silent: true}); a.setCmdCursor({x: 0, y: 0.5, z: 0}, true); a.setCmdBore('25A', true);
           a.lastDirV = null; a.pending = null; a.clearSelection();
           a.runCommandLine('25a 오른쪽 600'); a.runCommandLine('편나사 니쁠');
-          const f = await import('./js/fusion.js?v=96');
+          const f = await import('./js/fusion.js?v=97');
           const js = f.buildFusionScript(a.state);
           const d = f.sceneData ? f.sceneData(a.state) : null;
-          const data = d || (await import('./js/fusion.js?v=96')).__data;
+          const data = d || (await import('./js/fusion.js?v=97')).__data;
           const script = js;
           return {
             hasOne: script.includes("'nippleThread': 'one'") || script.includes('"nippleThread": "one"')
@@ -388,7 +397,7 @@ def main():
         check('① Fusion 스크립트에 니쁠 나사산·민자 끝단이 들어간다',
               fus and fus['hasOne'] and fus['plain'], json.dumps(fus))
         pytext = page.evaluate("""async () => { const a = window.__app;
-          const f = await import('./js/fusion.js?v=96'); return f.buildFusionScript(a.state); }""")
+          const f = await import('./js/fusion.js?v=97'); return f.buildFusionScript(a.state); }""")
         pc = {}
         try:
             compile(pytext, 'easypipe.py', 'exec')
@@ -547,7 +556,7 @@ def main():
           a.insertGaugeOnPipe(900, 'thermometer'); a.clearSelection();
           const e = a.state.equipment.find((x) => x.type === 'thermometer');
           const L = st.gaugeHeadParts(e);
-          const f = await import('./js/fusion.js?v=96');
+          const f = await import('./js/fusion.js?v=97');
           const js = f.buildFusionScript(a.state);
           const m = [...js.matchAll(/"gaugeLayout":\s*\{[\s\S]*?"dial":\s*\[([^\]]+)\]/g)];
           const last = m.length ? m[m.length - 1][1].split(',').map((t) => parseFloat(t)) : null;
@@ -586,10 +595,11 @@ def main():
               '안드로이드 앱 다운로드' in dl['apk']['text'] and '아이폰 · 웹에서 바로 쓰기' in dl['web']['text']
               and dl['apk']['primary'] and (not dl['web']['primary']),
               json.dumps({'apk': dl['apk'], 'web': dl['web']}, ensure_ascii=False))
-        check('③ v1.0.8 표기 · APK 링크 easypipe-v1.0.8.apk',
-              dl['ver'].startswith('v1.0.8') and dl['meta'].startswith('최신 v1.0.8')
-              and dl['apk']['href'] == './downloads/easypipe-v1.0.8.apk'
-              and dl['apk']['download'] == '이지배관-v1.0.8.apk',
+        _dver = dl['ver'].split(' · ')[0]
+        check(f'③ {_dver} 표기 · APK 링크 easypipe-{_dver}.apk',
+              re.match(r'^v1\.0\.\d+$', _dver) is not None and dl['meta'].startswith('최신 ' + _dver)
+              and dl['apk']['href'] == f'./downloads/easypipe-{_dver}.apk'
+              and dl['apk']['download'] == f'이지배관-{_dver}.apk',
               json.dumps({'ver': dl['ver'], 'meta': dl['meta'], 'href': dl['apk']['href'],
                           'download': dl['apk']['download']}, ensure_ascii=False))
         over_dl = page.evaluate("""() => ({ sw: document.documentElement.scrollWidth,
@@ -606,7 +616,7 @@ def main():
         prep_page(page)
         page.evaluate("""async () => { const a = window.__app;
           a.__THREE = await import('three');
-          a.__store = await import('./js/store.js?v=96'); }""")
+          a.__store = await import('./js/store.js?v=97'); }""")
         # ② 온도계 밀착
         page.evaluate("""() => { const a = window.__app; const st = a.__store;
           a.clearAll({silent: true}); a.setCmdBore('80A', true);
@@ -667,7 +677,7 @@ def main():
         prep_page(page2)
         page2.evaluate("""async () => { const a = window.__app;
           a.__THREE = await import('three');
-          a.__store = await import('./js/store.js?v=96'); }""")
+          a.__store = await import('./js/store.js?v=97'); }""")
         d = page2.evaluate("""() => { const a = window.__app;
           a.clearAll({silent: true}); a.setCmdCursor({x: 0, y: 0.4, z: 0}, true); a.setCmdBore('25A', true);
           a.lastDirV = null; a.pending = null; a.clearSelection();
@@ -695,7 +705,7 @@ def main():
         prep_page(page3)
         page3.evaluate("""async () => { const a = window.__app;
           a.__THREE = await import('three');
-          a.__store = await import('./js/store.js?v=96'); }""")
+          a.__store = await import('./js/store.js?v=97'); }""")
         page3.evaluate("""() => { const a = window.__app; const st = a.__store;
           a.clearAll({silent: true}); a.setCmdBore('25A', true);
           a.setCmdCursor({x: 0, y: 0.45, z: 0}, true); a.lastDirV = null; a.pending = null;

@@ -19,14 +19,14 @@ import {
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
-} from './store.js?v=96';
-import { buildScene } from './builders.js?v=96';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=96';
-import { buildOBJ } from './obj.js?v=96';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=96';
-import { parseCommand, CMD_HELP } from './cmd.js?v=96';
-import { buildDimItems } from './dims.js?v=96';
-import { buildAiImageParts } from './zoom.js?v=96';
+} from './store.js?v=97';
+import { buildScene } from './builders.js?v=97';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=97';
+import { buildOBJ } from './obj.js?v=97';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=97';
+import { parseCommand, CMD_HELP } from './cmd.js?v=97';
+import { buildDimItems } from './dims.js?v=97';
+import { buildAiImageParts } from './zoom.js?v=97';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -135,7 +135,7 @@ const INSERT_GROUPS = [
     items: [
       { type: 'flange', label: '플랜지' },
       { type: 'reducer', label: '레듀샤', hint: '본관에서 한 단계 작은 관경으로 줄입니다' },
-      { type: 'bellows', label: '벨로우즈 신축관' },
+      { type: 'bellows', label: '플렉시블 조인트' },
     ],
   },
   {
@@ -4776,7 +4776,7 @@ class App {
 
   // 접속구·접합면 끝에서 이어 그리기 — 그 자리·방향·관경으로 커서를 옮긴다.
   //  · 티 : 직진 A·직진 B·분기 3포트
-  //  · 그 밖의 2포트 부속(엘보·밸브·스트레이너·레듀샤·플랜지·벨로우즈·유량계…) : 앞·뒤 양쪽 면
+  //  · 그 밖의 2포트 부속(엘보·밸브·스트레이너·레듀샤·플랜지·플렉시블 조인트·유량계…) : 앞·뒤 양쪽 면
   //    (2026-11-26 사용자: "엘보 이어그리기 양쪽 다 되야하는데 한쪽만 되고" → "엘보 뿐만 아니라 모두 다")
   portContinue(key) {
     const spec = this.getSelectedSpec();

@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf } from './store.js?v=96';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen } from './store.js?v=97';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -73,6 +73,11 @@ export function buildFusionScript(state) {
       if (e.yaw) item.yaw = e.yaw;
       if (e.pitch) item.pitch = e.pitch;
       if (e.roll) item.roll = handleRotOf(e);
+      // 플렉시블 조인트 — 관경·표준 면간거리(m)를 넘겨 .py가 웹앱과 같은 실치수로 그린다(v97)
+      if (e.type === 'bellows') {
+        item.bore = e.bore || '100A';
+        item.flexLen = flexibleLen(e.bore);
+      }
       // 노즐 — 웹앱과 **같은 끝점 좌표**를 넘겨 Fusion에도 같은 자리에 목·플랜지가 생긴다.
       // 노즐을 쓰는 장비는 빈 목록이라도 넣어, 각 타입 빌더의 고정 노즐은 그리지 않게 한다.
       if (NOZZLE_TYPES.has(e.type)) {
@@ -791,27 +796,40 @@ def build_check(comp, e, tag):
 
 
 def build_bellows(comp, e, tag):
-    """벨로우즈 신축관 — 주름 원통 + 양단 플랜지 + 타이로드"""
+    """플렉시블 조인트 — 양단 KS 10K 플랜지 + 짧은 목/칼라 + 금속 벨로우즈(주름) 몸통.
+    v97: 타이로드·너트를 없애고(기본형), flexibleLen·flangeOd·flangeTh 기준 m 실치수로 그린다."""
     made = 0
-    sx, sy, sz = _scaled(e, 0.304, 0.34, 0.34)
+    bore = e.get('bore') or '100A'
+    od = _bore(bore, 0.1143)
+    w = float(e.get('flexLen') or e.get('w') or 0.230)
+    half = w / 2.0
+    T = float(e.get('ft') or 0.02)
+    R = flange_radius(e, 0.105)
+    neckLen = min(0.045, max(0.018, od * 0.30))
+    bodyLen = max(0.02, w - 2.0 * T - 2.0 * neckLen)
+    convR = min(od * 0.62, R * 0.94)
+    tr = max(0.0022, min(od * 0.105, max(0.0022, (convR - od / 2.0) * 0.95)))
+    rings = max(5, min(10, int(round(bodyLen / max(od * 0.42, 0.006)))))
 
     def P(lx, ly, lz):
-        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
+        return local_to_world(e, (lx, ly, lz))
 
-    L = 0.24
-    if add_cylinder(comp, P(-L / 2, 0, 0), P(L / 2, 0, 0), 0.098 * sx, tag + '_Sleeve'):
+    # 가운데 몸통 — 골 원통 + 주름 링(짧은 원통으로 한 겹)! Fusion에는 토러스 대신
+    # 같은 바깥 반지름의 얇은 원판을 주름마다 하나씩 놓아 같은 형상을 만든다.
+    if add_cylinder(comp, P(-bodyLen / 2, 0, 0), P(bodyLen / 2, 0, 0), convR - tr * 1.05, tag + '_Body'):
         made += 1
-    for i in range(5):
-        x = -L / 2 + 0.035 + i * ((L - 0.07) / 4)
-        if add_cylinder(comp, P(x - 0.008, 0, 0), P(x + 0.008, 0, 0), 0.118 * sx, tag + '_Convolution'):
+    step = bodyLen / float(rings)
+    for i in range(rings):
+        x = -bodyLen / 2 + step * (i + 0.5)
+        if add_cylinder(comp, P(x - tr * 1.6, 0, 0), P(x + tr * 1.6, 0, 0), convR, tag + '_Conv'):
             made += 1
+    # 양단 — 짧은 목/칼라 + KS 10K 판. 판 바깥면 = ±w/2.
     for d in (-1, 1):
-        if forged(e):
-            made += socket_boss(comp, e, tag, (d * L / 2, 0, 0), (d, 0, 0), 0.098 * sx, (sx, sy, sz))
-        elif add_cylinder(comp, P(d * L / 2, 0, 0), P(d * (L / 2 + 0.032), 0, 0), flange_radius(e, 0.15 * sx), tag + '_Flange'):
+        if add_cylinder(comp, P(d * (half - T - neckLen), 0, 0), P(d * (half - T), 0, 0), convR * 0.99, tag + '_Neck'):
             made += 1
-    for dy, dz in ((0.135, 0), (-0.135, 0), (0, 0.135), (0, -0.135)):
-        if add_cylinder(comp, P(-L / 2 - 0.02, dy, dz), P(L / 2 + 0.02, dy, dz), 0.011 * sx, tag + '_TieRod'):
+        if forged(e):
+            made += socket_boss(comp, e, tag, (d * half, 0, 0), (d, 0, 0), max(od * 0.62, convR * 0.86))
+        elif add_cylinder(comp, P(d * (half - T), 0, 0), P(d * half, 0, 0), R, tag + '_Flange'):
             made += 1
     return made
 

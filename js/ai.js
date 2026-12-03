@@ -142,7 +142,7 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
   · "ball" 볼밸브(레버 핸들)
   · "check" 체크밸브(웨이퍼·스윙)
   · "safety_valve" 안전밸브·감압밸브(세로 몸체 + 상부 스프링 보닛 + 측면 토출구)
-  · "bellows" 벨로우즈 신축관(플렉시블 조인트, 타이로드)
+  · "bellows" 플렉시블 조인트(신축이음관 — 양단 플렌지 + 짧은 목 + 가운데 금속 벨로우즈, 타이로드 없음)
   · "elbow" 90° 엘보
   · "elbow45" 45° 엘보
   · "tee" 티(Tee) 분기관
@@ -172,7 +172,7 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
   header 2.4×0.4×0.4(길이×지름×지름) · hx 3.0×0.75×0.75 · pump 1.15×0.85×0.6 · vpump 0.42×0.85×0.42 ·
   tank 0.6×0.9×0.6 · stank 2.0×3.0×2.0 · rtank 2.4×1.8×1.8 · panel 1.2×2.0×0.7 ·
   valve 0.34×0.58×0.3 · bfly 0.34×0.46×0.32 · yvalve 0.36×0.5×0.34 · ball 0.26×0.34×0.24 · check 0.24×0.26×0.22 ·
-  safety_valve 0.22×0.52×0.22 · bellows 0.304×0.34×0.34 · elbow 0.3×0.3×0.22 · elbow45 0.14×0.16×0.11 ·
+  safety_valve 0.22×0.52×0.22 · bellows 0.23×0.21×0.21(100A) · elbow 0.3×0.3×0.22 · elbow45 0.14×0.16×0.11 ·
   tee 0.34×0.26×0.22 · reducer 0.32×0.22×0.22 · nipple 0.146×0.1×0.1 · cap 0.148×0.11×0.11 · union 0.206×0.1×0.1 ·
   flange 0.06×0.26×0.26 · support 0.5×0.85×0.4 · gauge 0.2×0.34×0.16 · thermometer 0.16×0.3×0.14 · flow 0.24×0.44×0.24
 - tee·reducer는 관경을 알면 bore1(주배관·1차) / bore2(분기·2차)에 "100A" 형식으로 넣어라 (예: 레듀샤 100A→50A). 모르면 빼도 된다.
@@ -466,7 +466,7 @@ const COMMAND_PROMPT = `너는 배관 3D 앱의 명령 변환기다.
 
 [type 값]
 header(스팀·배관 헤더·매니폴드), hx, pump, vpump, tank, stank, rtank, panel, valve(게이트밸브), bfly(버터플라이),
-yvalve(경사형·스트레이너), ball(볼밸브), check(체크밸브), safety_valve(안전·감압밸브), bellows(신축관),
+yvalve(경사형·스트레이너), ball(볼밸브), check(체크밸브), safety_valve(안전·감압밸브), bellows(플렉시블 조인트·신축관),
 elbow(90도 엘보), elbow45(45도 엘보), tee(티), reducer(레듀샤), nipple(니쁠), cap(캡·마개), union(유니온·소켓),
 flange(플랜지), support(서포트), gauge(압력계), thermometer(온도계), flow(유량계)
 

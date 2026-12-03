@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf } from './store.js?v=96';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen } from './store.js?v=97';
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -1041,40 +1041,60 @@ function buildSafetyValve(spec) {
   return g;
 }
 
-// ── 벨로우즈 신축관 (주름 원통 + 양단 플랜지 + 타이로드) ──────────────────
+// ── 플렉시블 조인트 (신축이음관) — 기본형 ─────────────────────────────────────
+// v97 사용자 요청(`🌀 플렉시블 조인트 개편`, 2026-12-03): 실물 기본형에는 **타이로드 4개·너트가
+// 없다.** 양단 KS 10K 플랜지 + 짧은 목/칼라 + 가운데 금속 벨로우즈(주름 링 + 원통 몸통)만 그린다.
+//  · 면간거리 w = flexibleLen(bore) 표준값(15A~32A 200 · 40A~100A 230 · 125A~150A 280 ·
+//    200A~300A 300 · 350A~450A 350 · 500A~600A 400mm) — 판 **바깥면**이 정확히 ±w/2에 앉는다.
+//  · 판 외경·두께 = flangeOd(bore)·flangeTh(bore) — 게이트밸브·단독 플랜지·배관 끝 판과 1:1이라
+//    이어 그리면 단차·틈이 없다(예전에는 g.scale(w/0.304, h/0.34, d/0.34)의 두 배율 차이로 판이
+//    타원이 되고 외경도 표에서 벗어났다).
+//  · 단위는 처음부터 m — 이 빌더는 g.scale을 쓰지 않는다.
 function buildBellows(spec) {
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.32, 0.88);
-  const steel = MAT('#8f979f', 0.4, 0.85);
-  const dark = MAT('#3a4249', 0.6, 0.5);
-  const len = 0.24;
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const od = boreOd(bore);
+  const w = Math.max(0.08, Number(spec.w) || flexibleLen(bore));
+  const half = w / 2;
+  const T = Math.min(flangeTh(bore), half * 0.35);        // KS 10K 판 두께
+  const R = flangeOd(bore) / 2;                           // KS 10K 판 외경 반지름
+  const bodyMat = MAT(spec.color, 0.30, 0.88);
+  const steel = MAT('#8f979f', 0.40, 0.85);
+  const neckLen = Math.min(0.045, Math.max(0.018, od * 0.30));
+  const bodyLen = Math.max(0.02, w - 2 * T - 2 * neckLen);
+  const convR = Math.min(od * 0.62, R * 0.94);            // 주름 바깥 반지름 — 판 안쪽
+  const tr = Math.max(0.0022, Math.min(od * 0.105, Math.max(0.0022, (convR - od / 2) * 0.95)));
 
-  // 주름 원통 (토러스 5개) + 내부 슬리부
-  for (let i = 0; i < 5; i += 1) {
-    const x = -len / 2 + 0.035 + i * ((len - 0.07) / 4);
-    add(g, torus(0.108, 0.022), bodyMat, x, 0, 0, 0, Math.PI / 2, 0);
+  // 가운데 몸통 — 골 원통 + 주름 링(토러스). 관경·길이에 맞춰 주름 수를 정한다.
+  add(g, cyl(convR - tr * 1.05, bodyLen, 26), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2);
+  const nRings = Math.max(5, Math.min(10, Math.round(bodyLen / Math.max(od * 0.42, 0.006))));
+  const step = bodyLen / nRings;
+  for (let i = 0; i < nRings; i += 1) {
+    const x = -bodyLen / 2 + step * (i + 0.5);
+    add(g, torus(convR - tr, tr), bodyMat, x, 0, 0, 0, Math.PI / 2, 0);
   }
-  add(g, cyl(0.098, len, 26), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2);
-  add(g, cyl(0.055, len + 0.06, 20), dark, 0, 0, 0, 0, 0, Math.PI / 2);
 
-  // 양단 접합부 — 플랜지 또는 단조 소켓 보스
+  // 양단 — 짧은 목/칼라 + KS 10K 판(또는 단조 소켓 보스). 판 바깥면 = ±w/2.
   const forged = isForged(spec);
   [-1, 1].forEach((sx) => {
+    add(g, cyl(convR * 0.99, neckLen, 24), bodyMat, sx * (half - T - neckLen / 2), 0, 0, 0, 0, Math.PI / 2);
     if (forged) {
-      socketBoss(g, [sx * len / 2, 0, 0], [sx, 0, 0], 0.098, bodyMat, steel);
+      socketBoss(g, [sx * half, 0, 0], [sx, 0, 0], Math.max(od * 0.62, convR * 0.86), bodyMat, steel);
       return;
     }
-    equipFlangeSide(g, spec, sx, { defW: 0.304, defH: 0.34, defD: 0.34, bodyEnd: 0.12, neckR: 0.098, mat: steel });
+    flangeMesh(g, new THREE.Vector3(sx * (half - T / 2), 0, 0), new THREE.Vector3(sx, 0, 0),
+      R, (od / 2) * 1.03, T, steel, bore);
   });
 
-  // 타이로드 4개 + 너트
-  [[0.135, 0], [-0.135, 0], [0, 0.135], [0, -0.135]].forEach(([dy, dz]) => {
-    addTube(g, [-len / 2 - 0.02, dy, dz], [len / 2 + 0.02, dy, dz], 0.011, steel, 10);
-    [-1, 1].forEach((sx) => add(g, cyl(0.02, 0.028, 8), dark, sx * (len / 2 + 0.01), dy, dz, 0, 0, Math.PI / 2));
-  });
-
-  g.scale.set(spec.w / 0.304, spec.h / 0.34, spec.d / 0.34);
+  g.userData.bellows = {
+    bore, w: round4(w), flexLen: flexibleLen(bore), flangeOd: flangeOd(bore), flangeTh: T,
+    rings: nRings, tieRods: 0, metres: true,
+  };
   return g;
+}
+
+function round4(v) {
+  return Math.round(Number(v) * 1e4) / 1e4;
 }
 
 // ── 90° 엘보 피팅 ────────────────────────────────────────

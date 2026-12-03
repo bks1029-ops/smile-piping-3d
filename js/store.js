@@ -160,6 +160,43 @@ export function nippleThreadOf(spec) {
   return spec && spec.nippleThread === 'one' ? 'one' : 'both';
 }
 
+// ── 플렉시블 조인트(신축이음관) 표준 면간거리 (v97) ──────────────────────────
+// 2026-12-03 사용자 요청(`🌀 플렉시블 조인트 개편`): 기본형(타이로드 제거)으로 바꾸고
+// 관경별 **표준 면간거리**로 그린다. 양단 KS 10K 플랜지의 바깥면이 정확히 ±w/2에 앉아
+// 다른 밸브·단독 플랜지·배관과 단차·틈 없이 물린다.
+//   15A~32A 200mm · 40A~100A 230mm · 125A~150A 280mm · 200A~300A 300mm ·
+//   350A~450A 350mm · 500A~600A 400mm
+// store.js(치수·접합면)·builders.js(3D)·fusion.js(Fusion 360)가 이 한 표를 쓴다.
+export const FLEXIBLE_LEN = {
+  '15A': 0.200, '20A': 0.200, '25A': 0.200, '32A': 0.200,
+  '40A': 0.230, '50A': 0.230, '65A': 0.230, '80A': 0.230, '100A': 0.230,
+  '125A': 0.280, '150A': 0.280,
+  '200A': 0.300, '250A': 0.300, '300A': 0.300,
+  '350A': 0.350, '400A': 0.350, '450A': 0.350,
+  '500A': 0.400, '550A': 0.400, '600A': 0.400,
+};
+
+export function flexibleLen(bore) {
+  const b = bore || SIZE_REF_BORE;
+  if (FLEXIBLE_LEN[b]) return FLEXIBLE_LEN[b];
+  // 표에 없는 관경 — 배관 외경에 비례해 200~400mm 사이로 추정한다(15A 200 · 600A 400).
+  const od = boreOd(b);
+  const t = Math.min(1, Math.max(0, (od - 0.0217) / (0.6096 - 0.0217)));
+  return Math.round((0.200 + 0.200 * t) * 1e3) / 1e3;
+}
+
+// 플렉시블 조인트 치수를 정본으로 다시 잡는다 — makeEquipment·applyBoreSize·normalizeState 공통.
+//  · w = standard face-to-face flexibleLen(bore)  · h = d = flangeOd(bore)
+export function applyFlexibleSize(spec) {
+  if (!spec) return spec;
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  spec.bore = bore;
+  spec.w = flexibleLen(bore);
+  spec.h = round3(flangeOd(bore));
+  spec.d = spec.h;
+  return spec;
+}
+
 // 니쁠 굵기(m) — 달린 배관 관경의 외경 그대로.
 export function nippleOd(bore) {
   return round3(boreOd(bore));
@@ -205,6 +242,8 @@ export function applyBoreSize(spec) {
   }
   // 니쁠 — 길이는 100mm 고정, 굵기(h·d)만 관경 외경 비례 (v96)
   if (spec.type === 'nipple') return applyNippleSize(spec);
+  // 플렉시블 조인트 — 관경별 표준 면간거리 + KS 10K 플랜지 크기 (v97)
+  if (spec.type === 'bellows') return applyFlexibleSize(spec);
   spec.w = round3(t.defaults.w * bs.plan);
   // 플랜지 — 판 두께(w)와 접시 외경(h·d)을 KS 10K 표 그대로 잡는다
   //  (100A 210mm > 80A 185mm, 두께는 14~22mm). 접합면 ±w/2가 곧 판의 바깥면이다.
@@ -480,9 +519,13 @@ export const EQUIP_TYPES = {
   },
 
   // ── 피팅 · 서포트 ──
+  // 플렉시블 조인트(신축이음관) — v97에서 기본형(타이로드 없음)으로 다시 그린다.
+  //  · 양단 KS 10K 플랜지 + 짧은 목/칼라 + 가운데 금속 벨로우즈(주름) 몸통
+  //  · 면간거리 = flexibleLen(bore) 표준값, 플랜지 = flangeOd(bore)/flangeTh(bore)
+  //  · defaults는 100A 기준(230mm · 플랜지 Ø210mm)
   bellows: {
-    cat: 'fitting', label: '벨로우즈 신축관', short: 'EJ',
-    defaults: { w: 0.304, h: 0.34, d: 0.34 }, color: '#cfd4d8',
+    cat: 'fitting', label: '플렉시블 조인트', short: 'FJ',
+    defaults: { w: 0.230, h: 0.210, d: 0.210 }, color: '#cfd4d8',
   },
   elbow: {
     cat: 'fitting', label: '90° 엘보', short: 'EL', bore: '100A',
@@ -978,6 +1021,8 @@ export function makeEquipment(type, opts) {
     applyNippleSize(spec);
     spec.nippleThread = (o.thread === 'one' || o.nippleThread === 'one') ? 'one' : 'both';
   }
+  // 플렉시블 조인트 — 면간거리 표준값·플랜지 크기(KS 10K)로 다시 잡는다 (v97)
+  if (type === 'bellows') applyFlexibleSize(spec);
   return spec;
 }
 
@@ -2337,7 +2382,7 @@ export function aiTypeOf(type) {
   if (/ball|볼밸브/.test(s)) return 'ball';
   if (/check|체크/.test(s)) return 'check';
   if (/flow|유량|플로우/.test(s)) return 'flow';
-  if (/bellows|expansion|flex|신축|벨로우즈/.test(s)) return 'bellows';
+  if (/bellows|expansion|flex|신축|벨로우즈|플렉시블|플랙시블|후렉시블|휴렉시블/.test(s)) return 'bellows';
   if (/elbow\s*45|45\s*[°도]?\s*elbow|45도?\s*엘보|45°/.test(s)) return 'elbow45';
   if (/elbow|엘보|90/.test(s)) return 'elbow';
   if (/\btee\b|분기|티/.test(s)) return 'tee';
@@ -3058,6 +3103,9 @@ export function normalizeState(raw) {
         applyNippleSize(item);
         item.nippleThread = e.nippleThread === 'one' ? 'one' : 'both';
       }
+      // 플렉시블 조인트 — 예전 저장 도면의 임의 배율(0.304×0.34)도 표준 규격으로 바로잡는다 (v97).
+      // (관경을 모르는 아주 옛 도면은 아래 '붙어 있는 배관 관경' 정리에서 표준값으로 맞춘다)
+      if (type === 'bellows' && BORES[item.bore]) applyFlexibleSize(item);
       // Y자 스트레이너 방향 반전(v92) — 다시 열어도 Y가지 방향을 유지한다.
       if (type === 'yvalve' && (e.yflip === 1 || e.yflip === true)) item.yflip = 1;
       if (type === 'reducer' || type === 'tee') {
@@ -3119,7 +3167,11 @@ export function normalizeState(raw) {
     if (!isBoreSized(e.type) || e.bore) return;
     const near = nearestBore(s, e);
     if (near) { e.bore = near; applyBoreSize(e); }
-    else e.bore = SIZE_REF_BORE;
+    else {
+      e.bore = SIZE_REF_BORE;
+      // 관경을 알 수 없는 플렉시블 조인트도 100A 표준값으로 세운다(예전 임의 배율 그대로 두지 않는다)
+      if (e.type === 'bellows') applyBoreSize(e);
+    }
   });
 
   const f = raw.floorPlan || {};
