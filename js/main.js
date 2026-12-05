@@ -5791,11 +5791,13 @@ class App {
     const isPipe = spec.kind === 'pipe' || Array.isArray(spec.points);
     if (!isPipe && (!CONN_TYPES.has(spec.type) || spec.type === 'flange')) return '';
     // 맞대기 용접 부속(티·엘보·레듀샤·캡)은 기본이 '선택안함 = 일반 용접'이다 (v98).
+    // 그중 플랜지 판을 실제로 그리는 것은 **티의 분기 끝** 하나라, 플랜지 선택은 티에서만 보여 준다.
     const weld = !isPipe && WELD_CONN_TYPES.has(spec.type);
+    const weldFlange = weld && spec.type === 'tee';
     const cur = isPipe ? connOf(spec)
       : (spec.conn === 'forged' ? 'forged' : (weld && spec.conn === 'none' ? 'none' : 'flange'));
-    // 용접 부속은 '일반 용접'을 꺼내 놓고, 언제든 플랜지·단조로 바꿀 수 있게 세 가지를 보여 준다.
-    const keys = (isPipe || weld) ? ['none', 'flange', 'forged'] : ['flange', 'forged'];
+    // 용접 부속은 '일반 용접'을 꺼내 놓고, 티에서는 플랜지·단조까지 세 가지를 보여 준다.
+    const keys = (isPipe || weldFlange) ? ['none', 'flange', 'forged'] : (weld ? ['none', 'forged'] : ['flange', 'forged']);
     const opts = keys.map((m) =>
       `<option value="${m}"${m === cur ? ' selected' : ''}>${weld && m === 'none' ? '일반 용접(선택안함)' : CONN_MODES[m].label}</option>`).join('');
     const mark = cur === 'none' ? (weld ? '일반 용접 · 플랜지 없음' : '매끈 · 플랜지 없음')
