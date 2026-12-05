@@ -146,6 +146,26 @@ export function isBoreSized(type) {
   return BORE_SIZED_TYPES.has(type);
 }
 
+// ── 연결 방식(conn) 기본값 (v98) ─────────────────────────────────────────────
+// 사용자 요청(2026-12-05): "티는 왜 플렌지가 붙어있어? 플렌지랑 단조 타입 선택 안 하면
+//  일반 용접타입으로 넣어줘". 맞대기 용접으로 쓰는 관 부속(티·엘보·레듀샤·캡)은
+//  플랜지/단조를 **직접 고르지 않으면 'none'(일반 용접 — 매끈한 맞대기)** 으로 놓는다.
+//  · 플랜지 밸브·신축관·단독 플랜지처럼 원래 플랜지로 물리는 부속은 기본이 'flange' 그대로.
+//  · 예전 저장 도면(conn 없음)은 정규화에서 'flange'로 읽어 그림이 바뀌지 않게 한다.
+export const WELD_CONN_TYPES = new Set(['tee', 'elbow', 'elbow45', 'reducer', 'cap']);
+
+export function defaultConnOf(type) {
+  if (type === 'flange') return 'flange';
+  return WELD_CONN_TYPES.has(type) ? 'none' : 'flange';
+}
+
+// makeEquipment가 받은 conn 값을 그 부속의 방식으로 확정한다.
+export function equipmentConnOf(type, v) {
+  if (v === 'forged') return 'forged';
+  if (WELD_CONN_TYPES.has(type)) return v === 'flange' ? 'flange' : 'none';
+  return 'flange';
+}
+
 // ── 니쁠(장니플) 치수·나사산 (v96) ─────────────────────────────────────────────
 // 사용자 제보 `32761`·`32763`·`32765`: 15A·25A 배관에 달면 니쁠 길이가 30~40mm로 줄어
 // 실물 장니플(100mm)과 달랐고, 중앙 육각 너트가 붙어 있었다.
@@ -470,6 +490,15 @@ export const EQUIP_TYPES = {
   vpump: {
     cat: 'equip', label: '입형 인라인 펌프', short: 'VP',
     defaults: { w: 0.42, h: 0.85, d: 0.42 }, color: '#1f4f9b',
+  },
+  // 입형 다단(부스터) 펌프 — 현장 사진(2026-12-05, Grundfos 스타일) 그대로:
+  //  · 스테인리스 각관 받침 프레임 위에 **세로로 선 다단 스테이지(적층 케이싱)** + 타이로드
+  //  · 그 위 검은 모터(냉각핀·단자함·팬 카울)
+  //  · 하부 양옆으로 **수평 흡입(IN)·토출(OUT) 노즐**이 나란히 뽑힌 인라인 부스터형
+  // 기존 원심펌프(pump)·입형 인라인 펌프(vpump — 아래 흡입·위 토출)와 구분되는 스타일이다.
+  mpump: {
+    cat: 'equip', label: '입형 다단 부스터 펌프', short: 'MP',
+    defaults: { w: 0.62, h: 1.15, d: 0.52 }, color: '#c3cbd2',
   },
   tank: {
     cat: 'equip', label: '탱크/드럼', short: 'TK',
@@ -914,8 +943,9 @@ export function makeEquipment(type, opts) {
     rot: num(o.rot, 0),
     // 색 — 사진에서 읽은 색 힌트(AI color)가 있으면 그 색, 없으면 장비 기본색
     color: colorOf(o.color, t.color),
-    // 연결 방식 — 플랜지(기본) / 단조형(소켓웰드·나사식). 기존 호출은 플랜지로 남는다.
-    conn: o.conn === 'forged' ? 'forged' : 'flange',
+    // 연결 방식 — 부속별 기본값(v98): 맞대기 용접 부속(티·엘보·레듀샤·캡)은 선택안함(일반 용접),
+    // 그 밖의 플랜지 부속은 플랜지. '단조'를 직접 고르면 소켓 보스형.
+    conn: equipmentConnOf(type, o.conn),
   };
   if (bore) spec.bore = bore;
   // 플랜지 — 외경은 기본 치수가 아니라 KS 10K 표(관경별)로, 두께(w)도 표 값으로 잡는다.
@@ -1103,7 +1133,7 @@ export function nozzleConnOf(v) {
 }
 
 // 노즐을 가진 장비 — 나머지 부속(밸브·피팅·계기)은 노즐을 갖지 않는다.
-export const NOZZLE_TYPES = new Set(['header', 'hx', 'tank', 'stank', 'rtank', 'pump']);
+export const NOZZLE_TYPES = new Set(['header', 'hx', 'tank', 'stank', 'rtank', 'pump', 'mpump']);
 
 // 장비별 기본 노즐 — 새로 놓았을 때 현장 설비처럼 보이는 값.
 // (펌프는 흡입이 토출보다 한 치수 크다: 200A 흡입 · 150A 토출)
@@ -1114,11 +1144,13 @@ const NOZZLE_DEFAULTS = {
   stank: { up: '100A', left: '100A' },
   rtank: { left: '150A', right: '100A' },
   pump: { in: '200A', out: '150A' },
+  // 다단 부스터 펌프 — 하부 양옆 수평 흡입·토출. 실물 부스터는 50~100A가 흔하다.
+  mpump: { in: '100A', out: '100A' },
 };
 
 // 그 장비가 쓸 수 있는 노즐 방향 — 펌프만 인·아웃 2곳이다.
 export function nozzleDirsOf(type) {
-  if (type === 'pump') return ['in', 'out'];
+  if (type === 'pump' || type === 'mpump') return ['in', 'out'];
   return NOZZLE_TYPES.has(type) ? NOZZLE_DIRS.slice() : [];
 }
 
@@ -1752,6 +1784,16 @@ function nozzleAnchors(spec) {
     g.right = { p: [W / 2, 1.0 * sy, 0], axis: [1, 0, 0] };
     return g;
   }
+  if (t === 'mpump') {
+    // 입형 다단 부스터 펌프 — 하부 스테이지 양옆에서 **수평**으로 흡입(왼쪽)·토출(오른쪽).
+    // builders.js buildMPump()가 그리는 스테이지 케이싱(로컬 반지름 0.105 · 높이 y 0.34)과 같은 자리다.
+    const sx = Math.max(0.2, num(spec.w, 0.62) / 0.62);
+    const sy = Math.max(0.2, num(spec.h, 1.15) / 1.15);
+    const sz = Math.max(0.2, num(spec.d, 0.52) / 0.52);
+    g.in = { p: [-0.105 * sx, 0.34 * sy, 0], axis: [-1, 0, 0] };
+    g.out = { p: [0.105 * sx, 0.34 * sy, 0], axis: [1, 0, 0] };
+    return g;
+  }
   if (t === 'pump') {
     // 원심펌프 — 흡입은 케이싱 앞(+Z), 토출은 위(+Y). 끝점은 펌프 도면 그대로 고정이라
     // 관경을 바꿔도 스냅 자리가 움직이지 않는다(목 굵기만 바뀐다).
@@ -2178,7 +2220,7 @@ export function flangedPorts(spec) {
 // ── 장비 본체가 차지하는 공간 ────────────────────────────────────────
 // 밸브·피팅이 헤더·탱크 본체 안에 잠기는지 판정하는 데 쓴다.
 // 본체끼리는 서로를 밀어내지 않도록 BODY_LIKE로 따로 묶는다.
-export const BODY_LIKE = new Set(['header', 'hx', 'tank', 'stank', 'rtank', 'pump', 'vpump', 'panel']);
+export const BODY_LIKE = new Set(['header', 'hx', 'tank', 'stank', 'rtank', 'pump', 'vpump', 'mpump', 'panel']);
 
 // 장비 로컬 좌표(회전 전) — rot는 Y축 회전이다.
 function toLocal2D(spec, x, z) {
@@ -2371,6 +2413,7 @@ export function aiTypeOf(type) {
   if (/header|헤더|매니폴드|manifold|분배기|분배관|collector|distributor/.test(s)) return 'header';
   if (/safety|relief|prv|안전밸브|안전변|감압밸브|감압변|방출밸브/.test(s)) return 'safety_valve';
   if (/heat|exchang|열교환/.test(s)) return 'hx';
+  if (/다단|부스터|booster|multistage/.test(s)) return 'mpump';
   if (/vertical|inline|입형|인라인/.test(s)) return 'vpump';
   if (/pump|펌프/.test(s)) return 'pump';
   if (/storage|저장탱크|원통|silo|vessel/.test(s)) return 'stank';
@@ -2419,7 +2462,7 @@ const SNAP_DRAWING = 0.12;
 const NOZZLE_MAX = 0.4;  // 장비 노즐로 보는 배관 길이 한계(m) — 이보다 짧고 장비에 붙은 배관은 노즐이다
 const EQUIP_GAP = 0.15;   // 대형 장비끼리 최소 여백(m)
 // 서로 밀어내는 대형 설비 — 앞뒤 거리감(Z)이 무너지는 걸 막는 대상
-const MAIN_BODY_TYPES = new Set(['tank', 'pump', 'hx', 'panel', 'stank', 'rtank']);
+const MAIN_BODY_TYPES = new Set(['tank', 'pump', 'mpump', 'hx', 'panel', 'stank', 'rtank']);
 
 // 점 p에서 선분 ab 위 가장 가까운 점 — 배관 구간에 끝점을 붙일 때 쓴다.
 function closestOnSegment(p, a, b) {
@@ -2714,6 +2757,40 @@ export function attachGaugeToPipe(pipes, spec) {
   spec.normal = [n[0], n[1], n[2]];
   spec.mount = 'side';   // 니쁠로 배관에 붙은 계기 (예전 저장분 호환)
   return true;
+}
+
+// 계기를 배관 외벽을 따라 **공전**시킨다 (v98).
+// 사용자 제보(2026-12-05): 끼워넣은 압력계·온도계를 3축 회전하면 제자리 중심에서 돌아
+// 니쁠·다이얼이 배관 속으로 파고들었다. 계기는 배관에 매달린 계기라 **부착점이 외벽에 붙은 채
+// 배관 중심축 둘레를 도는 것**이 맞다 — normal(니쁠이 박힌 반지름 방향)을 관 축 둘레로 deg만큼
+// 돌리고, 위치도 "관 위 가장 가까운 점 + 새 반지름 × 관 반지름"으로 다시 잡는다.
+//  · 니쁠은 늘 외벽에 직각(0mm 접합) — 어떤 각도로 돌려도 파이프를 파고들지 않는다.
+//  · 붙일 배관을 찾지 못하면 null (회전하지 않음).
+export function orbitGaugeOnPipe(pipes, spec, deg) {
+  if (!spec || !GAUGE_TYPES.has(spec.type)) return null;
+  const hit = nearestPipeHit(pipes, spec);
+  if (!hit || hit.dist > GAUGE_REACH) return null;
+  const u = [hit.dir.x, hit.dir.y, hit.dir.z];
+  const r = pipeOuterRadius(hit.pipe);
+  let n = Array.isArray(spec.normal) && spec.normal.length === 3
+    ? spec.normal.map((q) => num(q, 0))
+    : [num(spec.x, 0) - hit.px, num(spec.y, 0) - hit.py, num(spec.z, 0) - hit.pz];
+  // 관 축 방향 성분을 빼고 반지름(외벽 바깥) 방향만 남긴다.
+  const along = n[0] * u[0] + n[1] * u[1] + n[2] * u[2];
+  n = [n[0] - u[0] * along, n[1] - u[1] * along, n[2] - u[2] * along];
+  let l = Math.hypot(n[0], n[1], n[2]);
+  if (l < 1e-6) {
+    n = Math.abs(u[1]) > 0.7 ? [0, 0, 1] : [0, 1, 0];
+    l = 1;
+  }
+  const rv = rotAbout([n[0] / l, n[1] / l, n[2] / l], u, (Number(deg) || 0) * Math.PI / 180);
+  const nn = rv.map((q) => round3(q));
+  spec.x = round3(hit.px + nn[0] * r);
+  spec.y = round3(Math.max(0.02, hit.py + nn[1] * r));
+  spec.z = round3(hit.pz + nn[2] * r);
+  spec.normal = nn;
+  spec.mount = 'side';
+  return { normal: nn, x: spec.x, y: spec.y, z: spec.z, r: round3(r) };
 }
 
 // 씬의 모든 계기를 배관에 다시 붙인다 — AI 배치 직후·명령으로 계기를 달았을 때
@@ -3059,7 +3136,10 @@ export function normalizeState(raw) {
         d: Math.max(floor, num(e.d, t.defaults.d)),
         rot: num(e.rot, 0),
         color: /^#[0-9a-f]{6}$/i.test(e.color || '') ? e.color : t.color,
-        conn: e.conn === 'forged' ? 'forged' : 'flange',
+        // v98 — 저장된 'none'(일반 용접)을 잃지 않는다. 예전 도면(conn 없음)은 플랜지로 읽어
+        // 티의 분기 판이 갑자기 사라지지 않게 한다.
+        conn: e.conn === 'forged' ? 'forged'
+          : (e.conn === 'none' ? 'none' : 'flange'),
       };
       // 밸브·피팅이 달린 배관 관경 — 저장된 값을 살린다.
       // (예전 도면은 관경을 기억하지 않으므로 비워 두고, 아래에서 붙어 있는 배관을 보고 채운다)

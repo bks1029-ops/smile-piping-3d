@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen } from './store.js?v=97';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen } from './store.js?v=98';
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -647,6 +647,63 @@ function buildVPump(spec) {
   return g;
 }
 
+// ── 입형 다단 부스터 펌프 (v98) ──────────────────────────────────────────────
+// 사용자 사진(2026-12-05, Grundfos 스타일): **스테인리스 각관 받침 프레임** 위에
+// 세로로 선 **다단 스테이지(적층 케이싱 + 타이로드)** + 그 위 **검은 모터**(냉각핀·단자함·팬 카울).
+// 하부 양옆으로 흡입(IN)·토출(OUT)이 **수평**으로 나란히 뽑힌다 — 목·플랜지는 buildNozzles()가
+// equipNozzles()의 자리(-0.105, 0.34, 0 / +0.105, 0.34, 0)에 그린다.
+function buildMPump(spec) {
+  const g = new THREE.Group();
+  const frameMat = MAT(spec.color, 0.35, 0.85);          // 스테인리스 받침 프레임
+  const steel = MAT('#cfd6dc', 0.28, 0.9);               // 스테이지 케이싱
+  const steelDark = MAT('#a9b1b9', 0.35, 0.8);
+  const motorMat = MAT('#262c33', 0.55, 0.45);           // 검은 모터
+  const dark = MAT('#1d2228', 0.7, 0.4);
+
+  // ① 받침 프레임 — 각관 다리 4 + 바닥 판 + 상부 사각 링
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+    add(g, box(0.042, 0.20, 0.042), frameMat, sx * 0.26, 0.10, sz * 0.21);
+    add(g, box(0.10, 0.012, 0.10), frameMat, sx * 0.26, 0.006, sz * 0.21);
+  });
+  [-1, 1].forEach((sz) => add(g, box(0.56, 0.04, 0.042), frameMat, 0, 0.22, sz * 0.21));
+  [-1, 1].forEach((sx) => add(g, box(0.042, 0.04, 0.40), frameMat, sx * 0.26, 0.22, 0));
+
+  // ② 펌프 받침 판 (프레임 위)
+  add(g, box(0.24, 0.028, 0.24), steelDark, 0, 0.254, 0);
+
+  // ③ 다단 스테이지 — 아래 흡입 케이싱 + 적층 스테이지 5단 + 상부 커버
+  add(g, cyl(0.105, 0.10, 28), steel, 0, 0.32, 0);
+  add(g, cyl(0.112, 0.014, 28), steelDark, 0, 0.372, 0);
+  for (let i = 0; i < 5; i += 1) {
+    add(g, cyl(0.095, 0.042, 28), steel, 0, 0.403 + i * 0.046, 0);
+    add(g, cyl(0.101, 0.008, 28), steelDark, 0, 0.381 + i * 0.046, 0);
+  }
+  add(g, cyl(0.10, 0.05, 28), steelDark, 0, 0.635, 0);
+  // 타이로드 4개 — 스테이지를 잡아 주는 가는 봉
+  [45, 135, 225, 315].forEach((deg) => {
+    const a = deg * Math.PI / 180;
+    add(g, cyl(0.0065, 0.30, 8), steelDark, Math.cos(a) * 0.108, 0.46, Math.sin(a) * 0.108);
+    add(g, cyl(0.011, 0.012, 8), steelDark, Math.cos(a) * 0.108, 0.615, Math.sin(a) * 0.108);
+  });
+
+  // ④ 커플링 브래킷 + 모터(냉각핀) + 팬 카울
+  add(g, cyl(0.075, 0.06, 22), motorMat, 0, 0.69, 0);
+  add(g, cyl(0.095, 0.36, 26), motorMat, 0, 0.90, 0);
+  for (let i = 0; i < 8; i += 1) add(g, cyl(0.099, 0.008, 26), dark, 0, 0.755 + i * 0.041, 0);
+  add(g, cyl(0.088, 0.06, 22), dark, 0, 1.11, 0);
+  add(g, cyl(0.070, 0.018, 20), motorMat, 0, 1.149, 0);
+  // 리프팅 아이
+  add(g, torus(0.026, 0.008), steelDark, 0.05, 1.0, 0, 0, 0, Math.PI / 2);
+
+  // ⑤ 단자함 · 명판
+  add(g, box(0.10, 0.075, 0.07), motorMat, 0, 0.86, 0.115);
+  add(g, box(0.084, 0.052, 0.006), dark, 0, 0.86, 0.152);
+  add(g, box(0.075, 0.045, 0.006), MAT('#e4ebf1', 0.4, 0.3), 0, 0.32, 0.107);
+
+  g.scale.set(spec.w / 0.62, spec.h / 1.15, spec.d / 0.52);
+  return g;
+}
+
 // ── 기어식 버터플라이 밸브 (웨이퍼 바디 + 볼트 플랜지 + 기어박스 + 핸드휠) ──
 // v93 — 웨이퍼 몸체를 **m 단위 실제 치수**로 그린다(Y스트레이너와 같은 방식).
 //  예전에는 로컬 형상(반지름 0.115)에 x·y·z 배율을 따로 곱했는데, 150A의 d 배율(외경비 1.45)이
@@ -1160,9 +1217,12 @@ function buildTee(spec) {
     socketBoss(g, [L / 2, 0, 0], [1, 0, 0], r1, bodyMat, beadMat);
     socketBoss(g, end, B, r2, bodyMat, beadMat);
   } else {
-    // 분기 플랜지 — 분기 축에 수직인 얇은 원판. 바깥면이 분기 접합면(포트)과 일치한다.
-    addTube(g, [end[0] - B[0] * 0.022, end[1] - B[1] * 0.022, end[2] - B[2] * 0.022],
-      [end[0], end[1], end[2]], r2 * 1.4, bodyMat, 24);
+    // 분기 플랜지 — **사용자가 '플랜지'를 직접 고른 경우에만** 분기 축에 수직인 얇은 원판.
+    // 기본(선택안함 = 일반 용접)은 매끈한 맞대기 끝단이라 판이 없다 (v98 — 사용자 "티는 왜 플렌지가 붙어있어?").
+    if (spec.conn === 'flange') {
+      addTube(g, [end[0] - B[0] * 0.022, end[1] - B[1] * 0.022, end[2] - B[2] * 0.022],
+        [end[0], end[1], end[2]], r2 * 1.4, bodyMat, 24);
+    }
     // (용접 비드·보강 링은 v68에서 모두 제거 — 사용자: "용접표시 다 없어도 돼")
   }
 
@@ -1751,6 +1811,7 @@ const EQUIP_BUILDERS = {
   hx: buildHX,
   pump: buildPump,
   vpump: buildVPump,
+  mpump: buildMPump,
   tank: buildTank,
   stank: buildSTank,
   rtank: buildRTank,

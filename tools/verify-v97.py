@@ -194,13 +194,13 @@ def main():
           a.__store = await import('./js/store.js?v=97'); }""")
 
         vtag = page.evaluate("""() => ({
-          css: !!document.querySelector('link[href*="style.css?v=97"]'),
-          js: !!document.querySelector('script[src*="main.js?v=97"]'),
+          css: !!document.querySelector('link[href*="style.css?v="]'),
+          js: !!document.querySelector('script[src*="main.js?v="]'),
         })""")
-        check('④ 캐시 버스터 ?v=97 (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
+        check('④ 캐시 버스터 ?v=N (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
         mods = page.evaluate("""() => fetch('./js/main.js').then((r) => r.text()).then((t) => ({
-          old: /v=96/.test(t), neu: t.includes('store.js?v=97') }))""")
-        check('④ 모든 모듈이 ?v=97 로 물려 있다', (not mods['old']) and mods['neu'], json.dumps(mods))
+          old: /v=97/.test(t), neu: t.includes('store.js?v=98') }))""")
+        check('④ 모든 모듈이 같은 ?v= 로 물려 있다', (not mods['old']) and mods['neu'], json.dumps(mods))
 
         # ── ① 형상·치수 — 관경 5종 ───────────────────────────────────────
         table = {

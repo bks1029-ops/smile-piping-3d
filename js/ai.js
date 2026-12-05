@@ -132,6 +132,7 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
   · "hx" 열교환기(쉘앤튜브)
   · "pump" 가로형 원심펌프
   · "vpump" 입형 인라인 펌프(수직 모터 일체형, 하부 흡입·상부 토출)
+  · "mpump" 입형 다단 부스터 펌프(스테인리스 받침 프레임 + 세로 다단 스테이지 + 검은 모터, 하부 양옆 수평 흡입·토출)
   · "tank" 소형 탱크·드럼
   · "stank" 대형 원통 저장탱크(지지다리·콘 헤드·맨홀)
   · "rtank" 사각 탱크·수조(보강 리브·맨홀)
@@ -170,6 +171,7 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
   색이 애매하면 넣지 말 것(기본 재질색 유지). 실제 사진 색과 3D가 맞으면 설명이 훨씬 쉬워진다.
 - 기본 크기(m) — 사진에서 확실한 근거가 있으면 그 값을 써도 된다:
   header 2.4×0.4×0.4(길이×지름×지름) · hx 3.0×0.75×0.75 · pump 1.15×0.85×0.6 · vpump 0.42×0.85×0.42 ·
+  mpump 0.62×1.15×0.52 ·
   tank 0.6×0.9×0.6 · stank 2.0×3.0×2.0 · rtank 2.4×1.8×1.8 · panel 1.2×2.0×0.7 ·
   valve 0.34×0.58×0.3 · bfly 0.34×0.46×0.32 · yvalve 0.36×0.5×0.34 · ball 0.26×0.34×0.24 · check 0.24×0.26×0.22 ·
   safety_valve 0.22×0.52×0.22 · bellows 0.23×0.21×0.21(100A) · elbow 0.3×0.3×0.22 · elbow45 0.14×0.16×0.11 ·
@@ -465,7 +467,7 @@ const COMMAND_PROMPT = `너는 배관 3D 앱의 명령 변환기다.
 - {"op":"undo"} | {"op":"reset"}
 
 [type 값]
-header(스팀·배관 헤더·매니폴드), hx, pump, vpump, tank, stank, rtank, panel, valve(게이트밸브), bfly(버터플라이),
+header(스팀·배관 헤더·매니폴드), hx, pump, vpump, mpump(입형 다단 부스터), tank, stank, rtank, panel, valve(게이트밸브), bfly(버터플라이),
 yvalve(경사형·스트레이너), ball(볼밸브), check(체크밸브), safety_valve(안전·감압밸브), bellows(플렉시블 조인트·신축관),
 elbow(90도 엘보), elbow45(45도 엘보), tee(티), reducer(레듀샤), nipple(니쁠), cap(캡·마개), union(유니온·소켓),
 flange(플랜지), support(서포트), gauge(압력계), thermometer(온도계), flow(유량계)

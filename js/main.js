@@ -19,14 +19,15 @@ import {
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
-} from './store.js?v=97';
-import { buildScene } from './builders.js?v=97';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=97';
-import { buildOBJ } from './obj.js?v=97';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=97';
-import { parseCommand, CMD_HELP } from './cmd.js?v=97';
-import { buildDimItems } from './dims.js?v=97';
-import { buildAiImageParts } from './zoom.js?v=97';
+  orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
+} from './store.js?v=98';
+import { buildScene } from './builders.js?v=98';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=98';
+import { buildOBJ } from './obj.js?v=98';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=98';
+import { parseCommand, CMD_HELP } from './cmd.js?v=98';
+import { buildDimItems } from './dims.js?v=98';
+import { buildAiImageParts } from './zoom.js?v=98';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -109,9 +110,9 @@ const INLINE_TYPES = new Set([
   'valve', 'bfly', 'yvalve', 'ball', 'check', 'bellows', 'tee', 'reducer', 'flange',
   'nipple', 'elbow45', 'cap', 'union', 'flow',
 ]);
-const ON_FLOOR_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'tank', 'stank', 'rtank', 'panel', 'support']);
+const ON_FLOOR_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'mpump', 'tank', 'stank', 'rtank', 'panel', 'support']);
 // 새로 놓을 때 카메라가 다가갈 '큰 장비' — 빈 그리드에 놓으면 점처럼 작아 보이는 것들(v92).
-const BIG_EQUIP_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'tank', 'stank', 'rtank', 'panel']);
+const BIG_EQUIP_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'mpump', 'tank', 'stank', 'rtank', 'panel']);
 
 // ✂️ 배관 중간에 끼워넣을 수 있는 부속·밸브 (v75) — 타입 키는 EQUIP_TYPES의 키와 같다.
 const INSERT_GROUPS = [
@@ -2485,7 +2486,7 @@ class App {
     }
     const list = equipPorts(spec);
     if (!list.length) return null;
-    if (spec.type === 'pump') {
+    if (spec.type === 'pump' || spec.type === 'mpump') {
       return list.find((n) => n.dir === 'out') || list.find((n) => n.dir === 'in') || list[0];
     }
     // 티는 흐름이 나가는 쪽(직진 B)에서 이어 그린다 — 들어온 쪽(A)은 이미 배관이 물려 있다.
@@ -5450,6 +5451,23 @@ class App {
     return best;
   }
 
+  // 접합면이 배관·장비에 물려 있는 개수 — 양쪽이 다 물린 인라인 부속은 제자리 회전할 수 없다(v98).
+  matedFaceCount(spec) {
+    const faces = equipConnectFaces(spec);
+    if (!faces.length) return 0;
+    const pts = [];
+    this.state.equipment.forEach((e) => {
+      if (!e || e.id === spec.id) return;
+      equipPorts(e).forEach((n) => pts.push({ x: n.tip.x, y: n.tip.y, z: n.tip.z }));
+    });
+    this.state.pipes.forEach((pl) => (pl.points || []).forEach((pt) => pts.push(pt)));
+    let n = 0;
+    faces.forEach((f) => {
+      if (pts.some((q) => Math.hypot(f.tip.x - q.x, f.tip.y - q.y, f.tip.z - q.z) <= 0.02)) n += 1;
+    });
+    return n;
+  }
+
   // 회전한 부속을 기억해 둔 접합면에 다시 앉힌다 — 옮겼으면 true.
   //  · 상대 면의 바깥 법선을 알고 있으면 **마주 보는 포트**(법선이 반대)를 고른다.
   //    티는 직진 A·B·분기 3개 포트를 모두 대칭으로 본다 — 세우든 눕히든 붙는 쪽이 이긴다.
@@ -5668,7 +5686,7 @@ class App {
             data-act="yflip" title="Y가지를 앞뒤 180° 반전 — 배관 유로·플랜지·관경은 그대로, Y 바스켓만 반대쪽(하류)으로">⇄ 180° 뒤집기${spec.yflip ? ' · 뒤집힘' : ''}</button>` : ''}
           ${(yaw || pitch || roll) ? '<button type="button" class="noz-chip" data-act="rot3" data-k="reset" title="세 회전을 모두 처음(0°)으로">0° 초기화</button>' : ''}
         </div>
-        <p class="hint">좌·우는 세로축, 위·아래는 지금 배관 축에 수직인 수평축 둘레로 돕니다. 밸브·스트레이너는 축 회전이 손잡이만 돌립니다.${spec.type === 'yvalve' ? ' Y자 스트레이너는 <b>⇄ 180° 뒤집기</b>로 배관 유로는 그대로 두고 Y가지만 앞뒤(하류·상류)로 돌릴 수 있습니다.' : ''}</p>`;
+        <p class="hint">좌·우는 세로축, 위·아래는 지금 배관 축에 수직인 수평축 둘레로 돕니다. 밸브·스트레이너는 축 회전이 손잡이만 돌립니다.${spec.type === 'yvalve' ? ' Y자 스트레이너는 <b>⇄ 180° 뒤집기</b>로 배관 유로는 그대로 두고 Y가지만 앞뒤(하류·상류)로 돌릴 수 있습니다.' : ''}${GAUGE_TYPES.has(spec.type) ? ' 계기는 <b>배관 중심축 둘레를 따라 공전</b>해 니쁠이 외벽에 0mm로 붙은 채 움직이고, 축 회전은 다이얼 케이스만 돌립니다.' : ''}</p>`;
   }
 
   // ── 핸들(손잡이) 방향 — 유로는 그대로, 손잡이만 관 축 둘레로 45°·90° ───────────
@@ -5772,12 +5790,15 @@ class App {
     if (!spec) return '';
     const isPipe = spec.kind === 'pipe' || Array.isArray(spec.points);
     if (!isPipe && (!CONN_TYPES.has(spec.type) || spec.type === 'flange')) return '';
-    const cur = isPipe ? connOf(spec) : (spec.conn === 'forged' ? 'forged' : 'flange');
-    // 부속은 붙는 방식이 꼭 있어야 하므로 '선택안함'을 빼고 보여 준다.
-    const keys = isPipe ? ['none', 'flange', 'forged'] : ['flange', 'forged'];
+    // 맞대기 용접 부속(티·엘보·레듀샤·캡)은 기본이 '선택안함 = 일반 용접'이다 (v98).
+    const weld = !isPipe && WELD_CONN_TYPES.has(spec.type);
+    const cur = isPipe ? connOf(spec)
+      : (spec.conn === 'forged' ? 'forged' : (weld && spec.conn === 'none' ? 'none' : 'flange'));
+    // 용접 부속은 '일반 용접'을 꺼내 놓고, 언제든 플랜지·단조로 바꿀 수 있게 세 가지를 보여 준다.
+    const keys = (isPipe || weld) ? ['none', 'flange', 'forged'] : ['flange', 'forged'];
     const opts = keys.map((m) =>
-      `<option value="${m}"${m === cur ? ' selected' : ''}>${CONN_MODES[m].label}</option>`).join('');
-    const mark = cur === 'none' ? '매끈 · 플랜지 없음'
+      `<option value="${m}"${m === cur ? ' selected' : ''}>${weld && m === 'none' ? '일반 용접(선택안함)' : CONN_MODES[m].label}</option>`).join('');
+    const mark = cur === 'none' ? (weld ? '일반 용접 · 플랜지 없음' : '매끈 · 플랜지 없음')
       : (cur === 'forged' ? '단조 · 플랜지 없음' : '플랜지 원판');
     return `
         <div class="prop-section">연결 방식 (${isPipe ? '배관 끝단' : '접합'})</div>
@@ -5820,7 +5841,7 @@ class App {
     const opts = (v) => [`<option value="${NOZZLE_NONE}"${v === NOZZLE_NONE ? ' selected' : ''}>없음</option>`]
       .concat(NOZZLE_SIZES.map((b) => `<option value="${b}"${b === v ? ' selected' : ''}>${b} (${BORES[b].mm}mm)</option>`))
       .join('');
-    const pump = spec.type === 'pump';
+    const pump = spec.type === 'pump' || spec.type === 'mpump';
     const cells = dirs.map((d) => `<label class="field">${NOZZLE_LABELS[d]}
             <select data-noz="${d}" title="${NOZZLE_LABELS[d]} 노즐 관경 — 없음이면 노즐을 그리지 않습니다">${opts(cur[d] || NOZZLE_NONE)}</select>
           </label>`).join('');
@@ -6463,7 +6484,7 @@ class App {
   autoStrainerFlow(spec, inlet) {
     if (!spec || spec.type !== 'yvalve' || !inlet) return false;
     const T = 0.03;
-    const pumps = (this.state.equipment || []).filter((e) => e && (e.type === 'pump' || e.type === 'vpump'));
+    const pumps = (this.state.equipment || []).filter((e) => e && (e.type === 'pump' || e.type === 'vpump' || e.type === 'mpump'));
     if (!pumps.length) return false;
     const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < T;
     const nozzles = (dir) => {
@@ -7087,11 +7108,25 @@ class App {
     const { ops, unknown } = parseCommand(text);
     // 조이스틱에서 방향을 골라 둔 상태 — 길이(숫자)만 치고 실행하면 그 방향으로 그린다.
     if (this.pending) {
-      const onlyLen = ops.length === 1 && ops[0].op === 'seg' && ops[0].loose;
+      // 관경·재질·연결이 함께 와도(`150a 1000`) 조이스틱에서 고른 방향을 지킨다 (v98).
+      // 예전에는 ops가 1개(느슨한 seg)일 때만 padDraw로 가서, `150a 1000`은 방향키(↑)를
+      // 무시하고 마지막 축으로 그렸다 — 사용자 화면 캡처 `방향 위로 해봤는데 왜 옆으로 그려져?`.
+      const META = new Set(['bore', 'material', 'conn', 'nippleThread']);
+      const moves = ops.filter((o) => !META.has(o.op));
+      const onlyLen = moves.length === 1 && moves[0].op === 'seg' && moves[0].loose
+        && ops.length === moves.length + ops.filter((o) => META.has(o.op)).length;
       if (!ops.length || onlyLen) {
         if (unknown.length) { this.toast(`일부만 알아들었습니다 · ${unknown.join(' ')}`, { type: 'err' }); return; }
-        const meters = onlyLen ? ops[0].meters : this.padLen / 1000;
+        const meters = onlyLen ? moves[0].meters : this.padLen / 1000;
         if (!(meters > 0)) { this.toast('길이(mm)를 숫자로 넣어 주세요. 예: 1000', { type: 'err' }); return; }
+        // 숫자와 함께 온 관경·재질·연결을 먼저 반영한 뒤 고른 방향으로 그린다.
+        ops.forEach((o) => {
+          if (o.op === 'bore') this.cmdBore = o.bore;
+          else if (o.op === 'material') this.cmdMaterial = o.material;
+          else if (o.op === 'conn') this.cmdConn = connOf({ conn: o.conn });
+          else if (o.op === 'nippleThread') this.cmdNippleThread = o.thread === 'one' ? 'one' : 'both';
+        });
+        this.updatePadInfo();
         this.padDraw(this.pending, meters);
         return;
       }
@@ -7357,11 +7392,30 @@ class App {
       return equipSeq[type];
     };
 
+    // 지금 커서에 **배관이 실제로 닿아 있을 때만** 직전 진행 방향(lastDirV)을 이어받는다 (v98).
+    // 예전에는 도면 다른 곳에 그린 배관의 방향을 그대로 받아, 아무것도 없는 새 시작점에서
+    // `위로 1000`을 치면 허공에 엘보가 붙었다 — 사용자 제보 `빈 시작점에서 1000 입력 시 뜬금없는 엘보`.
+    //  · 이번 명령에서 이미 그린 구간(prevDir)은 그대로 쓴다(연속 명령의 정상적인 꺾임).
+    //  · 그 밖에는 커서에 배관 끝(prevPipeEnd)이나 장비 접합면(노즐 끝·플랜지 면)이 닿아 있을 때만.
+    const dirAtCursor = () => {
+      const v = this.lastDirV;
+      if (!v) return null;
+      if (prevPipeEnd(cursor, v)) return v;
+      let atPort = false;
+      this.state.equipment.forEach((e) => {
+        if (atPort) return;
+        equipPorts(e).forEach((n) => {
+          if (Math.hypot(n.tip.x - cursor.x, n.tip.y - cursor.y, n.tip.z - cursor.z) <= 0.025) atPort = true;
+        });
+      });
+      return atPort ? v : null;
+    };
+
     const putEquip = (type, extra) => {
       const t = EQUIP_TYPES[type];
       void t;
       // 지금 커서에 들어오는 배관의 진행 방향 — 인라인 부속은 이 벡터로 3D 회전을 맞춘다.
-      const dv = prevDir || equipDir || this.lastDirV;
+      const dv = prevDir || equipDir || dirAtCursor();
       const dir = INLINE_TYPES.has(type) && dv
         ? [r3(dv.x), r3(dv.y), r3(dv.z)] : null;
       // bore — 밸브·피팅은 이 관경의 외경에 비례해 몸체·핸들 크기가 정해진다.
@@ -7516,7 +7570,7 @@ class App {
     // 한 구간을 그린다. 방향이 바뀌는 꼭짓점이면 엘보를 자동으로 앉힌다.
     let aborted = false;                      // 엘보로 이을 수 없는 꺾임 — 이 명령의 나머지 구간도 그리지 않는다
     const drawSegment = (v, meters) => {
-      const prevV = prevDir || this.lastDirV;
+      const prevV = prevDir || dirAtCursor();
       let face = 0;
       let fixed = false;
       let startAt = null;
@@ -7640,7 +7694,7 @@ class App {
         };
         // 조이스틱 45° — 직전 배관 방향을 그대로 이어받아 **바깥 45°** 로만 꺾는다 (v94).
         if (this.diag45 && op.pad && Math.abs(ang - Math.PI / 4) < 1e-6) {
-          const snap = this.outward45(prevDir || this.lastDirV, v);
+          const snap = this.outward45(prevDir || dirAtCursor(), v);
           if (snap) v = snap;
         }
         axis = h.axis;
@@ -7786,7 +7840,7 @@ class App {
         let eqType = op.type;
         if (op.type === 'elbow' && (op.deg === 45 || (this.diag45 && op.deg !== 90))) eqType = 'elbow45';
         // "엘보써서 위로 1000" — 다음 구간이 꺾이면 그 꼭짓점에 엘보를 앉힌다 (중복 방지)
-        if (isElbow && this.nextMoveOp(ops, i) && (prevDir || this.lastDirV)) {
+        if (isElbow && this.nextMoveOp(ops, i) && (prevDir || dirAtCursor())) {
           wantElbow = eqType;
           continue;
         }
@@ -11051,6 +11105,50 @@ class App {
       else if (act === 'rot3') {
         // 3축 회전 — 어떤 장비·부속이든 좌·우(yaw)·위·아래(pitch)·축(roll)으로 45°씩.
         const k = btn.dataset.k;
+        const dStep = Number(btn.dataset.d) || 0;
+        // ── 계기(압력계·온도계) — 배관 외벽을 따라 공전 (v98) ─────────────────
+        // 파이프에 매달린 계기는 제자리 중심 회전을 하면 니쁠·다이얼이 배관 속을 파고들었다.
+        // 좌·우와 위·아래는 **관 중심축 둘레를 따라 외벽에 0mm로 붙은 채 공전**하고,
+        // 축 회전(roll)은 다이얼 케이스만 제자리에서 돌린다(헤드 회전과 같은 값).
+        if (GAUGE_TYPES.has(spec.type)) {
+          if (k === 'reset') {
+            this.pushUndo('계기 자리 초기화');
+            delete spec.yaw; delete spec.pitch; delete spec.roll;
+            const ok = attachGaugeToPipe(this.state.pipes, spec);
+            this.refreshScene();
+            this.renderProps();
+            this.toast(ok ? '🌡️ 계기를 배관 외벽에 다시 맞췄습니다' : '붙일 배관을 찾지 못해 계기 자세만 초기화했습니다');
+            return;
+          }
+          if (k === 'roll') {
+            this.pushUndo('헤드(다이얼) 회전');
+            const next = norm180(norm180(spec.headRot) + dStep);
+            if (next) spec.headRot = next; else delete spec.headRot;
+            this.refreshScene();
+            this.renderProps();
+            this.toast(`🔄 헤드(다이얼) ${next}° — 니쁠·스템은 제자리`);
+            return;
+          }
+          // yaw · pitch → 관 축 둘레 공전. 위·아래는 반대 방향으로 돌려 네 방향이 모두 다르게 보이게 한다.
+          const deg = k === 'pitch' ? -dStep : dStep;
+          const moved = orbitGaugeOnPipe(this.state.pipes, spec, deg);
+          if (!moved) {
+            this.toast('배관에 붙은 계기만 공전할 수 있습니다 — 붙일 배관을 찾지 못했습니다', { type: 'err' });
+            return;
+          }
+          this.pushUndo('계기 공전');
+          // 공전 결과는 normal·위치에 남는다 — 각도 누적값은 비운다.
+          delete spec.yaw; delete spec.pitch;
+          this.refreshScene();
+          this.renderProps();
+          this.toast(`🌡️ 계기를 배관 외벽을 따라 ${Math.abs(dStep)}° 공전 — 니쁠 접합 0mm 유지`);
+          return;
+        }
+        // 양쪽이 배관·장비에 물린 인라인 부속은 제자리 회전하면 반대쪽 접합이 뜨거나 배관을 파고든다 (v98).
+        if ((k === 'yaw' || k === 'pitch') && this.matedFaceCount(spec) >= 2) {
+          this.toast('양쪽이 배관에 물려 있어 제자리 회전을 할 수 없습니다 — 유로 축(핸들) 회전을 쓰거나 빼낸 뒤 돌리세요', { type: 'err' });
+          return;
+        }
         this.pushUndo('3축 회전');
         // 회전 전에 '지금 닿아 있는 접속면'을 기억해 둔다 — 회전 뒤 그 자리에 다시 앉힌다.
         const anchor = this.connectionAnchor(spec);

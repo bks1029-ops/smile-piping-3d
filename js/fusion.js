@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen } from './store.js?v=97';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen } from './store.js?v=98';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -656,6 +656,56 @@ def build_vpump(comp, e, tag):
         made += 1
     tb = P(-0.01, 0.6, 0.125)
     if add_box(comp, tb[0], tb[1], tb[2], 0.12 * sx, 0.1 * sy, 0.08 * sz, rot, tag + '_TerminalBox'):
+        made += 1
+    return made
+
+
+def build_mpump(comp, e, tag):
+    """입형 다단 부스터 펌프 (v98) — 스테인리스 각관 받침 프레임 · 다단 스테이지 · 검은 모터
+    하부 양엄 흔입(IN)·토출(OUT)은 build_nozzles()가 equipNozzles() 자리에 그린다."""
+    made = 0
+    sx, sy, sz = _scaled(e, 0.62, 1.15, 0.52)
+    rot = e.get('rot', 0)
+
+    def P(lx, ly, lz):
+        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
+
+    # ① 받침 프레임 — 다리 4 + 상부 사각 링
+    for sxg in (-1, 1):
+        for szg in (-1, 1):
+            p = P(sxg * 0.26, 0.10, szg * 0.21)
+            if add_box(comp, p[0], p[1], p[2], 0.042 * sx, 0.20 * sy, 0.042 * sz, rot, '%s_Leg%d%d' % (tag, sxg, szg)):
+                made += 1
+    for szg in (-1, 1):
+        p = P(0, 0.22, szg * 0.21)
+        if add_box(comp, p[0], p[1], p[2], 0.56 * sx, 0.04 * sy, 0.042 * sz, rot, '%s_RailX%d' % (tag, szg)):
+            made += 1
+    for sxg in (-1, 1):
+        p = P(sxg * 0.26, 0.22, 0)
+        if add_box(comp, p[0], p[1], p[2], 0.042 * sx, 0.04 * sy, 0.40 * sz, rot, '%s_RailZ%d' % (tag, sxg)):
+            made += 1
+    # ② 펌프 받침 판 · 다단 스테이지 5단 · 상단 커버
+    p = P(0, 0.254, 0)
+    if add_box(comp, p[0], p[1], p[2], 0.24 * sx, 0.028 * sy, 0.24 * sz, rot, tag + '_Pad'):
+        made += 1
+    if add_cylinder(comp, P(0, 0.27, 0), P(0, 0.37, 0), 0.105 * sx, tag + '_StageBase'):
+        made += 1
+    for i in range(5):
+        y0 = 0.38 + i * 0.046
+        if add_cylinder(comp, P(0, y0, 0), P(0, y0 + 0.042, 0), 0.095 * sx, '%s_Stage%d' % (tag, i + 1)):
+            made += 1
+    if add_cylinder(comp, P(0, 0.61, 0), P(0, 0.66, 0), 0.10 * sx, tag + '_StageTop'):
+        made += 1
+    # ③ 모터 브래킷 · 모터 · 팬 카울
+    if add_cylinder(comp, P(0, 0.66, 0), P(0, 0.72, 0), 0.075 * sx, tag + '_Bracket'):
+        made += 1
+    if add_cylinder(comp, P(0, 0.72, 0), P(0, 1.08, 0), 0.095 * sx, tag + '_Motor'):
+        made += 1
+    if add_cylinder(comp, P(0, 1.08, 0), P(0, 1.14, 0), 0.09 * sx, tag + '_FanCowl'):
+        made += 1
+    # ④ 단자함
+    p = P(0, 0.86, 0.115)
+    if add_box(comp, p[0], p[1], p[2], 0.10 * sx, 0.075 * sy, 0.07 * sz, rot, tag + '_TerminalBox'):
         made += 1
     return made
 
@@ -1316,6 +1366,7 @@ def build(comp, scene, report):
         'hx': build_heat_exchanger,
         'pump': build_pump,
         'vpump': build_vpump,
+        'mpump': build_mpump,
         'tank': build_tank,
         'stank': build_storage_tank,
         'rtank': build_rect_tank,
