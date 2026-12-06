@@ -374,6 +374,8 @@ def run(pw, browser):
         ('엘보 15A', {'types': ['elbow', 'elbow45'], 'type': 'elbow', 'conn': 'none'}),
         ('볼밸브 15A', {'types': ['ball'], 'type': 'ball', 'conn': 'flange'}),
         ('게이트밸브 15A', {'types': ['valve'], 'type': 'valve', 'conn': 'flange'}),
+        ('레듀샤 15A→50A', {'types': ['reducer'], 'type': 'reducer', 'conn': 'none'}),
+        ('유니온 15A', {'types': ['union'], 'type': 'union', 'conn': 'forged'}),
     ):
         ids2 = build_stack(page, cfg)
         anc2 = page.evaluate(ANCHOR, ids2)
@@ -384,7 +386,7 @@ def run(pw, browser):
                           'before': st2[0]['near'], 'after': st2[-1]['near'],
                           'center': [st2[0]['fitCenter'], st2[-1]['fitCenter']]}
         check(f'④ {name} — 니쁠 위에 0mm로 앉는다 (회전 전)',
-              st2[0]['near']['d'] <= 0.0015 and ids2['bore'] == '15A'
+              st2[0]['near']['d'] <= 0.0015 and ids2['nipBore'] == '15A'
               and anc2['toNipTop'] <= 0.001,
               json.dumps({'near': st2[0]['near'], 'bore': ids2['bore'], 'anchor': anc2}, ensure_ascii=False))
         check(f'④ {name} — 8단계 회전에도 니쁠 윗면 0mm (최대 %.1fmm)' % (nw * 1000),
