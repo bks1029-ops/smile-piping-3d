@@ -12,6 +12,7 @@
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
 | 결과물 | `downloads/easypipe-v1.0.11.apk` · `/workspace/downloads/이지배관-v1.0.11.apk`·`.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
+| 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
 
 ## 빌드
@@ -88,7 +89,7 @@ LD_LIBRARY_PATH=/workspace/projects/smile-piping-3d/.pwlibs:/workspace/.libs/x86
 1. `app/build.gradle.kts`의 `versionCode`를 +1, `versionName`을 새 값으로.
 2. 웹 `?v=` 캐시 버스터를 한 단계 올리고(`index.html`, `js/*.js`) 웹 검증을 통과시킨다.
 3. `bundleRelease`(스토어) + `assembleRelease`(저장소 배포). 같은 키로 서명되어 기존 앱 위에 설치된다.
-4. `download.html`·`downloads/`·이 문서·`docs/version-log.md`를 갱신하고 커밋·푸시한다.
+4. `download.html`·`version.json`·`downloads/`·이 문서·`docs/version-log.md`를 갱신하고 커밋·푸시한다.
 
 ## 런처 아이콘
 
