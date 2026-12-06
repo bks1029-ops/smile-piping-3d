@@ -1,0 +1,108 @@
+# 이지배관 — 안드로이드 앱 (AAB · APK)
+
+`projects/smile-piping-3d/`의 웹앱을 그대로 안에 담아 띄우는 안드로이드 앱이다. 별도 서버 없이
+앱 안의 애셋으로 돌아가고, 사진첩·인쇄·파일 저장·음성 명령만 네이티브로 연결했다.
+
+| 항목 | 값 |
+| --- | --- |
+| 앱 이름 | 이지배관 |
+| 패키지(applicationId) | `com.smile.easypipe` |
+| 최신 버전 | **versionCode `12` · versionName `1.0.11`** (2026-12-06) |
+| SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
+| 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
+| 결과물 | `downloads/easypipe-v1.0.11.apk` · `/workspace/downloads/이지배관-v1.0.11.apk`·`.aab` |
+| 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
+| 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
+
+## 빌드
+
+```bash
+export JAVA_HOME=/workspace/.cache/android-build/jdk-17.0.21.1+2
+export ANDROID_HOME=/workspace/.cache/android-build/sdk
+export GRADLE_USER_HOME=/workspace/.cache/android-build/gradle-home
+cd projects/smile-piping-3d/android-app
+/workspace/.cache/android-build/gradle-8.4/bin/gradle bundleRelease assembleRelease --no-daemon
+```
+
+- 산출물: `app/build/outputs/bundle/release/app-release.aab`, `app/build/outputs/apk/release/app-release.apk`
+- `preBuild`의 `syncWebAssets`가 `projects/smile-piping-3d/`의 `index.html · favicon.svg · css/ · js/ ·
+  vendor/`를 `app/src/main/assets/`로 복사한다. **웹앱을 고치고 다시 빌드하면 앱에도 그대로 반영**된다.
+- 빌드 뒤 확인: `apksigner verify -v`(v2 서명), `aapt2 dump badging`(versionCode/Name),
+  APK `assets/js/*.js`에 새 `?v=`가 들어갔는지.
+
+## 서명 키 (잃어버리면 업데이트 불가)
+
+- 키스토어: `android-app/.signing/easypipe-release.jks` (PKCS12, 별칭 `easypipe-release`, 유효 2054-04-17)
+- 비밀번호·경로: `android-app/keystore.properties` (권한 600, `.gitignore`로 git 제외)
+- 인증서 SHA-256: `89:51:9B:CA:62:28:86:FD:2F:F2:93:46:DF:5B:25:FB:16:A7:25:EC:7E:6A:70:D6:B0:19:93:2E:3C:25:0F:86`
+- **이 두 파일은 반드시 따로 백업한다.** 잃어버리면 같은 앱으로 다시 업데이트를 올릴 수 없다.
+
+## 네이티브 연동 (`app/src/main/java/com/smile/easypipe/MainActivity.kt`)
+
+1. **사진첩 바로 열기** — `<input type="file" accept="image/*">`를 감지해 Android Photo Picker
+   (`PickVisualMedia` / `PickMultipleVisualMedia`, 최대 10장)를 연다. `.json` 등은 `ACTION_OPEN_DOCUMENT`.
+2. **인쇄 / PDF 저장** — `window.print()`를 가로채 `PrintManager` + `createPrintDocumentAdapter("이지배관_도면")`,
+   #ppOrient에 맞춰 A4 가로/세로를 지정한다.
+3. **파일 저장** — `a[download]`(blob:/data:)로 내리는 PNG·JSON·`.py`·`.obj`를 JS 브리지가 base64로 받아
+   `Downloads` 폴더에 저장한다(Android 10+ MediaStore, 9 이하 저장소 권한).
+4. **음성 명령** — 🎤 버튼이 안드로이드 음성 인식(ko-KR)을 열고 인식 문장을 `runCommandLine()`으로 실행한다.
+5. 그 밖에: 뒤로가기 = 웹앱 창 닫기 → 앱 종료, 화면 회전 시 WebView 재생성 방지, edge-to-edge 처리,
+   앱 전환 시 도면 즉시 저장(`flushPendingSave`).
+
+## 릴리스 이력
+
+| 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
+| --- | --- | --- | --- | --- |
+| **1.0.11** | **12** | 2026-12-06 | 5,561,352 B | 엔드캡 표준 규격·실물 형상, 단조 티 T자·돌출 0, 티 몸통 탭 = 설정창 (웹 v99) |
+| 1.0.10 | 11 | 2026-12-05 | 5,549,900 B | 입형 다단 부스터 펌프, `150a 1000` 방향, 빈 시작점 엘보, 티 기본 일반 용접, 계기 외벽 공전 (웹 v98) |
+| 1.0.9 | 10 | 2026-12-03 | 5,532,000 B | 플렉시블 조인트 기본형·표준 면간거리 (웹 v97) |
+| 1.0.8 | 9 | 2026-12-01 | 5,525,568 B | 니쁠(장니플) 100mm·양/편나사, 온도계 다이얼 밀착 (웹 v96) — **플레이스토어 제출본** |
+| 1.0.7 | 8 | 2026-12-01 | 5,512,624 B | 계기 축소·헤드 회전, 단조밸브, 안전밸브 토출 (웹 v95) |
+| 1.0.6 | 7 | 2026-12-01 | 5,494,656 B | 45° 조이스틱, 엘보 커서, 소켓→단조, 압력계/온도계 분리 (웹 v94) |
+
+## 플레이스토어 상태 (2026-12-06 기준)
+
+- `SMILEENG` 조직 계정(`bks1029@gmail.com`), 앱 ID `4974919374632976076`,
+  주소 `https://play.google.com/store/apps/details?id=com.smile.easypipe`.
+- 2026-12-02 **v1.0.8(versionCode 9)을 프로덕션 178개국 전체 출시로 제출**했고, 12-05까지 `검토 중`이었다.
+  승인이 오면 자동 공개되며, 그 뒤 **v1.0.11 AAB를 스토어에 올려 최신화**해야 한다.
+- 수익화(2026-12-02 확정): AdMob 보상형 광고 보고 무료 인쇄·내보내기 + 광고 제거 월정액(월 4,900원,
+  Google Play Billing). 앱 등록 뒤 구독 상품 생성·`광고 포함: 예` 전환이 남아 있다.
+
+## 검증 스크립트
+
+| 스크립트 | 내용 |
+| --- | --- |
+| `../tools/verify-v99.py` | 웹 v99: 캡 규격·밀착, 단조 티 형상·회전, 티 탭 → 설정창 (34항목) |
+| `../tools/verify-v98.py` | v98 회귀: mpump·명령·계기 공전·티 연결 (39항목) |
+| `../tools/verify-download.py` | download.html·APK 링크·문구 (로컬+라이브) |
+| `android-app/tools/test_native_bridge.py` | MainActivity JS shim ↔ 웹앱 저장·인쇄·음성 호출 |
+
+```bash
+LD_LIBRARY_PATH=/workspace/projects/smile-piping-3d/.pwlibs:/workspace/.libs/x86_64-linux-gnu:/workspace/.libs/usr/lib/x86_64-linux-gnu \
+  python3 tools/verify-v99.py
+```
+
+## 버전 올려 다시 올릴 때
+
+1. `app/build.gradle.kts`의 `versionCode`를 +1, `versionName`을 새 값으로.
+2. 웹 `?v=` 캐시 버스터를 한 단계 올리고(`index.html`, `js/*.js`) 웹 검증을 통과시킨다.
+3. `bundleRelease`(스토어) + `assembleRelease`(저장소 배포). 같은 키로 서명되어 기존 앱 위에 설치된다.
+4. `download.html`·`downloads/`·이 문서·`docs/version-log.md`를 갱신하고 커밋·푸시한다.
+
+## 런처 아이콘
+
+확정 시안은 `../play-store-assets/icon-opt-3.png`(512×512, 다크 + 골드·스틸 플랜지 엘보)이고,
+`../play-store-assets/icon-512.png`가 스토어 등록용 원본이다.
+
+- `mipmap-*/ic_launcher.png` — 둥근사각 배경(adaptive 미지원 런처용)
+- `mipmap-*/ic_launcher_round.png` — 원형
+- `mipmap-*/ic_launcher_foreground.png` — adaptive 전경 108dp
+- `mipmap-*/ic_launcher_monochrome.png` — 테마 아이콘용 단색 글리프
+- `mipmap-anydpi-v26/ic_launcher.xml` · `ic_launcher_round.xml` — 배경 `@color/ic_launcher_background`(#0D1014)
+
+## 스토어 자료 (`store/`)
+
+- `icon-512.png`, `feature-graphic-1024x500.png`, `screenshots/01~05-*.png`(1080×1920)
+- `play-store-checklist.md` — 등록 절차·문구·데이터 보안 답변
+- 개인정보처리방침: 저장소 루트 `../privacy.html` → https://bks1029-ops.github.io/smile-piping-3d/privacy.html

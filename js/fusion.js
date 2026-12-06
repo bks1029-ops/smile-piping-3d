@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen } from './store.js?v=98';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen } from './store.js?v=99';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -291,6 +291,13 @@ TEE_C = {
     '50A': 0.0635, '65A': 0.0762, '80A': 0.0857, '100A': 0.1048, '125A': 0.1238,
     '150A': 0.1429, '200A': 0.1778, '250A': 0.2159, '300A': 0.2540, '350A': 0.2794,
     '400A': 0.3048, '450A': 0.3429, '500A': 0.3810, '550A': 0.4191, '600A': 0.4318,
+}
+# 엔드캡 전체 길이 E(m) — KS B 1522 / ASME B16.9 (store.js CAP_DIMS와 같은 값, v99)
+CAP_DIMS = {
+    '15A': 0.025, '20A': 0.025, '25A': 0.038, '32A': 0.038, '40A': 0.038,
+    '50A': 0.038, '65A': 0.038, '80A': 0.051, '100A': 0.064, '125A': 0.076,
+    '150A': 0.089, '200A': 0.102, '250A': 0.127, '300A': 0.152, '350A': 0.165,
+    '400A': 0.178, '450A': 0.203, '500A': 0.216, '550A': 0.229, '600A': 0.254,
 }
 # 이경 티 분기 중심~끝 M — ASME B16.9 Table 6.1-8 (store.js TEE_M과 같은 값)
 TEE_M = {
@@ -924,6 +931,24 @@ def _bore(b, default):
     return BORES.get(b, default)
 
 
+def forged_port_boss(comp, e, tag, pos, axis, face_len, r, suffix=''):
+    """단조(소켓·나사식) 포트 칼라 — **접합면 안쪽([pos-Lc, pos])에만** 앉는다 (v99).
+    웹앱 builders.js forgedPortCollar와 같은 규칙 — 바깥 돌출 0mm라 회전해도 니쁠을 파고들지 않는다."""
+    made = 0
+    ax = _norm(axis)
+    Lc = max(0.004, min(face_len * 0.42, r * 2.4, 0.030))
+
+    def P(t):
+        return local_to_world(e, (pos[0] + ax[0] * t, pos[1] + ax[1] * t, pos[2] + ax[2] * t))
+
+    if add_cylinder(comp, P(-Lc), P(0.0), r * 1.20, tag + '_Collar' + suffix):
+        made += 1
+    lip = max(0.0025, Lc * 0.20)
+    if add_cylinder(comp, P(-lip), P(0.0), r * 1.26, tag + '_Lip' + suffix):
+        made += 1
+    return made
+
+
 def build_tee(comp, e, tag):
     """티 분기관 — 주배관 1차 관경 + 분기 2차 관경 (분기 노즐 지름 반영)"""
     made = 0
@@ -950,9 +975,10 @@ def build_tee(comp, e, tag):
     if add_cylinder(comp, P(0, 0, 0), P(0, branch, 0), r2, tag + '_Branch'):
         made += 1
     if forged(e):
-        made += socket_boss(comp, e, tag, (-L / 2, 0, 0), (-1, 0, 0), r1)
-        made += socket_boss(comp, e, tag, (L / 2, 0, 0), (1, 0, 0), r1)
-        made += socket_boss(comp, e, tag, (0, branch, 0), (0, 1, 0), r2)
+        # 단조 티(ASME B16.11) — 3방향에만, 접합면 안쪽에만 앉는 소켓 칼라 (v99)
+        made += forged_port_boss(comp, e, tag, (-L / 2, 0, 0), (-1, 0, 0), L / 2, r1, 'A')
+        made += forged_port_boss(comp, e, tag, (L / 2, 0, 0), (1, 0, 0), L / 2, r1, 'B')
+        made += forged_port_boss(comp, e, tag, (0, branch, 0), (0, 1, 0), branch, r2, 'C')
     elif add_cylinder(comp, P(0, branch, 0), P(0, branch + 0.03, 0), r2 * 1.4, tag + '_BranchFlange'):
         made += 1
     return made
@@ -1063,20 +1089,34 @@ def build_elbow45(comp, e, tag):
 
 
 def build_cap(comp, e, tag):
-    """엔드캡 — 원통 몸체 + 돔 마감"""
+    """엔드캡 — 직관 스커트 + 2:1 반타원 경판. v99 실치수(외경 = 배관 외경, 길이 E)."""
     made = 0
-    sx, sy, sz = _scaled(e, 0.148, 0.11, 0.11)
-    rs = (sy + sz) / 2.0
+    bore = e.get('bore') or '100A'
+    r = _bore(bore, 0.1143) / 2.0
+    E = float(e.get('w') or CAP_DIMS.get(bore, 0.064))
+    hd = min(r * 0.5, E * 0.5)
+    skirt = max(0.004, E - hd)
+    x0 = -E / 2.0                                  # 입구 끝면 = 접합면
 
-    def P(lx, ly, lz):
-        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
+    def P(lx):
+        return local_to_world(e, (lx, 0.0, 0.0))
 
-    if add_cylinder(comp, P(-0.058, 0, 0), P(0.018, 0, 0), 0.055 * rs, tag + '_Body'):
+    if add_cylinder(comp, P(x0), P(x0 + skirt), r, tag + '_Skirt'):
         made += 1
-    if add_cylinder(comp, P(0.018, 0, 0), P(0.05, 0, 0), 0.04 * rs, tag + '_Dome'):
-        made += 1
+    # 돔은 원통 3단으로 근사한다(퓨전 스크립트의 원통 프리미티브 한계).
+    steps = 3
+    for i in range(steps):
+        t0 = float(i) / steps
+        t1 = float(i + 1) / steps
+        rr = r * math.sqrt(max(0.02, 1.0 - t0 * t0))
+        if add_cylinder(comp, P(x0 + skirt + hd * t0), P(x0 + skirt + hd * t1), rr,
+                        '%s_Dome%d' % (tag, i)):
+            made += 1
     if forged(e):
-        made += socket_boss(comp, e, tag, (-0.058, 0, 0), (-1, 0, 0), 0.055 * rs, (sx, sy, sz))
+        # 단조형 — 입구 보강 칼라만 접합면 안쪽에 앉힌다(밖으로 돌출 0)
+        Lc = min(E * 0.30, max(0.008, r * 0.55))
+        if add_cylinder(comp, P(x0), P(x0 + Lc), r * 1.12, tag + '_Collar'):
+            made += 1
     return made
 
 

@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen } from './store.js?v=98';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims } from './store.js?v=99';
 
 const geoCache = new Map();
 const matCache = new Map();
@@ -1187,12 +1187,48 @@ function buildElbow(spec) {
   return g;
 }
 
+// ── 단조 티 포트 칼라 — 접합면 안쪽에만 앉는 두꺼운 소켓 림 (v99) ──────────────
+// 2026-12-06 사용자 캡처: 15A 단조 티가 십자(+) 모양으로 보이고, 회전하면 니쁠을 깊게
+// 파고들었다. 원인은 socketBoss가 접합면 바깥으로 39mm, 안쪽으로 65mm까지 뻗어 소구경 티
+// (L 50.8mm)의 중심을 넘어 반대편 다리처럼 튀어나온 것이다.
+//  · pos = 접합면 중심, axis = 배관이 나가는 바깥 방향, faceLen = 중심~그 끝 거리
+//  · 칼라는 [pos - Lc, pos] 안에만 그린다 → 바깥 돌출 0mm, 인접 니쁠·배관 침범 없음.
+//  · 지름은 관경(r)에 비례 — 15A는 14mm, 100A는 30mm 길이의 두꺼운 소켓 림.
+function forgedPortCollar(parent, pos, axis, faceLen, r, bodyMat, rimMat) {
+  const ax = new THREE.Vector3(axis[0], axis[1], axis[2]);
+  if (ax.lengthSq() < 1e-9) ax.set(1, 0, 0);
+  ax.normalize();
+  const base = new THREE.Vector3(pos[0], pos[1], pos[2]);
+  const qY = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), ax);
+  const put = (mesh, t) => {
+    mesh.position.copy(base).addScaledVector(ax, t);
+    mesh.quaternion.copy(qY);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+  const Lc = Math.max(0.004, Math.min(faceLen * 0.42, r * 2.4, 0.030));
+  // ① 두꺼운 소켓 칼라 — 바깥면이 정확히 접합면(pos)에 앉는다(돌출 0)
+  put(new THREE.Mesh(cyl(r * 1.20, Lc, 24), bodyMat), -Lc / 2);
+  // ② 접합면 바로 안쪽의 살짝 더 두꺼운 소켓 입구(모따기 느낌)
+  const lip = Math.max(0.0025, Lc * 0.20);
+  put(new THREE.Mesh(cyl(r * 1.26, lip, 24), bodyMat), -lip / 2);
+  // ③ 칼라 안쪽 경계 홈 — 단조 몸통과 칼라가 만나는 자리
+  const seam = Math.max(0.002, Lc * 0.18);
+  put(new THREE.Mesh(cyl(r * 1.08, seam, 20), rimMat), -Lc + seam / 2 + Math.max(0.0006, Lc * 0.04));
+  return Lc;
+}
+
 // ── 티 분기관 (주배관 1차 관경 + 분기 2차 관경) ──────────
 // spec.bore1(주배관) · spec.bore2(분기)의 실제 외경으로 주배관·분기 노즐 지름을 그린다.
 function buildTee(spec) {
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.4, 0.8);
+  const forged = isForged(spec);
+  // 단조 티는 ASME B16.11 단조/흑철 톤 — 사용자가 고른 어두운 색은 그대로 살린다.
+  const bodyMat = forged ? forgedBodyMat(spec) : MAT(spec.color, 0.4, 0.8);
   const beadMat = MAT(shade(spec.color, 0.82), 0.5, 0.7);
+  const darkMat = MAT('#20252b', 0.68, 0.42);
   const b1 = spec.bore1 || '100A';
   const b2 = spec.bore2 || b1;
   const r1 = boreOd(b1) / 2;
@@ -1208,14 +1244,16 @@ function buildTee(spec) {
   const B = teeBranch(spec);
   const end = [B[0] * branchH, B[1] * branchH, B[2] * branchH];
 
-  add(g, cyl(r1, L, 24), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2); // 주배관 (1차)
-  add(g, sphere(r1 * 1.1, 20), bodyMat, 0, 0, 0); // 분기 목
-  addTube(g, [0, 0, 0], end, r2, bodyMat, 22);   // 분기관 (2차) — 이경이면 실제 외경으로
-  if (isForged(spec)) {
-    // 단조형 — 분기·양단 모두 소켓 보스 (플랜지 원판 없음)
-    socketBoss(g, [-L / 2, 0, 0], [-1, 0, 0], r1, bodyMat, beadMat);
-    socketBoss(g, [L / 2, 0, 0], [1, 0, 0], r1, bodyMat, beadMat);
-    socketBoss(g, end, B, r2, bodyMat, beadMat);
+  add(g, cyl(r1, L, 28), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2); // 주배관 (1차)
+  // 분기 목 — 단조는 주물 크라운이 살짝 불룩하고, 용접형은 기존 그대로
+  add(g, sphere(forged ? Math.max(r1, r2) * 1.06 : r1 * 1.1, 20), bodyMat, 0, 0, 0);
+  addTube(g, [0, 0, 0], end, r2, bodyMat, forged ? 26 : 22);   // 분기관 (2차) — 이경이면 실제 외경으로
+  if (forged) {
+    // 단조형(ASME B16.11) — **주배관 양끝(-L/2·+L/2)과 분기 끝(end) 3방향에만** 관경에 비례한
+    // 두꺼운 소켓 칼라. 4번째 다리·십자 모양은 없다(칼라는 모두 접합면 안쪽에 앉는다).
+    forgedPortCollar(g, [-L / 2, 0, 0], [-1, 0, 0], L / 2, r1, bodyMat, darkMat);
+    forgedPortCollar(g, [L / 2, 0, 0], [1, 0, 0], L / 2, r1, bodyMat, darkMat);
+    forgedPortCollar(g, end, B, branchH, r2, bodyMat, darkMat);
   } else {
     // 분기 플랜지 — **사용자가 '플랜지'를 직접 고른 경우에만** 분기 축에 수직인 얇은 원판.
     // 기본(선택안함 = 일반 용접)은 매끈한 맞대기 끝단이라 판이 없다 (v98 — 사용자 "티는 왜 플렌지가 붙어있어?").
@@ -1335,23 +1373,45 @@ function buildElbow45(spec) {
   return g;
 }
 
-// ── 엔드캡 (배관 끝단 마감 · 용접 캡) ─────────────────────
+// ── 엔드캡 (배관 끝단 마감 · 용접 캡) — v99 실물 형상 ───────────────────────
+// KS B 1522 / ASME B16.9 캡 그대로: **짧은 직관 스커트 + 2:1 반타원 돔 경판**.
+//  · 로컬 X축 = 유로 축. **입구 끝면이 정확히 -w/2, 돔 꼭대기가 정확히 +w/2**에 앉는다.
+//    (예전엔 고정 크기 메시라 접합면 ±w/2와 16mm 어긋나 캡·니쁠이 공중에 떴다)
+//  · 외경 = 배관 외경(boreOd) — 150A 배관에는 Ø165.2mm 캡이, 15A에는 Ø21.7mm 캡이 붙는다.
+//  · 불필요하게 튀어나온 육각 렌치 자리·떠 있는 소켓 보스는 없앴다. 단조형만 **입구 쪽
+//    보강 칼라**를 접합면 안쪽에 짧게 두른다(밖으로 0mm 돌출).
 function buildCap(spec) {
   const g = new THREE.Group();
+  const dims = capDims(spec.bore);
+  const E = Math.max(0.012, Number(spec.w) || dims.E);        // 전체 길이(입구 끝면 ~ 돔 꼭대기)
+  const od = Math.max(0.012, Number(spec.h) || dims.od);      // 외경 = 배관 외경
+  const r = od / 2;
   const bodyMat = MAT(spec.color, 0.4, 0.8);
   const beadMat = MAT(shade(spec.color, 0.82), 0.5, 0.7);
-  const r = 0.055;
+  const x0 = -E / 2;                                          // 입구 끝면 = 접합면
+  // 2:1 반타원 경판 깊이 = 반지름의 절반 — 단, 뒤쪽 반구가 입구면을 넘지 않게 길이의 50%까지
+  const hd = Math.min(r * 0.5, E * 0.5);
+  const skirt = Math.max(0.004, E - hd);
 
-  add(g, cyl(r, 0.075, 26), bodyMat, -0.02, 0, 0, 0, 0, Math.PI / 2);
-  const dome = add(g, sphere(r, 20), bodyMat, 0.018, 0, 0);
-  dome.scale.set(0.72, 1, 1);
+  // ① 직관 스커트 — 입구 끝면에서 돔 어깨까지, 배관과 같은 외경
+  add(g, cyl(r, skirt, 32), bodyMat, x0 + skirt / 2, 0, 0, 0, 0, Math.PI / 2);
+  // ② 돔 경판 — 반지름 r 구를 축 방향으로 hd/r 만큼 눌러 꼭대기 = +E/2
+  const dome = add(g, sphere(r, 30), bodyMat, x0 + skirt, 0, 0);
+  dome.scale.set(hd / r, 1, 1);
+  // ③ 입구 안쪽 — 캡을 열어 봤을 때 보이는 어두운 속(배관이 물리면 가려진다)
+  const bv = Math.min(0.004, E * 0.14);
+  const bore = add(g, cyl2(r * 0.995, r * 0.90, bv, 32), MAT('#1a2026', 0.9, 0.2), x0 + bv / 2 + 0.0012, 0, 0, 0, 0, Math.PI / 2);
+  bore.receiveShadow = true;
+
   if (isForged(spec)) {
-    socketBoss(g, [-0.058, 0, 0], [-1, 0, 0], r, bodyMat, beadMat, { collar: 1.3, hex: 1.42, neck: 1.06 });
-  } else {
-    add(g, cyl(r * 0.7, 0.03, 6), beadMat, -0.075, 0, 0, 0, 0, Math.PI / 2);   // 렌치 자리
+    // 단조(소켓·나사식) 캡 — 입구 보강 칼라만 접합면 **안쪽**에 앉힌다(밖으로 돌출 0).
+    const Lc = Math.min(E * 0.30, Math.max(0.008, r * 0.55));
+    add(g, cyl(r * 1.12, Lc, 30), bodyMat, x0 + Lc / 2, 0, 0, 0, 0, Math.PI / 2);
+    add(g, cyl(r * 1.16, Math.max(0.003, Lc * 0.22), 30), bodyMat, x0 + Lc * 0.11, 0, 0, 0, 0, Math.PI / 2);
+    const seam = add(g, torus(r * 1.09, Math.max(0.0012, r * 0.03)), beadMat, x0 + Lc, 0, 0);
+    seam.rotation.y = Math.PI / 2;
   }
-
-  g.scale.set(spec.w / 0.148, spec.h / 0.11, spec.d / 0.11);
+  // 형상은 로컬 m 그대로 — spec.w/spec.h가 표준값(applyCapSize)이라 배율을 따로 주지 않는다.
   return g;
 }
 

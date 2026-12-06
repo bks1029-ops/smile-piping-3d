@@ -217,6 +217,42 @@ export function applyFlexibleSize(spec) {
   return spec;
 }
 
+// ── 엔드캡(용접 캡) 표준 치수 (v99) ───────────────────────────────────────────
+// KS B 1522 / ASME B16.9 — 캡은 **외경 = 배관 외경**, 전체 길이 E(입구 끝면 ~ 돔 꼭대기).
+//  · 예전 buildCap은 관경과 무관하게 Ø110mm·길이 148mm 고정으로 그려서 150A 배관에는 작은
+//    캡이, 15A 배관에는 배보다 큰 캡이 붙었고, 메시 끝면(±0.0576m)과 접합면(±w/2=±0.074m)이
+//    16mm 어긋나 배관 끝과 캡 위 니쁠이 모두 공중에 떠 있었다(2026-12-06 사용자 캡처).
+//  · 값은 ASME B16.9 Table 10 (Cap, Length E): 15A 25 · 25A 38 · 50A 38 · 65A 38 · 80A 51 ·
+//    100A 64 · 125A 76 · 150A 89 · 200A 102 · 250A 127 · 300A 152 · 400A 178 · 600A 254mm
+export const CAP_DIMS = {
+  '15A': 0.025, '20A': 0.025, '25A': 0.038, '32A': 0.038, '40A': 0.038,
+  '50A': 0.038, '65A': 0.038, '80A': 0.051, '100A': 0.064, '125A': 0.076,
+  '150A': 0.089, '200A': 0.102, '250A': 0.127, '300A': 0.152, '350A': 0.165,
+  '400A': 0.178, '450A': 0.203, '500A': 0.216, '550A': 0.229, '600A': 0.254,
+};
+
+// 관경별 캡 외경·길이 — builders.js(3D)·fusion.js(Fusion 360)·applyCapSize가 같은 값을 쓴다.
+export function capDims(bore) {
+  const b = BORES[bore] ? bore : SIZE_REF_BORE;
+  const od = round3(boreOd(b));
+  const E = CAP_DIMS[b] || round3(Math.min(0.254, Math.max(0.025, od * 0.42)));
+  return { bore: b, E, od, r: round3(od / 2) };
+}
+
+// 캡 치수를 정본으로 다시 잡는다 — makeEquipment·applyBoreSize·normalizeState 공통.
+//  · w = 표준 전체 길이 E — 양 끝면(-w/2 입구, +w/2 돔 꼭대기)이 곧 접합면이다.
+//  · h = d = 배관 외경 — 150A 캡은 Ø165.2mm, 15A 캡은 Ø21.7mm.
+export function applyCapSize(spec) {
+  if (!spec) return spec;
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const dims = capDims(bore);
+  spec.bore = bore;
+  spec.w = dims.E;
+  spec.h = dims.od;
+  spec.d = dims.od;
+  return spec;
+}
+
 // 니쁠 굵기(m) — 달린 배관 관경의 외경 그대로.
 export function nippleOd(bore) {
   return round3(boreOd(bore));
@@ -264,6 +300,8 @@ export function applyBoreSize(spec) {
   if (spec.type === 'nipple') return applyNippleSize(spec);
   // 플렉시블 조인트 — 관경별 표준 면간거리 + KS 10K 플랜지 크기 (v97)
   if (spec.type === 'bellows') return applyFlexibleSize(spec);
+  // 캡 — 관경별 외경·표준 길이 E (v99)
+  if (spec.type === 'cap') return applyCapSize(spec);
   spec.w = round3(t.defaults.w * bs.plan);
   // 플랜지 — 판 두께(w)와 접시 외경(h·d)을 KS 10K 표 그대로 잡는다
   //  (100A 210mm > 80A 185mm, 두께는 14~22mm). 접합면 ±w/2가 곧 판의 바깥면이다.
@@ -581,9 +619,10 @@ export const EQUIP_TYPES = {
     cat: 'fitting', label: '45° 엘보', short: 'E45', bore: '100A',
     defaults: { w: 0.0635, h: 0.12, d: 0.12 }, color: '#c9d0d6',
   },
+  // 캡 — v99부터 관경별 **표준 외경·길이 E**로 그린다(applyCapSize). defaults는 100A(Ø114.3 · E 64mm).
   cap: {
     cat: 'fitting', label: '캡 (엔드캡·마개)', short: 'CP',
-    defaults: { w: 0.148, h: 0.11, d: 0.11 }, color: '#c9d0d6',
+    defaults: { w: 0.064, h: 0.1143, d: 0.1143 }, color: '#c9d0d6',
   },
   union: {
     cat: 'fitting', label: '유니온 (소켓)', short: 'UN',
@@ -1053,6 +1092,8 @@ export function makeEquipment(type, opts) {
   }
   // 플렉시블 조인트 — 면간거리 표준값·플랜지 크기(KS 10K)로 다시 잡는다 (v97)
   if (type === 'bellows') applyFlexibleSize(spec);
+  // 캡 — 관경별 외경·표준 전체 길이 E로 다시 잡는다 (v99)
+  if (type === 'cap') applyCapSize(spec);
   return spec;
 }
 
@@ -2165,14 +2206,41 @@ export function teePorts(spec) {
 }
 
 // 장비·부속의 접속구 — 노즐이 있는 장비는 노즐, 티는 직진 양끝 + 분기 끝,
-// 플랜지로 체결하는 부속(밸브·신축관·유량계·플랜지)은 **양쪽 플랜지 접합면**이다.
+// 캡은 입구·돔 꼭대기 두 면, 플랜지로 체결하는 부속(밸브·신축관·유량계·플랜지)은 **양쪽 플랜지 접합면**이다.
 export function equipPorts(spec) {
   if (!spec) return [];
   if (spec.type === 'tee') return teePorts(spec);
+  // 캡 — 입구(faceA)와 돔 꼭대기(faceB)가 접합면이다(v99). 이 면이 있어야 캡 위에 니쁠·배관을
+  // 앉힐 때 가까운 **배관 끝(캡 속)** 이 아니라 돔 꼭대기에 정확히 붙는다.
+  if (spec.type === 'cap') return capPorts(spec);
   // 안전·감압밸브 — 아래 입구 + 옆 토출 두 접합면(v94). 3D에서 옆 플랜지를 톡 누으도
   // 그 자리에서 이어 그린다.
   if (spec.type === 'safety_valve') return equipConnectFaces(spec);
   return [...equipNozzles(spec), ...flangedPorts(spec)];
+}
+
+// 캡의 두 접합면 — 입구(−유로 쪽)와 돔 꼭대기(+유로 쪽).
+// 노즐과 같은 모양(dir·label·r·base·tip·axis)으로 돌려줘 이어 그리기·탭 판정이 같이 쓴다.
+export function capPorts(spec) {
+  if (!spec || spec.type !== 'cap') return [];
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const r = round3(boreOd(bore) / 2);
+  return equipConnectFaces(spec).map((f) => {
+    const axis = f.axis;
+    return {
+      ...f,
+      dir: null,
+      bore,
+      label: f.nid === 'faceA' ? '입구' : '돔 꼭대기',
+      r,
+      base: {
+        x: round3(f.tip.x - axis.x * 0.02),
+        y: round3(Math.max(0, f.tip.y - axis.y * 0.02)),
+        z: round3(f.tip.z - axis.z * 0.02),
+      },
+      len: 0.02,
+    };
+  });
 }
 
 // 플랜지로 체결하는 부속 — 배관이 이 접합면에 맞물림 플랜지로 붙는다.
@@ -3186,6 +3254,9 @@ export function normalizeState(raw) {
       // 플렉시블 조인트 — 예전 저장 도면의 임의 배율(0.304×0.34)도 표준 규격으로 바로잡는다 (v97).
       // (관경을 모르는 아주 옛 도면은 아래 '붙어 있는 배관 관경' 정리에서 표준값으로 맞춘다)
       if (type === 'bellows' && BORES[item.bore]) applyFlexibleSize(item);
+      // 캡 — 예전 저장 도면의 고정 크기(0.148×0.11×0.11)도 관경 표준값으로 바로잡는다 (v99).
+      // (관경을 모르는 아주 옛 도면은 아래 '붙어 있는 배관 관경' 정리에서 표준값으로 맞춘다)
+      if (type === 'cap' && BORES[item.bore]) applyCapSize(item);
       // Y자 스트레이너 방향 반전(v92) — 다시 열어도 Y가지 방향을 유지한다.
       if (type === 'yvalve' && (e.yflip === 1 || e.yflip === true)) item.yflip = 1;
       if (type === 'reducer' || type === 'tee') {

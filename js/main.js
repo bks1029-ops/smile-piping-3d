@@ -20,14 +20,14 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=98';
-import { buildScene } from './builders.js?v=98';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=98';
-import { buildOBJ } from './obj.js?v=98';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=98';
-import { parseCommand, CMD_HELP } from './cmd.js?v=98';
-import { buildDimItems } from './dims.js?v=98';
-import { buildAiImageParts } from './zoom.js?v=98';
+} from './store.js?v=99';
+import { buildScene } from './builders.js?v=99';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=99';
+import { buildOBJ } from './obj.js?v=99';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=99';
+import { parseCommand, CMD_HELP } from './cmd.js?v=99';
+import { buildDimItems } from './dims.js?v=99';
+import { buildAiImageParts } from './zoom.js?v=99';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -2491,6 +2491,8 @@ class App {
     }
     // 티는 흐름이 나가는 쪽(직진 B)에서 이어 그린다 — 들어온 쪽(A)은 이미 배관이 물려 있다.
     if (spec.type === 'tee') return list.find((n) => n.nid === 'runB') || list[0];
+    // 캡은 돔 꼭대기(faceB)가 새 배관·니쁠이 나가는 면이다 — 입구(faceA)는 이미 배관이 물려 있다.
+    if (spec.type === 'cap') return list.find((n) => n.nid === 'faceB') || list[0];
     // 플랜지 접합면만 있는 부속(밸브·신축관·유량계·플랜지)은 흐름이 나가는 쪽(+유로 축) 면에서 이어 그린다.
     const seat = list.filter((n) => n.seat);
     if (seat.length) return seat.find((n) => n.nid === 'faceB') || seat[0];
@@ -4982,16 +4984,25 @@ class App {
       const list = equipPorts(e);
       if (!list.length) return;
       // 본체 중심 — nearestPick이 장비를 고를 때 쓰는 자리와 같다.
-      const body = screen({ x: e.x, y: (e.y || 0) + Math.min(0.4, (e.h || 0.3) * 0.5), z: e.z });
+      // v99 — 티·캡은 **실제 중심(e.x, e.y, e.z)** 을 쓴다. 예전처럼 y + h/2로 잡으면 줌아웃에서
+      // 본체 중심이 포트와 거의 같은 화면 자리에 겹쳐, 몸통을 톡 눌러도 32px 안의 포트가
+      // 먼저 잡혀 설정창이 닫혔다(2026-12-06 사용자 캡처).
+      const finePick = e.type === 'tee' || e.type === 'cap';
+      const body = screen(finePick
+        ? { x: e.x, y: e.y || 0, z: e.z }
+        : { x: e.x, y: (e.y || 0) + Math.min(0.4, (e.h || 0.3) * 0.5), z: e.z });
       if (body.z > 1 || body.z < -1) return;
       const bodyD = Math.hypot(body.x - px, body.y - py);
       // 이 장비 본체를 직접 눌렀으면 그 장비의 노즐 목을 누른 것으로 본다(노즐에서 이어 그리기).
       const sameEquip = !!firstHit && firstHit.kind === 'equipment' && firstHit.id === e.id;
+      // 티·캡은 몸통을 누르면 **설정창(회전 등)을 여는 본체 선택**이다. 포트는 끝점을 14px 안에서
+      // 정확히 찍고, 몸통 중심보다 그 끝에 더 가까울 때만 이어 그리기로 잡는다(v99).
+      const portR = finePick ? Math.min(radiusPx, 14) : radiusPx;
       list.forEach((n) => {
         const s = screen(n.tip);
         if (s.z > 1 || s.z < -1) return;
         const d = Math.hypot(s.x - px, s.y - py);
-        if (d > radiusPx || d >= bodyD) return;
+        if (d > portR || d >= bodyD) return;
         const camDist = Math.hypot(n.tip.x - cam.x, n.tip.y - cam.y, n.tip.z - cam.z);
         // v93 — 배관이 이미 물려 있는 노즐은 그 배관이 조금 앞에서 레이에 맞는다. 맞은 물체가
         //  **이 노즐 끝 바로 곁(0.3m)** 이면 가려진 게 아니라 노즐을 눌렀다고 보고 선택을 받는다.
