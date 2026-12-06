@@ -1,3 +1,14 @@
+## 완료 — v100 (2026-12-06) · v1.0.12
+사용자 제보: **니쁠 위에 얹은 티를 회전하면 티가 캡까지 내려앉는다.** 추가 요청: "티 뿐만 아니라 엘보 밸브 등 모두".
+- **원인**: `store.js equipPorts(spec)`에 `cap`·`tee`·`safety_valve`·플랜지 부속·노즐만 있고 **`nipple`·`reducer`·`union`이 빠져** `equipPorts(니쁠) = []`. 회전 버튼의 기준점(`connectionAnchor`)이 이 목록을 쓰므로 니쁠 윗면을 못 보고 16cm 안에서 가장 가까운 **캡 돔 꼭대기(10cm 아래)** 를 잡아 `reseatFitting()`이 부속을 그 점까지 끌어내렸다.
+- **수정 `store.js`**: 새 `facePorts(spec)` + `FACE_PORT_TYPES`(`nipple`·`reducer`·`union`) — 캡(`capPorts`)과 같은 모양(`faceA`·`faceB`·`axis`·`tip`·`base`·`len 0.02`·`r`·`bore`)의 접속구를 `equipPorts`에 낸다. 레듀샤는 면마다 관경(`faceA` bore1 / `faceB` bore2), 니쁠·유니온은 자기 관경. `tip`·`axis`는 `equipConnectFaces()`와 같은 값이라 회전 뒤 다시 앉히는 좌표가 흔들리지 않는다.
+- **수정 `main.js`**: ① `nozzlePickAt` — 티·캡의 "몸통 탭 = 설정창" 규칙(v99)을 니쁠·레듀샤·유니온까지 확대(실제 중심으로 몸통 거리, 끝점 14px + 몸통보다 가까울 때만 포트). ② `equipAimNozzle` — 니쁠·레듀샤·유니온을 고르면 **물려 있지 않은 자유단**에서 이어 그린다(캡 위 니쁠을 고르면 아래 캡 속이 아니라 위 출구로 커서).
+- **실측**(`tools/verify-v100.py` 35/35 PASS · 390×844·1440×900): 니쁠 15A·150A / 레듀샤 100A→50A / 유니온 100A — 포트 좌표 = 메쉬 끝면 **오차 0.000m**(0.05·0.051·0.103). **150A 배관+캡 → 15A 편나사 니쁠 → 15A 단조 티**: 회전 전 runA y = 니쁠 윗면 y = 1.186m(0mm), 회전 8단계(좌45·우45·위45·위45·좌45×3=-135°·위45=pitch135°) 모두 **최대 0.0mm**, 티 중심 y 1.204~1.211m(캡 꼭대기 1.090m보다 최소 87mm 위), `0° 초기화` 뒤 0.001m. **같은 스택 위 엘보·볼밸브·게이트밸브도 8단계 내내 접합면 0.0mm**(몸통 최저점 엘보 캡+54mm·볼밸브 캡+41mm·게이트밸브 캡−50mm — 보닛·핸드휠이 커서 135°에서 캡 돔 자리로 들어가지만 연결면은 0mm 유지). 니쁠 몸통 탭 = 설정창 · 윗면 끝 탭 = `📍 출구 노즐 15A에서 이어 그립니다`. 콘솔 오류 0 · 가로 넘침 0.
+- **v99 라이브 ↔ v100 비교**(`tools/verify-v100-before-after.py`): 같은 장면 `좌 45°` 한 번에 v99는 티 중심 1.2114 → **1.1150m**(캡 꼭대기 1.0895에 착지), v100은 **1.2114m 그대로**. 미리보기 `preview-v100-nipple-tee.png` · `preview-v100-v99-vs-v100.png` · `preview-v100-elbow-valve.png` · `preview-v100-rotate-compare.png`.
+- **회귀**: `tools/verify-v99.py` **34/34**(`EASYPIPE_VER=100`) · `tools/verify-v98.py` **39/39** · `tools/verify-download.py` 로컬 112항목 PASS(라이브는 배포 뒤 확인). verify-v99/v98은 `EASYPIPE_VER` 환경변수로 버전만 바꿔 돌릴 수 있게 정리했고, verify-download는 `version.json`을 읽는다.
+- **📦 v1.0.12 빌드**: `versionCode 13` · `versionName "1.0.12"` — `assembleRelease`+`bundleRelease`, 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`, apksigner v2). APK **5,564,148 bytes**(5.31MB) · AAB **3,640,751 bytes**. APK `assets`에 `?v=100`·`FACE_PORT_TYPES`·`facePorts`·`finePick` 포함 확인. `downloads/easypipe-v1.0.12.apk` · `/workspace/downloads/이지배관-v1.0.12.apk`·`.aab`(MD5 `6e3e44a70c2e9ecb6cad49d2e63572a0`).
+- **📲 download.html v1.0.12**: APK 링크 `./downloads/easypipe-v1.0.12.apk` · `download="이지배관-v1.0.12.apk"` · `v1.0.12 · 5.3MB · Android 8.0 이상` · `최신 v1.0.12` · 2026.12.06(스마일산업 0건 유지).
+
 ## 완료 — v99 (2026-12-06) · v1.0.11
 사용자 캡처 3장(2026-12-06 04:50)으로 접수한 4건 전부 반영.
 - **🔩 엔드캡 — KS B 1522 / ASME B16.9 표준 규격 + 실물 형상·0mm 밀착**:

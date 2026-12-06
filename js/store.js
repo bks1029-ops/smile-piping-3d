@@ -2213,10 +2213,49 @@ export function equipPorts(spec) {
   // 캡 — 입구(faceA)와 돔 꼭대기(faceB)가 접합면이다(v99). 이 면이 있어야 캡 위에 니쁠·배관을
   // 앉힐 때 가까운 **배관 끝(캡 속)** 이 아니라 돔 꼭대기에 정확히 붙는다.
   if (spec.type === 'cap') return capPorts(spec);
+  // 니쁠·레듀샤·유니온 — 유로 축 양끝 면(faceA·faceB)도 접속구다(v100).
+  //  이 면이 빠져 있으면, 짧은 부속(니쁠 100mm)을 거쳐 앉은 티·엘보·밸브를 회전할 때
+  //  connectionAnchor가 니쁠 윗면을 못 보고 10cm 아래 캡 꼭대기를 기준점으로 잡아
+  //  부속을 캡까지 끌어내렸다(2026-12-06 사용자 캡처 — "니쁠 위 티가 캡으로 내려앉음").
+  if (FACE_PORT_TYPES.has(spec.type)) return facePorts(spec);
   // 안전·감압밸브 — 아래 입구 + 옆 토출 두 접합면(v94). 3D에서 옆 플랜지를 톡 누으도
   // 그 자리에서 이어 그린다.
   if (spec.type === 'safety_valve') return equipConnectFaces(spec);
   return [...equipNozzles(spec), ...flangedPorts(spec)];
+}
+
+// 유로 축 양끝 면이 그대로 접속구인 부속 — 니쁠·레듀샤·유니온(v100).
+export const FACE_PORT_TYPES = new Set(['nipple', 'reducer', 'union']);
+
+// 니쁠·레듀샤·유니온의 두 접합면 — 캡(capPorts)과 같은 모양(dir·label·r·base·tip·axis).
+//  · 레듀샤는 면마다 관경이 다르다 — faceA(입구) = bore1, faceB(출구) = bore2.
+//  · 니쁠·유니온은 양끝이 같은 관경(bore).
+//  · tip·axis는 equipConnectFaces()와 **같은 값**을 쓴다 — 회전 뒤 다시 앉히는
+//    reseatFitting이 이 면과 같은 좌표를 봐야 0mm가 흔들리지 않는다.
+export function facePorts(spec) {
+  if (!spec || !FACE_PORT_TYPES.has(spec.type)) return [];
+  const b0 = BORES[spec.bore] ? spec.bore : null;
+  const b1 = BORES[spec.bore1] ? spec.bore1 : (b0 || SIZE_REF_BORE);
+  const b2 = BORES[spec.bore2] ? spec.bore2 : (b0 || SIZE_REF_BORE);
+  return equipConnectFaces(spec).map((f) => {
+    const axis = f.axis;
+    const bore = spec.type === 'reducer'
+      ? (f.nid === 'faceA' ? b1 : b2)
+      : (b0 || b1);
+    return {
+      ...f,
+      dir: null,
+      bore,
+      label: f.nid === 'faceA' ? '입구' : '출구',
+      r: round3(boreOd(bore) / 2),
+      base: {
+        x: round3(f.tip.x - axis.x * 0.02),
+        y: round3(Math.max(0, f.tip.y - axis.y * 0.02)),
+        z: round3(f.tip.z - axis.z * 0.02),
+      },
+      len: 0.02,
+    };
+  });
 }
 
 // 캡의 두 접합면 — 입구(−유로 쪽)와 돔 꼭대기(+유로 쪽).

@@ -23,7 +23,7 @@ from playwright.sync_api import sync_playwright
 PORT = 8798
 ROOT = '/workspace/projects/smile-piping-3d'
 BASE = f'http://127.0.0.1:{PORT}/'
-VER = '98'
+VER = os.environ.get('EASYPIPE_VER', '98')
 results = []
 T0 = [0.0]
 
@@ -211,15 +211,15 @@ def run(pw, browser):
     prep_page(page)
     page.evaluate("""async () => { const a = window.__app;
       a.__THREE = await import('three');
-      a.__store = await import('./js/store.js?v=99'); }""")
+      a.__store = await import('./js/store.js?v=' + ((document.querySelector('script[src*="js/main.js?v="]') || {}).src || '').split('v=').pop()); }""")
 
-    vtag = page.evaluate("""() => ({
-      css: !!document.querySelector('link[href*="style.css?v=99"]'),
-      js: !!document.querySelector('script[src*="main.js?v=99"]'),
-    })""")
+    vtag = page.evaluate("""(v) => ({
+      css: !!document.querySelector('link[href*="style.css?v=' + v + '"]'),
+      js: !!document.querySelector('script[src*="main.js?v=' + v + '"]'),
+    })""", VER)
     check('⑥ 캐시 버스터 ?v=99 (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
-    mods = page.evaluate("""() => fetch('./js/main.js').then((r) => r.text()).then((t) => ({
-      old: /v=98/.test(t), neu: t.includes('store.js?v=99') }))""")
+    mods = page.evaluate("""(v) => fetch('./js/main.js').then((r) => r.text()).then((t) => ({
+      old: new RegExp('v=' + (Number(v) - 1)).test(t), neu: t.includes('store.js?v=' + v) }))""", VER)
     check('⑥ 모든 모듈이 ?v=98 로 물려 있다', (not mods['old']) and mods['neu'], json.dumps(mods))
 
     # ── ① 입형 다단 부스터 펌프 ─────────────────────────────────────────
@@ -334,13 +334,13 @@ def run(pw, browser):
           json.dumps(sv, ensure_ascii=False))
 
     fus = page.evaluate("""async () => { const a = window.__app;
-      const mod = await import('./js/fusion.js?v=99');
+      const mod = await import('./js/fusion.js?v=' + ((document.querySelector('script[src*="js/main.js?v="]') || {}).src || '').split('v=').pop());
       const txt = mod.buildFusionScript(a.state);
       return { len: txt.length, def: txt.includes('def build_mpump'),
         reg: txt.includes("'mpump': build_mpump"),
         name: txt.includes('MP-101') }; }""")
     fus_txt = page.evaluate("""async () => { const a = window.__app;
-      const mod = await import('./js/fusion.js?v=99');
+      const mod = await import('./js/fusion.js?v=' + ((document.querySelector('script[src*="js/main.js?v="]') || {}).src || '').split('v=').pop());
       return mod.buildFusionScript(a.state); }""")
     import re as _re
     _m = _re.search(r"SCENE_JSON = r'''(.*?)'''", fus_txt, _re.S)
@@ -659,7 +659,7 @@ def run(pw, browser):
     prep_page(page2)
     page2.evaluate("""async () => { const a = window.__app;
       a.__THREE = await import('three');
-      a.__store = await import('./js/store.js?v=99'); }""")
+      a.__store = await import('./js/store.js?v=' + ((document.querySelector('script[src*="js/main.js?v="]') || {}).src || '').split('v=').pop()); }""")
 
     # 미리보기 ① — 펌프 (배관 2줄 + 접합)
     page2.evaluate("""() => { const a = window.__app, st = a.__store;

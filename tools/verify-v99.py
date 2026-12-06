@@ -24,7 +24,7 @@ from playwright.sync_api import sync_playwright
 PORT = 8797
 ROOT = '/workspace/projects/smile-piping-3d'
 BASE = f'http://127.0.0.1:{PORT}/'
-VER = '99'
+VER = os.environ.get('EASYPIPE_VER', '99')
 results = []
 T0 = [0.0]
 
@@ -264,16 +264,16 @@ def run(pw, browser):
     prep_page(page)
     page.evaluate("""async () => { const a = window.__app;
       a.__THREE = await import('three');
-      a.__store = await import('./js/store.js?v=99'); }""")
+      a.__store = await import('./js/store.js?v=' + ((document.querySelector('script[src*="js/main.js?v="]') || {}).src || '').split('v=').pop()); }""")
 
     # ── 버전·캐시 ───────────────────────────────────────────────────────
-    vtag = page.evaluate("""() => ({
-      css: !!document.querySelector('link[href*="style.css?v=99"]'),
-      js: !!document.querySelector('script[src*="main.js?v=99"]'),
-    })""")
+    vtag = page.evaluate("""(v) => ({
+      css: !!document.querySelector('link[href*="style.css?v=' + v + '"]'),
+      js: !!document.querySelector('script[src*="main.js?v=' + v + '"]'),
+    })""", VER)
     check('⑥ 캐시 버스터 ?v=99 (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
-    mods = page.evaluate("""() => fetch('./js/main.js').then((r) => r.text()).then((t) => ({
-      old: /v=98/.test(t), neu: t.includes('store.js?v=99') }))""")
+    mods = page.evaluate("""(v) => fetch('./js/main.js').then((r) => r.text()).then((t) => ({
+      old: new RegExp('v=' + (Number(v) - 1)).test(t), neu: t.includes('store.js?v=' + v) }))""", VER)
     check('⑥ 모든 모듈이 ?v=99 로 물려 있다', (not mods['old']) and mods['neu'], json.dumps(mods))
 
     # ── ① 엔드캡 표준 치수 ─────────────────────────────────────────────
@@ -549,7 +549,7 @@ def run(pw, browser):
     prep_page(page2)
     page2.evaluate("""async () => { const a = window.__app;
       a.__THREE = await import('three');
-      a.__store = await import('./js/store.js?v=99'); }""")
+      a.__store = await import('./js/store.js?v=' + ((document.querySelector('script[src*="js/main.js?v="]') || {}).src || '').split('v=').pop()); }""")
 
     # ① 캡 — 150A 배관 + 캡 + 15A 니쁠 · 15A/100A 캡
     page2.evaluate("""() => {
@@ -622,7 +622,7 @@ def run(pw, browser):
     prep_page(page3)
     page3.evaluate("""async () => { const a = window.__app;
       a.__THREE = await import('three');
-      a.__store = await import('./js/store.js?v=99'); }""")
+      a.__store = await import('./js/store.js?v=' + ((document.querySelector('script[src*="js/main.js?v="]') || {}).src || '').split('v=').pop()); }""")
     page3.evaluate("""() => {
       const a = window.__app, st = a.__store;
       a.clearAll({silent: true});

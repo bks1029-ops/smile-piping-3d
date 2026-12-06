@@ -15,19 +15,19 @@ import {
   TANK_NOZ_TYPES, TANK_NOZ_FACES, TANK_NOZ_FACE_LABELS, TANK_TYPE_LABELS, TANK_HPOS, TANK_PRESETS,
   tankDims, tankNozzlesOf, tankNozzleLabel, setTankNozzle, addTankNozzle, removeTankNozzle,
   applyTankPreset, tankWallFit, tankHeightSpan, tankLatScale, tankDepthScale,
-  equipPorts, teePorts, flangedPorts, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
+  equipPorts, teePorts, flangedPorts, FACE_PORT_TYPES, TEE_BRANCHES, TEE_BRANCH_LABELS, TEE_PORT_LABELS,
   HANDLE_TYPES, handleRotOf, norm180, equipConnectFaces, equipBasis, equipFlowAxis,
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=99';
-import { buildScene } from './builders.js?v=99';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=99';
-import { buildOBJ } from './obj.js?v=99';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=99';
-import { parseCommand, CMD_HELP } from './cmd.js?v=99';
-import { buildDimItems } from './dims.js?v=99';
-import { buildAiImageParts } from './zoom.js?v=99';
+} from './store.js?v=100';
+import { buildScene } from './builders.js?v=100';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=100';
+import { buildOBJ } from './obj.js?v=100';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=100';
+import { parseCommand, CMD_HELP } from './cmd.js?v=100';
+import { buildDimItems } from './dims.js?v=100';
+import { buildAiImageParts } from './zoom.js?v=100';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -2493,6 +2493,15 @@ class App {
     if (spec.type === 'tee') return list.find((n) => n.nid === 'runB') || list[0];
     // 캡은 돔 꼭대기(faceB)가 새 배관·니쁠이 나가는 면이다 — 입구(faceA)는 이미 배관이 물려 있다.
     if (spec.type === 'cap') return list.find((n) => n.nid === 'faceB') || list[0];
+    // 니쁠·레듀샤·유니온 — 물려 있지 않은 쪽(자유단)에서 이어 그린다(v100).
+    //  캡 위 니쁠을 고르면 아래(입구, 캡 속)가 아니라 **위(출구)**로 커서가 간다.
+    //  레듀샤는 나가는 쪽(faceB = bore2)이 기본이다.
+    if (FACE_PORT_TYPES.has(spec.type)) {
+      const mated = this.matePoint(spec);
+      const mId = mated && mated.face ? mated.face.nid : null;
+      const want = mId === 'faceA' ? 'faceB' : (mId === 'faceB' ? 'faceA' : 'faceB');
+      return list.find((n) => n.nid === want) || list[0];
+    }
     // 플랜지 접합면만 있는 부속(밸브·신축관·유량계·플랜지)은 흐름이 나가는 쪽(+유로 축) 면에서 이어 그린다.
     const seat = list.filter((n) => n.seat);
     if (seat.length) return seat.find((n) => n.nid === 'faceB') || seat[0];
@@ -4987,7 +4996,9 @@ class App {
       // v99 — 티·캡은 **실제 중심(e.x, e.y, e.z)** 을 쓴다. 예전처럼 y + h/2로 잡으면 줌아웃에서
       // 본체 중심이 포트와 거의 같은 화면 자리에 겹쳐, 몸통을 톡 눌러도 32px 안의 포트가
       // 먼저 잡혀 설정창이 닫혔다(2026-12-06 사용자 캡처).
-      const finePick = e.type === 'tee' || e.type === 'cap';
+      // v100 — 니쁠·레듀샤·유니온도 같은 규칙: 몸통을 누르면 설정창(회전 등)이고,
+      // 끝점(14px)을 정확히 찍고 몸통 중심보다 그 끝에 가까울 때만 포트로 잡는다.
+      const finePick = e.type === 'tee' || e.type === 'cap' || FACE_PORT_TYPES.has(e.type);
       const body = screen(finePick
         ? { x: e.x, y: e.y || 0, z: e.z }
         : { x: e.x, y: (e.y || 0) + Math.min(0.4, (e.h || 0.3) * 0.5), z: e.z });

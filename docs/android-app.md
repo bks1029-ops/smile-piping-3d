@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `12` · versionName `1.0.11`** (2026-12-06) |
+| 최신 버전 | **versionCode `13` · versionName `1.0.12`** (2026-12-06) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.11.apk` · `/workspace/downloads/이지배관-v1.0.11.apk`·`.aab` |
+| 결과물 | `downloads/easypipe-v1.0.12.apk` · `/workspace/downloads/이지배관-v1.0.12.apk`·`.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -54,7 +54,8 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
-| **1.0.11** | **12** | 2026-12-06 | 5,561,352 B | 엔드캡 표준 규격·실물 형상, 단조 티 T자·돌출 0, 티 몸통 탭 = 설정창 (웹 v99) |
+| **1.0.12** | **13** | 2026-12-06 | 5,564,148 B | 니쁠·레듀샤·유니온 접속구 — 니쁠 위 티·엘보·밸브를 회전해도 캡으로 내려앉지 않음(0mm), 니쁠 몸통 탭 = 설정창 (웹 v100) |
+| 1.0.11 | 12 | 2026-12-06 | 5,561,352 B | 엔드캡 표준 규격·실물 형상, 단조 티 T자·돌출 0, 티 몸통 탭 = 설정창 (웹 v99) |
 | 1.0.10 | 11 | 2026-12-05 | 5,549,900 B | 입형 다단 부스터 펌프, `150a 1000` 방향, 빈 시작점 엘보, 티 기본 일반 용접, 계기 외벽 공전 (웹 v98) |
 | 1.0.9 | 10 | 2026-12-03 | 5,532,000 B | 플렉시블 조인트 기본형·표준 면간거리 (웹 v97) |
 | 1.0.8 | 9 | 2026-12-01 | 5,525,568 B | 니쁠(장니플) 100mm·양/편나사, 온도계 다이얼 밀착 (웹 v96) — **플레이스토어 제출본** |
@@ -66,7 +67,7 @@ cd projects/smile-piping-3d/android-app
 - `SMILEENG` 조직 계정(`bks1029@gmail.com`), 앱 ID `4974919374632976076`,
   주소 `https://play.google.com/store/apps/details?id=com.smile.easypipe`.
 - 2026-12-02 **v1.0.8(versionCode 9)을 프로덕션 178개국 전체 출시로 제출**했고, 12-05까지 `검토 중`이었다.
-  승인이 오면 자동 공개되며, 그 뒤 **v1.0.11 AAB를 스토어에 올려 최신화**해야 한다.
+  승인이 오면 자동 공개되며, 그 뒤 **v1.0.12 AAB를 스토어에 올려 최신화**해야 한다.
 - 수익화(2026-12-02 확정): AdMob 보상형 광고 보고 무료 인쇄·내보내기 + 광고 제거 월정액(월 4,900원,
   Google Play Billing). 앱 등록 뒤 구독 상품 생성·`광고 포함: 예` 전환이 남아 있다.
 
