@@ -58,6 +58,24 @@ export function pipeTag(pipe) {
 }
 const odOf = (bore) => boreOd(BORES[bore] ? bore : '100A');
 
+/** 도형 목록의 경계 — 참조 도면을 합친 뒤 화면 맞춤에 쓴다. */
+export function boundsOf(prims) {
+  const b = { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
+  (prims || []).forEach((p) => {
+    const pts = p.k === 'l' ? [p.a, p.b]
+      : (p.k === 'p' || p.k === 'f') ? p.pts
+        : (p.k === 'c' || p.k === 'a') ? [[p.c[0] - p.r, p.c[1] - p.r], [p.c[0] + p.r, p.c[1] + p.r]]
+          : [p.p];
+    (pts || []).forEach((q) => {
+      if (!q || !Number.isFinite(q[0]) || !Number.isFinite(q[1])) return;
+      b.min[0] = Math.min(b.min[0], q[0]); b.min[1] = Math.min(b.min[1], q[1]);
+      b.max[0] = Math.max(b.max[0], q[0]); b.max[1] = Math.max(b.max[1], q[1]);
+    });
+  });
+  if (!Number.isFinite(b.min[0])) return { min: [-1, -1], max: [1, 1] };
+  return b;
+}
+
 // ── 원시 도형 모으기 ────────────────────────────────────────────────────────
 class Sheet {
   constructor() {
@@ -723,6 +741,12 @@ function pidFitting(sh, e, p, sel, axis) {
 // ── DXF 내보내기 (ASCII · R2010 / AC1024) ───────────────────────────────────
 const dxfNum = (v) => (Math.abs(v) < 1e-9 ? '0.0' : String(Math.round(v * 10000) / 10000));
 
+// DXF 글자 안의 `\U+XXXX` 이스케이프(한글 등 비ASCII)를 실제 글자로 되돌린다.
+function unescapeDxfText(s) {
+  return String(s || '').replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, h) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/\\P/g, ' ').replace(/%%d/g, '°').replace(/%%c/g, 'Ø');
+}
+
 function sanitizeDxfText(s) {
   // DXF TEXT 는 한 줄 — 줄바꿈·제어문자를 공백으로. 한글은 UTF-8 그대로(AC1021+ 규격).
   return String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f]/g, '').slice(0, 250);
@@ -908,7 +932,7 @@ export function parseDXF(text, opt) {
       sh.a(lay, [e.cx, -e.cy], e.r, -e.a1, -e.a0, { ref: true });
     } else if (e.type === 'TEXT' || e.type === 'MTEXT') {
       stats.text += 1;
-      const s = String(e.text || '').replace(/\\[A-Za-z][^;]*;/g, '').replace(/[{}]/g, '');
+      const s = unescapeDxfText(String(e.text || '').replace(/\\[A-Za-z][^;]*;/g, '')).replace(/[{}]/g, '');
       if (s.trim()) sh.t(lay, [e.x1, -e.y1], s.trim(), Math.max(0.05, e.h || 0.2), { ref: true, al: 'l' });
     }
   };

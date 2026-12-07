@@ -9532,7 +9532,17 @@ class App {
   async dxfImport(file) {
     if (!file) return;
     let text = '';
-    try { text = await file.text(); } catch (e) { this.toast('파일을 읽지 못했습니다', { type: 'err' }); return; }
+    try {
+      // 예전 DXF(AC1015 이하)는 한글이 EUC-KR(CP949)로 들어 있다 — UTF-8로 읽다 깨지면 다시 읽는다.
+      const buf = await file.arrayBuffer();
+      text = new TextDecoder('utf-8').decode(buf);
+      if (text.includes('\uFFFD')) {
+        try {
+          const kr = new TextDecoder('euc-kr').decode(buf);
+          if (!kr.includes('\uFFFD')) text = kr;
+        } catch (e) { /* ignore */ }
+      }
+    } catch (e) { this.toast('파일을 읽지 못했습니다', { type: 'err' }); return; }
     let parsed;
     try { parsed = parseDXF(text, { maxEntities: 8000 }); } catch (e) {
       this.toast('DXF를 해석하지 못했습니다 — ASCII DXF인지 확인해 주세요', { type: 'err' });

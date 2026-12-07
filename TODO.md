@@ -21,6 +21,12 @@
 - **📤 DXF 내보내기(자체 구현)**: ASCII **R2010(AC1024)·UTF-8·mm**. `LINE`·`LWPOLYLINE`·`CIRCLE`·`ARC`·`TEXT`,
   레이어 `PIPE`/`PIPE-CENTER`/`FITTING`/`EQUIP`/`DIM`/`TEXT`. 현재 보기(평면/P&ID) 그대로. 실측 2,332 B ·
   AutoLISP 없이 AutoCAD·캐디안에서 열리는 표준 헤더($ACADVER·$INSUNITS=4·LTYPE/LAYER/STYLE 표).
+- **🧪 실무형 샘플 DXF 왕복 검증 (`tools/verify-v101-dxf.py` 9/9 PASS)**: `tools/make-sample-dxf.py`(ezdxf)로
+  만든 **한국 현장식 위생배관 평면도**(12m×8m·mm·탱크/펌프/열교환기·100A/150A 외경 이중선·보우타이 밸브·치수선·
+  `CW 100A`·`BOP FL+2700`·한글 표제) 를 `tools/fixtures/sample-piping-plane.dxf` 로 저장해 두고 검증:
+  도형 66개(선 20·폴리라인 16·원 8·호 2·글자 20) 해석 · 참조 도면으로 깔기 · **한글 그대로**(`T-101 탱크`,
+  `보일러실 위생배관 평면도`) · 참조선 끝점 스냅 90점 · 배관 변환 36개(엘보 4) · 내보내기→재해석 496/496 도형
+  좌표 일치 · 콘솔 0·넘침 0. (미리보기 `preview-v101-dxf-sample.png`)
 - **📂 DXF 불러오기**: `LINE`·`LWPOLYLINE`·`POLYLINE`·`CIRCLE`·`ARC`·`TEXT/MTEXT` 해석 →
   ① **참조 도면**(2D 밑에 깔기 · 투명도/크기/회전/X·Z 이동 · 끝점 스냅 · `state.dxfRef`로 저장) 또는
   ② **배관으로 변환**(선 → 배관, 엘보·이음 자동). 파일 선택 시 레이어별 도형 수를 보여 주는 미리보기 창.

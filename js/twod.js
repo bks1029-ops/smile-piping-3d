@@ -8,7 +8,7 @@
 import { makePipe } from './store.js?v=101';
 import { parseCommand } from './cmd.js?v=101';
 import {
-  buildPlan, buildPid, pidAxis, refPrims, LAYERS, fmtInt, fmtSigned, pipeTag,
+  buildPlan, buildPid, pidAxis, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
 } from './dxf.js?v=101';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
@@ -209,7 +209,8 @@ export class TwoD {
         this._refCache = { key, prims: rp };
         this.refSnapPts = null;
       }
-      sheet = { ...sheet, prims: rp.concat(sheet.prims) };
+      const prims = rp.concat(sheet.prims);
+      sheet = { ...sheet, prims, bounds: boundsOf(prims) };
     }
     this.sheet = sheet;
     return sheet;
