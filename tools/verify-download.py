@@ -121,7 +121,7 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844, url=URL):
               and m['apk']['download'] == f'이지배관-v{APP_VER}.apk'
               and m['apk']['type'] == 'application/vnd.android.package-archive', str(m['apk']))
         check('[web] 링크', m['web']['href'] == 'https://bks1029-ops.github.io/smile-piping-3d/', m['web']['href'])
-        check(f'[{tag}] 버전 표기 v{APP_VER}', m['apkVer'] == f'v{APP_VER} · 5.3MB · Android 8.0 이상'
+        check(f'[{tag}] 버전 표기 v{APP_VER}', m['apkVer'] == f'v{APP_VER} · 5.4MB · Android 8.0 이상'
               and m['metaVer'] == f'최신 v{APP_VER}', f"apk={m['apkVer']!r} meta={m['metaVer']!r}")
         check(f'[{tag}] 버튼 단순화 — .fit 배지 0 · .arrow 0 · 버튼 안 화살표 0',
               m['fitCount'] == 0 and m['arrowCount'] == 0 and sum(m['btnArrows']) == 0,
@@ -167,8 +167,8 @@ import os as _os
 _apk = _os.path.join(ROOT, 'downloads', APK_NAME)
 check(f'[file] downloads/{APK_NAME} 존재', _os.path.isfile(_apk),
       f'{_os.path.getsize(_apk) if _os.path.isfile(_apk) else 0} bytes')
-check('[file] APK 크기 5.3MB 표기와 일치(±0.1MB)',
-      _os.path.isfile(_apk) and abs(_os.path.getsize(_apk) / (1024 * 1024) - 5.3) < 0.1,
+check('[file] APK 크기 5.4MB 표기와 일치(±0.1MB)',
+      _os.path.isfile(_apk) and abs(_os.path.getsize(_apk) / (1024 * 1024) - 5.4) < 0.1,
       f"{(_os.path.getsize(_apk) / (1024 * 1024)) if _os.path.isfile(_apk) else 0:.2f}MB")
 
 functools.partial(Quiet, Handler)
