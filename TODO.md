@@ -47,6 +47,12 @@
   APK **5,682,893 B**(5.42MB) · AAB **3,675,202 B**. APK `assets`에 `?v=101`·`twod.js`·`dxf.js`·`setMode` 포함 확인.
   `downloads/easypipe-v1.0.13.apk` · `/workspace/downloads/이지배관-v1.0.13.apk`·`.aab`(MD5 `a5e692e886043c7935d61e2bb66f6a18`).
 - **📲 download.html v1.0.13** · `version.json`(1.0.13/versionCode 14/webVersion v101/2026-12-08).
+- **🛰️ 라이브 확인(2026-12-08)**: `main` `0cdbe16` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/ **200** ·
+  `?v=101` · `js/twod.js?v=101` **200**(39,689 B) · `js/dxf.js?v=101` **200**(46,864 B) · `download.html` **200** ·
+  APK **200** `5,682,893 B`(MD5 `a5e692e886043c7935d61e2bb66f6a18` 로컬 일치) · `version.json` **200**.
+  `tools/verify-v101-live.py` **6/6**(라이브에서 2D 캔버스·배관 이중선·`EL +1,500`·치수·엘보 · P&ID 라인번호 ·
+  DXF AC1024 25엔티티·레이어 · v1.0.13 표기) · `tools/verify-download.py` **114/114** ·
+  `tools/verify-v101-2d.py` **29/29** · `tools/verify-v101-dxf.py` **9/9**. 좁은 화면(320·360·375·414·768) 가로 넘침 0.
 
 ## 대기 — DWG 변환 서버 (사용자 승인 대기)
 - LibreDWG(`dwg2dxf`/`dxf2dwg`) 또는 ODA File Converter를 **새 경량 서버**(도쿄 OCI와 분리 권장)에 두고
