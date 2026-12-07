@@ -2224,3 +2224,23 @@ body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
 
 /* 2D에서는 3D 시점 버튼(등각·위에서·정면·리셋·손그리기)을 감춘다 — 2D 도구 바가 그 자리를 맡는다 */
 body.mode-2d #topbar .viewbar { display: none; }
+
+/* 2D 도구 바 — 좁은 화면에서는 글자를 줄여 한 줄에 담는다(높이를 화면에 덜 빼앗게) */
+.two-btn .td-draw { display: none; }
+.two-btn.draw .td-move { display: none; }
+.two-btn.draw .td-draw { display: inline; }
+@media (max-width: 430px) {
+  .two-long { display: none; }
+  .two-bar { flex-wrap: nowrap; gap: 2px; overflow: hidden; }
+  .two-btn { padding: 5px 6px; }
+  .two-sep { margin: 0 1px; }
+  .two-el-in { padding: 2px 5px; gap: 3px; }
+  .two-el-in input { width: 46px; }
+  body.mode-2d .brand-text span { display: none; }
+  /* 아주 좁은 화면 — 확대는 두 손가락으로, 도구 바는 한 줄에 */
+  #twoZin, #twoZout, .two-el-in .unit { display: none; }
+  .two-el-in input { width: 44px; }
+}
+@media (max-width: 400px) {
+  .brand-text { display: none; }
+}

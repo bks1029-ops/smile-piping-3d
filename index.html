@@ -59,10 +59,11 @@
 
       <!-- 2D 도구 바 — 그리기/이동 · 직교 · 끝맞춤 · 높이(EL) · 화면 맞춤 -->
       <div id="twoBar" class="two-bar" role="toolbar" aria-label="2D 도면 도구" hidden>
-        <button class="two-btn" id="twoDraw" type="button" aria-pressed="false" title="켜면 한 손가락 끌기로 배관을 긋습니다">🖐 이동·선택</button>
+        <button class="two-btn" id="twoDraw" type="button" aria-pressed="false" title="켜면 한 손가락 끌기로 배관을 긋습니다">
+          <span class="td-move">🖐<span class="two-long"> 이동·선택</span></span><span class="td-draw">✏️<span class="two-long"> 그리기</span></span></button>
         <span class="two-sep" aria-hidden="true"></span>
         <button class="two-btn" id="twoOrtho" type="button" aria-pressed="true" title="직교 — 가로·세로로만 긋습니다">직교</button>
-        <button class="two-btn" id="twoSnap" type="button" aria-pressed="true" title="배관 끝·장비·격자에 붙습니다">끝 맞춤</button>
+        <button class="two-btn" id="twoSnap" type="button" aria-pressed="true" title="배관 끝·장비·격자에 붙습니다">끝<span class="two-long"> 맞춤</span></button>
         <span class="two-el">
           <button class="two-btn two-step" id="twoElDown" type="button" aria-label="높이 100mm 내리기">−</button>
           <label class="two-el-in" title="이번에 그릴 배관 중심 높이(EL)">EL
@@ -72,8 +73,8 @@
           <button class="two-btn two-step" id="twoElUp" type="button" aria-label="높이 100mm 올리기">+</button>
         </span>
         <span class="two-sep" aria-hidden="true"></span>
-        <button class="two-btn" id="twoFit" type="button" title="도면 전체가 보이게 맞춤">⤢ 맞춤</button>
-        <button class="two-btn active" id="twoDims" type="button" aria-pressed="true" title="치수선(mm) 표시">📏 치수</button>
+        <button class="two-btn" id="twoFit" type="button" title="도면 전체가 보이게 맞춤">⤢<span class="two-long"> 맞춤</span></button>
+        <button class="two-btn active" id="twoDims" type="button" aria-pressed="true" title="치수선(mm) 표시">📏<span class="two-long"> 치수</span></button>
         <button class="two-btn two-step" id="twoZout" type="button" aria-label="축소">−</button>
         <button class="two-btn two-step" id="twoZin" type="button" aria-label="확대">+</button>
         <span class="two-hint" id="twoHint">위에서 본 평면 · 높이는 EL 입력</span>

@@ -9494,9 +9494,9 @@ class App {
     if (!two) return;
     const b = $('#twoDraw');
     if (b) {
+      b.classList.toggle('draw', !!two.drawMode);
       b.classList.toggle('active', two.drawMode);
       b.setAttribute('aria-pressed', two.drawMode ? 'true' : 'false');
-      b.innerHTML = two.drawMode ? '✏️ 그리기' : '🖐 이동·선택';
     }
     const el = $('#twoEl');
     if (el && document.activeElement !== el) el.value = String(Math.round(two.el * 1000));
