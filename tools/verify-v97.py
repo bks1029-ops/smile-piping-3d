@@ -22,7 +22,7 @@ from playwright.sync_api import sync_playwright
 PORT = 8797
 ROOT = '/workspace/projects/smile-piping-3d'
 BASE = f'http://127.0.0.1:{PORT}/'
-VER = '97'
+VER = '101'
 results = []
 T0 = [0.0]
 
@@ -191,7 +191,7 @@ def main():
         prep_page(page)
         page.evaluate("""async () => { const a = window.__app;
           a.__THREE = await import('three');
-          a.__store = await import('./js/store.js?v=97'); }""")
+          a.__store = await import('./js/store.js?v=%s'); }""" % VER)
 
         vtag = page.evaluate("""() => ({
           css: !!document.querySelector('link[href*="style.css?v="]'),
@@ -199,7 +199,7 @@ def main():
         })""")
         check('④ 캐시 버스터 ?v=N (CSS·JS)', vtag['css'] and vtag['js'], json.dumps(vtag))
         mods = page.evaluate("""() => fetch('./js/main.js').then((r) => r.text()).then((t) => ({
-          old: /v=97/.test(t), neu: t.includes('store.js?v=98') }))""")
+          old: /v=(?:9[0-9]|100)(?!\d)/.test(t), neu: t.includes('store.js?v=%s') }))""" % VER)
         check('④ 모든 모듈이 같은 ?v= 로 물려 있다', (not mods['old']) and mods['neu'], json.dumps(mods))
 
         # ── ① 형상·치수 — 관경 5종 ───────────────────────────────────────
@@ -536,7 +536,7 @@ def main():
         prep_page(page2)
         page2.evaluate("""async () => { const a = window.__app;
           a.__THREE = await import('three');
-          a.__store = await import('./js/store.js?v=97'); }""")
+          a.__store = await import('./js/store.js?v=%s'); }""" % VER)
         d = page2.evaluate("""() => { const a = window.__app;
           a.clearAll({silent: true});
           a.setCmdCursor({x: 0, y: 0.35, z: 0}, true); a.setCmdBore('100A', true);

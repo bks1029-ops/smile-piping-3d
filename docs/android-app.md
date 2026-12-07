@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `13` · versionName `1.0.12`** (2026-12-06) |
+| 최신 버전 | **versionCode `14` · versionName `1.0.13`** (2026-12-08) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.12.apk` · `/workspace/downloads/이지배관-v1.0.12.apk`·`.aab` |
+| 결과물 | `downloads/easypipe-v1.0.13.apk` · `/workspace/downloads/이지배관-v1.0.13.apk`·`.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -54,7 +54,8 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
-| **1.0.12** | **13** | 2026-12-06 | 5,564,148 B | 니쁠·레듀샤·유니온 접속구 — 니쁠 위 티·엘보·밸브를 회전해도 캡으로 내려앉지 않음(0mm), 니쁠 몸통 탭 = 설정창 (웹 v100) |
+| **1.0.13** | **14** | 2026-12-08 | 5,680,293 B | 2D 평면·P&ID 모드 + DXF 자체 입출력, 인쇄 표제란, DWG 안내 (웹 v101) |
+| 1.0.12 | 13 | 2026-12-06 | 5,564,148 B | 니쁠·레듀샤·유니온 접속구 — 니쁠 위 티·엘보·밸브를 회전해도 캡으로 내려앉지 않음(0mm), 니쁠 몸통 탭 = 설정창 (웹 v100) |
 | 1.0.11 | 12 | 2026-12-06 | 5,561,352 B | 엔드캡 표준 규격·실물 형상, 단조 티 T자·돌출 0, 티 몸통 탭 = 설정창 (웹 v99) |
 | 1.0.10 | 11 | 2026-12-05 | 5,549,900 B | 입형 다단 부스터 펌프, `150a 1000` 방향, 빈 시작점 엘보, 티 기본 일반 용접, 계기 외벽 공전 (웹 v98) |
 | 1.0.9 | 10 | 2026-12-03 | 5,532,000 B | 플렉시블 조인트 기본형·표준 면간거리 (웹 v97) |
@@ -75,6 +76,7 @@ cd projects/smile-piping-3d/android-app
 
 | 스크립트 | 내용 |
 | --- | --- |
+| `../tools/verify-v101-2d.py` | 웹 v101: 2D 평면/P&ID · 3D 왕복 · DXF 내보내기/불러오기 · 인쇄 (29항목) |
 | `../tools/verify-v99.py` | 웹 v99: 캡 규격·밀착, 단조 티 형상·회전, 티 탭 → 설정창 (34항목) |
 | `../tools/verify-v98.py` | v98 회귀: mpump·명령·계기 공전·티 연결 (39항목) |
 | `../tools/verify-download.py` | download.html·APK 링크·문구 (로컬+라이브) |

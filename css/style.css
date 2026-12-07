@@ -2037,3 +2037,190 @@ body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
   .key-steps li { padding: 9px 10px; gap: 8px; }
   .key-open { align-self: stretch; text-align: center; }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   📐 2D 평면 · 2D P&ID 모드 (v101)
+   ══════════════════════════════════════════════════════════════════════════ */
+/* 2D 캔버스 — 3D 캔버스 바로 위에 겹쳐 두고 모드에 따라 한쪽만 보인다(WebGL 컨텍스트 유지) */
+#canvas2d {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: none;
+  z-index: 1;
+}
+#viewport.mode-2d #canvas2d { display: block; cursor: crosshair; }
+/* 3D 캔버스는 그대로 두고 2D 캔버스가 불투명하게 덮는다 — visibility 로 감추면
+   WebGL 드로잉 표면이 사라져 3D로 돌아올 때 첫 프레임이 검게 뜨는 경우가 있었다. */
+#viewport.mode-2d .dim-layer,
+#viewport.mode-2d #dirPad,
+#viewport.mode-2d #btnHand,
+#viewport.mode-2d #handBadge,
+#viewport.mode-2d #cmdLink,
+#viewport.mode-2d #cmdPad { display: none !important; }
+/* 2D에서는 3D 상태 배지를 숨긴다 */
+#viewport.mode-2d #alignBadge, #viewport.mode-2d #handTip { display: none !important; }
+
+/* 모드 전환 — 3D / 2D 평면 / P&ID (상단 바 안 — 알림·배지에 가리지 않는다) */
+.mode-bar {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: #0f1419;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+}
+.mb-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--dim);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+.mb-btn:hover { color: var(--txt); background: #1b222b; }
+.mb-btn.active {
+  color: var(--accent-ink);
+  background: linear-gradient(180deg, #ffbd4a, #eb9a0d);
+  box-shadow: 0 2px 8px rgba(245, 166, 35, 0.3);
+}
+.mb-long { font-weight: 600; }
+
+/* 2D 도구 바 */
+.two-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  z-index: 27;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: min(720px, calc(100% - 24px));
+  padding: 5px 7px;
+  background: rgba(18, 23, 29, 0.94);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(8px);
+  touch-action: pan-x pan-y;
+}
+.two-bar[hidden] { display: none; }
+.two-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: #1a212a;
+  color: var(--txt);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 9px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+.two-btn:hover { background: #232d38; }
+.two-btn.active {
+  color: #06251b;
+  background: linear-gradient(180deg, #4ce4a4, #1fa97a);
+  border-color: #1a8a63;
+}
+.two-btn.two-step { min-width: 30px; padding: 6px 0; text-align: center; }
+.two-sep { width: 1px; height: 20px; background: var(--line); margin: 0 2px; }
+.two-el { display: inline-flex; align-items: center; gap: 3px; }
+.two-el-in {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  background: #0f1419;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--dim);
+}
+.two-el-in input {
+  width: 68px;
+  background: transparent;
+  border: 0;
+  color: var(--txt);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  outline: none;
+  padding: 1px 0;
+}
+.two-el-in input::-webkit-outer-spin-button,
+.two-el-in input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.two-hint { font-size: 11px; color: var(--dim2); padding: 0 4px; white-space: nowrap; }
+
+/* DXF 참조 도면 조절 */
+.ref-box {
+  margin-top: 10px;
+  padding: 10px;
+  background: #12171d;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ref-box[hidden] { display: none; }
+.ref-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.ref-head b { font-size: 12.5px; color: #ffd28a; flex: 0 0 auto; }
+.ref-head span {
+  font-size: 11px; color: var(--dim2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dxf-layers { margin: 8px 0; border: 1px solid var(--line-soft); border-radius: 8px; overflow: hidden; }
+.dxf-layers-head, .dxf-layers tr { display: flex; justify-content: space-between; font-size: 11.5px; padding: 4px 8px; }
+.dxf-layers-head { background: #161d25; color: var(--dim2); }
+.dxf-layers table { width: 100%; border-collapse: collapse; }
+.dxf-layers td { padding: 3px 8px; font-size: 11.5px; color: var(--dim); }
+.dxf-layers td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.dwg-note {
+  display: flex; flex-direction: column; gap: 4px;
+  margin-top: 10px; padding: 10px;
+  font-size: 12px; color: var(--dim);
+  background: rgba(245, 166, 35, 0.08);
+  border: 1px solid rgba(245, 166, 35, 0.3);
+  border-radius: 10px;
+}
+.dwg-note b { color: #ffd28a; }
+
+@media (max-width: 860px) {
+  .mb-btn { font-size: 11px; padding: 4px 7px; }
+  .mb-long { display: none; }
+  .mode-bar { flex: 0 0 auto; }
+  .two-bar {
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    left: 6px;
+    right: 6px;
+    transform: none;
+    max-width: none;
+    gap: 3px;
+    padding: 4px 5px;
+    z-index: 32;
+  }
+  .two-btn { font-size: 11px; padding: 5px 7px; }
+  .two-hint { display: none; }
+  .two-el-in input { width: 54px; font-size: 12px; }
+  /* 모바일에서 2D는 명령창을 그대로 쓰되 조이스틱만 감춘다 */
+  #viewport.mode-2d .cmd-bar { bottom: calc(8px + env(safe-area-inset-bottom)); }
+}
+
+/* 2D에서는 3D 시점 버튼(등각·위에서·정면·리셋·손그리기)을 감춘다 — 2D 도구 바가 그 자리를 맡는다 */
+body.mode-2d #topbar .viewbar { display: none; }

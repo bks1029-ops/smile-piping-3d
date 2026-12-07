@@ -3198,6 +3198,8 @@ export function emptyState() {
       src: null, aspect: 1, visible: true, opacity: 0.55,
       width: 12, rot: 0, x: 0, z: 0,
     },
+    // 불러온 DXF 참조 도면(v101) — 2D 화면 밑에 깔리는 배경 도면. null이면 없음.
+    dxfRef: null,
   };
 }
 
@@ -3379,6 +3381,25 @@ export function normalizeState(raw) {
   s.equipment.forEach((e) => {
     if (GAUGE_TYPES.has(e.type) && !e.normal) attachGaugeToPipe(s.pipes, e);
   });
+  // v101 — DXF 참조 도면(2D 배경). 도형 배열이 크므로 형식만 확인하고 그대로 살린다.
+  if (raw.dxfRef && Array.isArray(raw.dxfRef.prims) && raw.dxfRef.prims.length) {
+    const r = raw.dxfRef;
+    const prims = r.prims.filter((p) => p && typeof p.k === 'string' && (p.layer || p.p)).slice(0, 12000);
+    if (prims.length) {
+      s.dxfRef = {
+        name: typeof r.name === 'string' ? r.name.slice(0, 80) : 'DXF',
+        rev: num(r.rev, 1), prims,
+        visible: r.visible !== false,
+        opacity: Math.min(1, Math.max(0.05, num(r.opacity, 0.5))),
+        snap: r.snap !== false,
+        x: num(r.x, 0), z: num(r.z, 0),
+        bx: num(r.bx, 0), bz: num(r.bz, 0),
+        scale: Math.min(100, Math.max(0.01, num(r.scale, 1))) || 1,
+        rot: num(r.rot, 0),
+        box: Array.isArray(r.box) && r.box.length === 4 ? r.box.map((v) => num(v, 0)) : null,
+      };
+    }
+  }
   return s;
 }
 

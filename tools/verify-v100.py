@@ -24,7 +24,7 @@ from playwright.sync_api import sync_playwright
 PORT = 8801
 ROOT = '/workspace/projects/smile-piping-3d'
 BASE = f'http://127.0.0.1:{PORT}/'
-VER = '100'
+VER = '101'
 results = []
 T0 = [0.0]
 

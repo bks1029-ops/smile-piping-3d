@@ -8,7 +8,7 @@
 <meta name="description" content="이지배관 — 현장 사진·도면으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 배관 레이아웃 앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./css/style.css?v=100">
+<link rel="stylesheet" href="./css/style.css?v=101">
 <!-- 인쇄 용지 방향은 인쇄 시점에 이 한 줄을 바꿔 정한다(v83) — @page는 클래스로 못 바꾼다. -->
 <style id="printPageStyle">@media print { @page { size: A4 landscape; margin: 12mm 13mm; } }</style>
 <script type="importmap">
@@ -40,6 +40,12 @@
     </div>
 
     <div class="top-actions">
+      <!-- 📐 3D / 2D 모드 (v101) — 같은 도면을 입체로, 평면으로, 계통도로 본다 -->
+      <div id="modeBar" class="mode-bar" role="group" aria-label="보기 모드">
+        <button type="button" class="mb-btn active" data-mode="3d" aria-pressed="true" title="3D 입체 보기">3D</button>
+        <button type="button" class="mb-btn" data-mode="plan" aria-pressed="false" title="2D 평면 도면 — 위에서 본 배관 평면">2D<span class="mb-long"> 평면</span></button>
+        <button type="button" class="mb-btn" data-mode="pid" aria-pressed="false" title="2D P&amp;ID 계통도 — 가로는 배관, 세로는 높이">P&amp;ID</button>
+      </div>
       <button class="btn accent" id="btnAi">✨ AI<span class="ai-extra"> 자동</span> 분석</button>
       <button class="btn ghost" id="btnExport">내보내기</button>
       <button class="btn icon" id="btnSettings" title="설정">⚙</button>
@@ -50,6 +56,28 @@
   <main id="stage">
     <div id="viewport">
       <canvas id="scene"></canvas>
+
+      <!-- 2D 도구 바 — 그리기/이동 · 직교 · 끝맞춤 · 높이(EL) · 화면 맞춤 -->
+      <div id="twoBar" class="two-bar" role="toolbar" aria-label="2D 도면 도구" hidden>
+        <button class="two-btn" id="twoDraw" type="button" aria-pressed="false" title="켜면 한 손가락 끌기로 배관을 긋습니다">🖐 이동·선택</button>
+        <span class="two-sep" aria-hidden="true"></span>
+        <button class="two-btn" id="twoOrtho" type="button" aria-pressed="true" title="직교 — 가로·세로로만 긋습니다">직교</button>
+        <button class="two-btn" id="twoSnap" type="button" aria-pressed="true" title="배관 끝·장비·격자에 붙습니다">끝 맞춤</button>
+        <span class="two-el">
+          <button class="two-btn two-step" id="twoElDown" type="button" aria-label="높이 100mm 내리기">−</button>
+          <label class="two-el-in" title="이번에 그릴 배관 중심 높이(EL)">EL
+            <input id="twoEl" type="number" step="100" inputmode="numeric" aria-label="이번에 그릴 배관 중심 높이(mm)">
+            <span class="unit">mm</span>
+          </label>
+          <button class="two-btn two-step" id="twoElUp" type="button" aria-label="높이 100mm 올리기">+</button>
+        </span>
+        <span class="two-sep" aria-hidden="true"></span>
+        <button class="two-btn" id="twoFit" type="button" title="도면 전체가 보이게 맞춤">⤢ 맞춤</button>
+        <button class="two-btn active" id="twoDims" type="button" aria-pressed="true" title="치수선(mm) 표시">📏 치수</button>
+        <button class="two-btn two-step" id="twoZout" type="button" aria-label="축소">−</button>
+        <button class="two-btn two-step" id="twoZin" type="button" aria-label="확대">+</button>
+        <span class="two-hint" id="twoHint">위에서 본 평면 · 높이는 EL 입력</span>
+      </div>
       <div id="dimLayer" class="dim-layer" aria-hidden="true"></div>
 
       <!-- 손 그리기 안내 배지 · 미리보기 치수 -->
@@ -317,6 +345,28 @@
         </div>
         <div class="plan-empty" id="planEmpty">아직 올린 도면이 없습니다.</div>
 
+        <!-- 📐 DXF 참조 도면 (v101) — 불러온 CAD 도면을 2D 밑에 깔고 스냅해 그린다 -->
+        <div class="ref-box" id="refBox" hidden>
+          <div class="ref-head"><b>DXF 참조 도면</b><span id="refName"></span></div>
+          <label class="switch"><input type="checkbox" id="refVisible" checked> 2D에 표시</label>
+          <label class="field range">투명도<span class="val" id="refOpacityVal">50%</span>
+            <input type="range" id="refOpacity" min="0.05" max="1" step="0.05" value="0.5">
+          </label>
+          <label class="field range">크기<span class="val" id="refScaleVal">100%</span>
+            <input type="range" id="refScale" min="0.1" max="5" step="0.05" value="1">
+          </label>
+          <label class="field range">회전<span class="val" id="refRotVal">0°</span>
+            <input type="range" id="refRot" min="-180" max="180" step="5" value="0">
+          </label>
+          <div class="field-row">
+            <label class="field">X 위치<input type="number" id="refX" step="0.5" value="0"></label>
+            <label class="field">Z 위치<input type="number" id="refZ" step="0.5" value="0"></label>
+          </div>
+          <button class="btn small ghost" id="refFit">원래 크기·위치로</button>
+          <button class="btn small ghost" id="refClear">참조 도면 지우기</button>
+        </div>
+        <div class="plan-empty" id="refEmpty">불러온 DXF 참조 도면이 없습니다.</div>
+
         <div class="ai-card">
           <div class="ai-card-title">AI 자동 배치</div>
           <p class="hint">사진이나 손그림을 올린 뒤 <b>AI 자동 분석</b>을 누르면 장비·배관을 자동으로 배치합니다. (구글 Gemini API 키 필요 — <b>무료</b>)</p>
@@ -343,6 +393,19 @@
           <button class="btn wide" id="btnObj">3D 모델(.obj) 저장</button>
         </div>
         <p class="hint">Fusion 360 → 도구 → 스크립트 및 추가기능에서 .py 파일을 실행하면 장비·배관이 실제 바디로 만들어집니다.</p>
+        <div class="divider"></div>
+        <!-- CAD 입출력 (v101) — DXF는 앱 안에서 직접 읽고 쓴다 -->
+        <div class="stack">
+          <button class="btn wide accent" id="dxfOutBtn">📤 DXF 내보내기 (.dxf)</button>
+          <button class="btn wide" id="dxfInBtn">📂 DXF 불러오기 (.dxf)</button>
+          <div class="field-row">
+            <button class="btn ghost" id="dwgInBtn">DWG 불러오기</button>
+            <button class="btn ghost" id="dwgOutBtn">DWG 내보내기</button>
+          </div>
+          <input type="file" id="dxfFile" accept=".dxf,text/plain" hidden>
+        </div>
+        <p class="hint">DXF는 AutoCAD·캐디안에서 바로 열리는 표준 도면 파일입니다. 현재 보기(2D 평면 또는 P&amp;ID)를 그대로 내보내고,
+          불러온 DXF는 2D 화면에 참조 도면으로 깔아 스냅해 그릴 수 있습니다. DWG는 변환 서버 연결 전까지 DXF로 안내합니다.</p>
         <div class="divider"></div>
         <div class="stack">
           <button class="btn wide ghost" id="btnSettings2">⚙ 설정 (API 키 · 모델)</button>
@@ -392,6 +455,6 @@
 
 <!-- AI 사진 첨부 입력은 AI 분석 창 안에서 만든다(#aiPhotos, multiple) -->
 
-<script type="module" src="./js/main.js?v=100"></script>
+<script type="module" src="./js/main.js?v=101"></script>
 </body>
 </html>

@@ -1,0 +1,1011 @@
+// 이지배관 — 2D 평면 · 2D P&ID 화면
+// ─────────────────────────────────────────────────────────────────────────────
+// 3D와 **같은 store 상태**를 직교(정투영) 화면에 그린다. 2D에서 그린 배관·부속·장비는
+// 그대로 3D 모델이 되고, 3D에서 고친 것도 다음 프레임에 그대로 나타난다.
+//  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
+//  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
+//  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
+import { makePipe } from './store.js?v=101';
+import { parseCommand } from './cmd.js?v=101';
+import {
+  buildPlan, buildPid, pidAxis, refPrims, LAYERS, fmtInt, fmtSigned, pipeTag,
+} from './dxf.js?v=101';
+
+const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
+const ACCENT = '#ffb340';
+
+const THEME = {
+  dark: {
+    bg: '#0d1014', grid: '#18212a', grid5: '#243040', axis: '#33475c',
+    pipe: '#c9d5e2', center: '#5b6b7d', fill: 'rgba(201,213,226,0.05)',
+    fitting: '#ffcf7a', equip: '#8fb6e6', dim: '#7f8fa0', text: '#dbe6f2',
+    ref: '#7c8b9c', sel: ACCENT, frame: '#3a4a5c', chrome: '#b9c6d4',
+    ui: 'rgba(13,16,20,0.72)',
+  },
+  paper: {
+    bg: '#ffffff', grid: '#eef2f6', grid5: '#dfe6ee', axis: '#c9d4e0',
+    pipe: '#16202a', center: '#6b7a89', fill: 'rgba(22,32,42,0.04)',
+    fitting: '#8a5c00', equip: '#1f4f8f', dim: '#41505e', text: '#101820',
+    ref: '#a9b4c0', sel: '#b26b00', frame: '#1b2530', chrome: '#1b2530',
+    ui: 'rgba(255,255,255,0.86)',
+  },
+};
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const hyp = (dx, dy) => Math.hypot(dx, dy);
+
+function distSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const L2 = dx * dx + dy * dy;
+  let t = L2 > 1e-9 ? ((px - ax) * dx + (py - ay) * dy) / L2 : 0;
+  t = clamp(t, 0, 1);
+  return hyp(px - (ax + dx * t), py - (ay + dy * t));
+}
+
+export class TwoD {
+  constructor(app) {
+    this.app = app;
+    this.mode = 'plan';                  // 'plan' | 'pid'
+    this.canvas = null;
+    this.dpr = 1;
+    this.cams = { plan: { cx: 0, cy: 0, scale: 55 }, pid: { cx: 0, cy: 0, scale: 55 } };
+    this.drawMode = false;               // ✏️ 그리기 / 🖐 이동
+    this.ortho = true;                   // 직교 스냅
+    this.snapOn = true;                  // 기존 배관 끝·장비·격자에 붙기
+    this.showDims = true;                // 치수선(mm) 표시
+    this.el = 1.5;                       // 이번에 그릴 배관 중심 높이 EL(m)
+    this.depth = 0;                      // P&ID에서 그릴 때의 깊이(Z 또는 X, m)
+    this.anchor = null;                  // 이어 그리기 시작점 {u,v,wy}
+    this.gesture = null;
+    this.pointers = new Map();
+    this.pinch = null;
+    this.sheet = null;
+    this.snapHit = null;
+    this.preview = null;
+    this.dirty = true;
+    this.raf = 0;
+    this.imgCache = new Map();
+    this.attached = false;
+    this.axis = 'x';
+    this.refSnapPts = null;
+  }
+
+  // ── 준비 ────────────────────────────────────────────────────────────────
+  attach() {
+    if (this.attached) return;
+    const vp = document.getElementById('viewport');
+    if (!vp) return;
+    const cv = document.createElement('canvas');
+    cv.id = 'canvas2d';
+    cv.className = 'canvas2d';
+    cv.setAttribute('aria-label', '2D 배관 도면');
+    const scene = document.getElementById('scene');
+    if (scene && scene.nextSibling) vp.insertBefore(cv, scene.nextSibling);
+    else vp.appendChild(cv);
+    this.canvas = cv;
+    this.ctx = cv.getContext('2d');
+    this.attached = true;
+    this.bind();
+    this.resize();
+  }
+
+  size() {
+    if (!this.canvas) return { w: 1, h: 1 };
+    const r = this.canvas.getBoundingClientRect();
+    return { w: Math.max(1, r.width), h: Math.max(1, r.height) };
+  }
+
+  get cam() { return this.cams[this.mode]; }
+
+  /** 도면이 보이는 실제 영역 — 왼쪽 도구 서랍·오른쪽 속성 창에 가리지 않게 그만큼 비켜 그린다. */
+  usable() {
+    const { w, h } = this.size();
+    let l = 0, t = 0, r = 0, b = 0;
+    const vp = document.getElementById('viewport');
+    if (!vp) return { x0: 0, y0: 0, w, h };
+    const vq = vp.getBoundingClientRect();
+    const vis = (el) => {
+      if (!el) return null;
+      const st = getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || el.hidden) return null;
+      const q = el.getBoundingClientRect();
+      if (q.width < 40 || q.height < 40) return null;
+      return q;
+    };
+    const drawer = vis(document.getElementById('drawer'));
+    if (drawer && drawer.top - vq.top < h * 0.35) {
+      if (drawer.left - vq.left < w * 0.45) l = Math.max(l, drawer.right - vq.left + 10);
+      else r = Math.max(r, vq.right - drawer.left + 10);
+    }
+    const props = vis(document.getElementById('props'));
+    if (props && props.top - vq.top < h * 0.35) {
+      if (vq.right - props.left < w * 0.45) r = Math.max(r, vq.right - props.left + 10);
+    }
+    return { x0: l, y0: t, w: Math.max(80, w - l - r), h: Math.max(80, h - t - b) };
+  }
+
+  resize() {
+    if (!this.canvas) return;
+    const { w, h } = this.size();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = dpr;
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    if (this._fitPending && this.app.mode !== '3d') { this.fit(); return; }
+    this.schedule();
+  }
+
+  setMode(mode) {
+    const m = mode === 'pid' ? 'pid' : 'plan';
+    if (this.mode === m) return;
+    this.mode = m;
+    this.anchor = null;
+    this.preview = null;
+    this.schedule();
+  }
+
+  schedule() {
+    this.dirty = true;
+    // 3D 화면이면 그리지 않는다 — 2D로 돌아올 때 한 번 그린다(배터리·CPU).
+    if (this.app.mode === '3d') return;
+    if (this.raf) return;
+    this.raf = requestAnimationFrame(() => {
+      this.raf = 0;
+      if (this.dirty) this.draw();
+    });
+  }
+
+  // ── 좌표 ────────────────────────────────────────────────────────────────
+  toScreen(u, v) {
+    const V = this.usable();
+    const c = this.cam;
+    return [V.x0 + V.w / 2 + (u - c.cx) * c.scale, V.y0 + V.h / 2 + (v - c.cy) * c.scale];
+  }
+
+  toModel(px, py) {
+    const V = this.usable();
+    const c = this.cam;
+    return [c.cx + (px - V.x0 - V.w / 2) / c.scale, c.cy + (py - V.y0 - V.h / 2) / c.scale];
+  }
+
+  /** 2D 모델 좌표 → 3D 월드(m) */
+  toWorld(p) {
+    if (this.mode === 'pid') {
+      if (this.axis === 'x') return { x: p.u, y: p.v, z: this.depth };
+      return { x: this.depth, y: p.v, z: p.u };
+    }
+    return { x: p.u, y: p.wy == null ? this.el : p.wy, z: p.v };
+  }
+
+  /** 3D 월드 → 2D 모델 좌표 */
+  fromWorld(q, wy) {
+    if (this.mode === 'pid') {
+      return { u: this.axis === 'x' ? q.x : q.z, v: q.y };
+    }
+    return { u: q.x, v: q.z, wy: wy == null ? q.y : wy };
+  }
+
+  // ── 그리기 ──────────────────────────────────────────────────────────────
+  buildSheet() {
+    const app = this.app;
+    const st = app.state;
+    const sel = app.selection && app.selection.kind ? app.selection.id : null;
+    const o = { selId: sel, dimAll: !!this.showDims };
+    let sheet;
+    if (this.mode === 'pid') {
+      this.axis = pidAxis(st);
+      sheet = buildPid(st, o);
+    } else {
+      sheet = buildPlan(st, o);
+    }
+    // 참조 DXF 도면 — 뒤에 깔린다(변환 결과는 rev 가 바뀔 때만 다시 만든다)
+    const ref = st.dxfRef;
+    if (ref && ref.visible && ref.prims && ref.prims.length) {
+      const key = ref.rev || 0;
+      let rp = null;
+      if (this._refCache && this._refCache.key === key) rp = this._refCache.prims;
+      else {
+        rp = refPrims(ref);
+        this._refCache = { key, prims: rp };
+        this.refSnapPts = null;
+      }
+      sheet = { ...sheet, prims: rp.concat(sheet.prims) };
+    }
+    this.sheet = sheet;
+    return sheet;
+  }
+
+  draw() {
+    this.dirty = false;
+    if (!this.ctx || !this.canvas) return;
+    const { w, h } = this.size();
+    const ctx = this.ctx;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.axis = pidAxis(this.app.state);
+    const sheet = this.buildSheet();
+    this.paint(ctx, w, h, { theme: 'dark', sheet, ui: true });
+  }
+
+  paint(ctx, w, h, o) {
+    const T = THEME[o.theme] || THEME.dark;
+    const sheet = o.sheet || this.buildSheet();
+    const cam = this.cam;
+    const S = cam.scale;
+    const V = this.usable();
+    const X = (u) => V.x0 + V.w / 2 + (u - cam.cx) * S;
+    const Y = (v) => V.y0 + V.h / 2 + (v - cam.cy) * S;
+    const PT = (q) => [X(q[0]), Y(q[1])];
+
+    ctx.save();
+    ctx.fillStyle = T.bg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    this.paintGrid(ctx, w, h, T, X, Y, S);
+    this.paintFloorPlan(ctx, T, S, X, Y);
+
+    // ── 원시 도형 ──
+    const used = [];
+    sheet.prims.forEach((p) => this.paintPrim(ctx, p, T, PT, S, used));
+
+    // ── 화면 전용 표시(스냅·미리보기·기준선) ──
+    if (o.ui) {
+      this.paintRiserLabels(ctx, T, PT);
+      this.paintAnchor(ctx, T, PT, S);
+      this.paintPreview(ctx, T, PT, S);
+      this.paintSnapMark(ctx, T, PT);
+    }
+    ctx.restore();
+  }
+
+  paintGrid(ctx, w, h, T, X, Y, S) {
+    // 화면 간격이 14px 이상이 되도록 단계(0.5·1·2·5·10·20·50m)를 고른다
+    const steps = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100];
+    let step = steps[steps.length - 1];
+    for (const s of steps) { if (s * S >= 14) { step = s; break; } }
+    const u0 = this.cam.cx - (w / 2) / S, u1 = this.cam.cx + (w / 2) / S;
+    const v0 = this.cam.cy - (h / 2) / S, v1 = this.cam.cy + (h / 2) / S;
+    ctx.save();
+    ctx.lineWidth = 1;
+    for (let u = Math.floor(u0 / step) * step; u <= u1; u += step) {
+      const major = Math.abs(u / (step * 5) - Math.round(u / (step * 5))) < 1e-6;
+      ctx.strokeStyle = major ? T.grid5 : T.grid;
+      const x = Math.round(X(u)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let v = Math.floor(v0 / step) * step; v <= v1; v += step) {
+      const major = Math.abs(v / (step * 5) - Math.round(v / (step * 5))) < 1e-6;
+      ctx.strokeStyle = major ? T.grid5 : T.grid;
+      const y = Math.round(Y(v)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+    // 원점 축
+    ctx.strokeStyle = T.axis;
+    ctx.lineWidth = 1.4;
+    const ox = Math.round(X(0)) + 0.5, oy = Math.round(Y(0)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, h); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, oy); ctx.lineTo(w, oy); ctx.stroke();
+    ctx.restore();
+  }
+
+  paintFloorPlan(ctx, T, S, X, Y) {
+    const p = this.app.state.floorPlan;
+    if (!p || !p.src || !p.visible) return;
+    let img = this.imgCache.get(p.src);
+    if (!img) {
+      img = new Image();
+      img.onload = () => this.schedule();
+      img.src = p.src;
+      this.imgCache.set(p.src, img);
+    }
+    if (!img.complete || !img.naturalWidth) return;
+    const wm = p.width || 12;
+    const hm = wm / (p.aspect || 1);
+    ctx.save();
+    ctx.globalAlpha = clamp(p.opacity == null ? 0.55 : p.opacity, 0.02, 1) * 0.9;
+    ctx.translate(X(p.x || 0), Y(p.z || 0));
+    ctx.rotate(((p.rot || 0) * Math.PI) / 180);
+    ctx.drawImage(img, (-wm / 2) * S, (-hm / 2) * S, wm * S, hm * S);
+    ctx.restore();
+  }
+
+  paintPrim(ctx, p, T, PT, S, used) {
+    const byLayer = {
+      [LAYERS.PIPE]: T.pipe,
+      [LAYERS.PIPE_C]: T.center,
+      [LAYERS.FITTING]: T.fitting,
+      [LAYERS.EQUIP]: T.equip,
+      [LAYERS.DIM]: T.dim,
+      [LAYERS.TEXT]: T.text,
+    };
+    const color = p.sel ? T.sel : (p.ref ? T.ref : (p.dim ? T.dim : (byLayer[p.layer] || T.text)));
+    const base = p.ref ? 0.85 : (p.thick ? 2.0 : (p.thin ? 0.9 : 1.4));
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = base * (p.sel ? 1.35 : 1);
+    if (p.dash) ctx.setLineDash(p.dash.map((d) => d * S));
+    if (p.k === 'l') {
+      const a = PT(p.a), b = PT(p.b);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    } else if (p.k === 'p') {
+      if (!p.pts.length) return;
+      ctx.beginPath();
+      p.pts.forEach((q, i) => {
+        const s = PT(q);
+        if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]);
+      });
+      if (p.closed) ctx.closePath();
+      ctx.stroke();
+      if (p.fill) { ctx.fillStyle = p.fill; ctx.fill(); }
+    } else if (p.k === 'f') {
+      if (!p.pts.length) return;
+      ctx.beginPath();
+      p.pts.forEach((q, i) => {
+        const s = PT(q);
+        if (i) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]);
+      });
+      ctx.closePath();
+      ctx.fill();
+    } else if (p.k === 'c') {
+      const c = PT(p.c);
+      const r = Math.max(0.6, p.r * S);
+      ctx.beginPath(); ctx.arc(c[0], c[1], r, 0, Math.PI * 2); ctx.stroke();
+    } else if (p.k === 'a') {
+      const c = PT(p.c);
+      const r = Math.max(0.6, p.r * S);
+      const a0 = (p.a0 * Math.PI) / 180, a1 = (p.a1 * Math.PI) / 180;
+      ctx.beginPath();
+      ctx.arc(c[0], c[1], r, a0, a1, a1 < a0);
+      ctx.stroke();
+    } else if (p.k === 't') {
+      if (!p.s) return;
+      const px = Math.max(7, Math.min(22, (p.h || 0.16) * S));
+      ctx.font = `${p.layer === LAYERS.TEXT ? 600 : 500} ${px}px ${FONT}`;
+      // 글자끼리 겹치면 뒤의 것을 건너뛴다 — 도면이 글자로 덮이지 않게(선택한 것은 늘 그린다)
+      if (used && !p.sel && !p.ref) {
+        const wpx = ctx.measureText(p.s).width;
+        const q0 = PT(p.p);
+        const pad = 2;
+        const box = [q0[0] - (p.al === 'c' ? wpx / 2 : (p.al === 'r' ? wpx : 0)) - pad,
+          q0[1] - px - pad, wpx + pad * 2, px + pad * 2];
+        for (const u of used) {
+          if (box[0] < u[0] + u[2] && box[0] + box[2] > u[0]
+            && box[1] < u[1] + u[3] && box[1] + box[3] > u[1]) return;
+        }
+        used.push(box);
+      }
+      ctx.textAlign = p.al === 'c' ? 'center' : (p.al === 'r' ? 'right' : 'left');
+      ctx.textBaseline = 'alphabetic';
+      const q = PT(p.p);
+      ctx.save();
+      ctx.translate(q[0], q[1]);
+      if (p.rot) ctx.rotate((p.rot * Math.PI) / 180);
+      // 어두운 배경에서 글자가 배관 선에 묻히지 않게 얇은 테두리를 준다
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = T.bg;
+      ctx.globalAlpha = 0.72;
+      ctx.strokeText(p.s, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.fillText(p.s, 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  paintRiserLabels() { /* 높이 라벨은 도면 원시 도형에 이미 들어 있다 */ }
+
+  paintAnchor(ctx, T, PT, S) {
+    const a = this.anchor;
+    if (!a) return;
+    const p = PT([a.u, a.v]);
+    ctx.save();
+    ctx.strokeStyle = T.sel;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(p[0], p[1], 4.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([4, 4]);
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath(); ctx.moveTo(p[0] - 14, p[1]); ctx.lineTo(p[0] + 14, p[1]); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p[0], p[1] - 14); ctx.lineTo(p[0], p[1] + 14); ctx.stroke();
+    ctx.restore();
+  }
+
+  paintPreview(ctx, T, PT, S) {
+    const pv = this.preview;
+    if (!pv || !pv.b) return;
+    const a = PT([pv.a.u, pv.a.v]);
+    const b = PT([pv.b.u, pv.b.v]);
+    const L = hyp(pv.b.u - pv.a.u, pv.b.v - pv.a.v);
+    ctx.save();
+    ctx.strokeStyle = T.sel;
+    ctx.lineWidth = Math.max(3, 0.09 * S);
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+    ctx.setLineDash([]);
+    // 길이(mm) + 높이
+    const mm = Math.round(L * 1000);
+    const label = `${fmtInt(mm)} mm`;
+    ctx.font = `700 12px ${FONT}`;
+    const tw = ctx.measureText(label).width + 14;
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2 - 18;
+    ctx.fillStyle = 'rgba(12,16,20,0.9)';
+    ctx.strokeStyle = T.sel;
+    ctx.lineWidth = 1;
+    const rx = clamp(mx - tw / 2, 4, this.size().w - tw - 4);
+    const ry = clamp(my - 16, 4, this.size().h - 22);
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(rx, ry, tw, 20, 6); else ctx.rect(rx, ry, tw, 20);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffe9c2';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, rx + tw / 2, ry + 10.5);
+    // 두 끝 표시
+    ctx.fillStyle = T.sel;
+    [a, b].forEach((q) => { ctx.beginPath(); ctx.arc(q[0], q[1], 3, 0, Math.PI * 2); ctx.fill(); });
+    ctx.restore();
+  }
+
+  paintSnapMark(ctx, T, PT) {
+    const s = this.snapHit;
+    if (!s) return;
+    const p = PT([s.u, s.v]);
+    const { w, h } = this.size();
+    ctx.save();
+    // 정렬선 — 스냅한 자리를 화면 끝까지 가는 얇은 점선으로만 보여 준다(움직이지 않는다).
+    ctx.strokeStyle = T.sel;
+    ctx.globalAlpha = 0.28;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 5]);
+    ctx.beginPath(); ctx.moveTo(0, p[1]); ctx.lineTo(w, p[1]); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p[0], 0); ctx.lineTo(p[0], h); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1.6;
+    if (s.kind === 'end' || s.kind === 'nozzle') {
+      ctx.strokeRect(p[0] - 5, p[1] - 5, 10, 10);
+    } else {
+      ctx.beginPath(); ctx.arc(p[0], p[1], 5, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // ── 스냅 ────────────────────────────────────────────────────────────────
+  snapCandidates() {
+    const st = this.app.state;
+    const out = [];
+    const push = (q, wy, label, kind) => {
+      const m = this.fromWorld(q, wy);
+      out.push({ u: m.u, v: m.v, wy: m.wy, label, kind: kind || 'end' });
+    };
+    (st.pipes || []).forEach((p) => {
+      const pts = p.points || [];
+      if (!pts.length) return;
+      [pts[0], pts[pts.length - 1]].forEach((q, i) => {
+        if (i === 1 && pts.length === 1) return;
+        push(q, q.y, `${pipeTag(p)} ${i ? '끝' : '시작'}`);
+      });
+    });
+    (st.equipment || []).forEach((e) => {
+      push({ x: e.x, y: e.y, z: e.z }, e.y, e.name || '장비');
+    });
+    return out;
+  }
+
+  refSnapCandidates() {
+    const ref = this.app.state.dxfRef;
+    if (!ref || !ref.visible || !ref.prims || !ref.prims.length) return [];
+    if (this.refSnapPts && this.refSnapPts.rev === (ref.rev || 0)) return this.refSnapPts.pts;
+    const pts = [];
+    const rp = (this._refCache && this._refCache.key === (ref.rev || 0)) ? this._refCache.prims : refPrims(ref);
+    rp.forEach((p) => {
+      if (pts.length > 1500) return;
+      const add = (q) => pts.push({ u: q[0], v: q[1], label: 'DXF 참조', kind: 'ref' });
+      if (p.k === 'l') { add(p.a); add(p.b); }
+      else if (p.k === 'p') { p.pts.forEach(add); }
+      else if (p.k === 'c') { add([p.c[0] + p.r, p.c[1]]); }
+    });
+    this.refSnapPts = { rev: ref.rev || 0, pts };
+    return pts;
+  }
+
+  snapPoint(px, py, from) {
+    const tol = 14;
+    let best = null;
+    if (this.snapOn) {
+      const cands = this.snapCandidates().concat(this.refSnapCandidates());
+      cands.forEach((c) => {
+        const s = this.toScreen(c.u, c.v);
+        const d = hyp(s[0] - px, s[1] - py);
+        if (d <= tol && (!best || d < best.d)) best = { ...c, d };
+      });
+    }
+    let m = this.toModel(px, py);
+    let snapped = false;
+    if (best) { m = [best.u, best.v]; snapped = true; }
+    else {
+      // 격자 100mm
+      m = [Math.round(m[0] * 10) / 10, Math.round(m[1] * 10) / 10];
+    }
+    const pt = { u: m[0], v: m[1], wy: best ? best.wy : undefined };
+    if (this.mode === 'pid' && !best) pt.v = Math.round(pt.v * 20) / 20;
+    // 직교 — 시작점이 있으면 가로/세로로 붙이고, 45°에 가까우면 정확히 45°로 맞춘다.
+    if (this.ortho && from && !best) {
+      const du = pt.u - from.u, dv = pt.v - from.v;
+      const a = Math.atan2(Math.abs(dv), Math.abs(du)) * 180 / Math.PI;
+      if (Math.abs(a - 45) <= 6) {
+        const m = (Math.abs(du) + Math.abs(dv)) / 2;
+        pt.u = from.u + Math.sign(du || 1) * m;
+        pt.v = from.v + Math.sign(dv || 1) * m;
+      } else if (a < 45) {
+        pt.v = from.v;
+      } else {
+        pt.u = from.u;
+      }
+    }
+    this.snapHit = snapped ? best : (this.ortho && from ? { u: pt.u, v: pt.v, kind: 'ortho' } : null);
+    return pt;
+  }
+
+  // ── 히트 테스트 ─────────────────────────────────────────────────────────
+  pickAt(px, py) {
+    const sheet = this.sheet || this.buildSheet();
+    let best = null;
+    sheet.items.forEach((it) => {
+      if (it.kind === 'pipe') {
+        for (let i = 1; i < it.pts.length; i += 1) {
+          const a = this.toScreen(it.pts[i - 1][0], it.pts[i - 1][1]);
+          const b = this.toScreen(it.pts[i][0], it.pts[i][1]);
+          const d = distSeg(px, py, a[0], a[1], b[0], b[1]);
+          if (d <= 12 && (!best || d < best.d)) best = { kind: 'pipe', id: it.id, d };
+        }
+        if (it.pts.length === 1) {
+          const a = this.toScreen(it.pts[0][0], it.pts[0][1]);
+          const d = hyp(a[0] - px, a[1] - py);
+          if (d <= 12 && (!best || d < best.d)) best = { kind: 'pipe', id: it.id, d };
+        }
+      }
+    });
+    if (best) return best;
+    sheet.items.forEach((it) => {
+      if (it.kind !== 'equipment') return;
+      const c = this.toScreen(it.p[0], it.p[1]);
+      const r = Math.max(14, it.r * this.cam.scale * 0.9);
+      const d = hyp(c[0] - px, c[1] - py) - r;
+      if (d <= 0 && (!best || d < best.d)) best = { kind: 'equipment', id: it.id, d };
+    });
+    return best;
+  }
+
+  endCatcherAt(px, py) {
+    const app = this.app;
+    const sel = app.selection;
+    if (!sel || sel.kind !== 'pipe') return null;
+    const pipe = (app.state.pipes || []).find((p) => p.id === sel.id);
+    if (!pipe || !pipe.points || pipe.points.length < 2) return null;
+    const idxs = [0, pipe.points.length - 1];
+    for (const i of idxs) {
+      const q = pipe.points[i];
+      const m = this.fromWorld(q, q.y);
+      const s = this.toScreen(m.u, m.v);
+      if (hyp(s[0] - px, s[1] - py) <= 16) return { pipeId: pipe.id, index: i };
+    }
+    return null;
+  }
+
+  // ── 포인터 ──────────────────────────────────────────────────────────────
+  bind() {
+    const cv = this.canvas;
+    const pos = (ev) => {
+      const r = cv.getBoundingClientRect();
+      return [ev.clientX - r.left, ev.clientY - r.top];
+    };
+    cv.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      cv.focus({ preventScroll: true });
+      try { cv.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
+      this.pointers.set(ev.pointerId, pos(ev));
+      if (this.pointers.size === 2) {
+        const [a, b] = Array.from(this.pointers.values());
+        this.pinch = {
+          d0: hyp(a[0] - b[0], a[1] - b[1]),
+          mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2],
+          scale0: this.cam.scale,
+          cam0: { cx: this.cam.cx, cy: this.cam.cy },
+        };
+        this.gesture = { type: 'pinch' };
+        this.preview = null;
+        this.schedule();
+        return;
+      }
+      if (this.pointers.size > 2) return;
+      const [px, py] = pos(ev);
+      if (this.drawMode) {
+        const st = this.snapPoint(px, py, this.anchor);
+        this.gesture = { type: 'draw', start: st, px0: px, py0: py, moved: false };
+        this.preview = { a: st, b: st };
+      } else {
+        const end = this.endCatcherAt(px, py);
+        if (end) {
+          this.app.pushUndo('2D 끝점 이동');
+          this.gesture = { type: 'enddrag', ...end, px0: px, py0: py, moved: false };
+        } else {
+          this.gesture = { type: 'pan', px0: px, py0: py, cam0: { cx: this.cam.cx, cy: this.cam.cy }, moved: false };
+        }
+      }
+      this.schedule();
+    }, { passive: false });
+
+    cv.addEventListener('pointermove', (ev) => {
+      if (!this.pointers.has(ev.pointerId)) {
+        // 지나가는 손가락 — 스냅 표시만
+        if (!this.drawMode) return;
+        const [px, py] = pos(ev);
+        this.snapPoint(px, py, this.anchor || this.gesture && this.gesture.start);
+        this.schedule();
+        return;
+      }
+      this.pointers.set(ev.pointerId, pos(ev));
+      const g = this.gesture;
+      if (!g) return;
+      const [px, py] = pos(ev);
+      if (g.type === 'pinch') {
+        const pts = Array.from(this.pointers.values());
+        if (pts.length < 2 || !this.pinch) return;
+        const [a, b] = pts;
+        const d = Math.max(6, hyp(a[0] - b[0], a[1] - b[1]));
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const k = d / Math.max(1, this.pinch.d0);
+        const sc = clamp(this.pinch.scale0 * k, 4, 900);
+        const V = this.usable();
+        // 처음 잡은 지점의 모델 좌표가 손가락 아래 그대로 있게
+        const mu = this.pinch.cam0.cx + (this.pinch.mid[0] - V.x0 - V.w / 2) / this.pinch.scale0;
+        const mv = this.pinch.cam0.cy + (this.pinch.mid[1] - V.y0 - V.h / 2) / this.pinch.scale0;
+        this.cam.scale = sc;
+        this.cam.cx = mu - (mid[0] - V.x0 - V.w / 2) / sc;
+        this.cam.cy = mv - (mid[1] - V.y0 - V.h / 2) / sc;
+        this.schedule();
+        return;
+      }
+      if (g.type === 'pan') {
+        const dx = px - g.px0, dy = py - g.py0;
+        if (Math.abs(dx) + Math.abs(dy) > 6) g.moved = true;
+        this.cam.cx = g.cam0.cx - dx / this.cam.scale;
+        this.cam.cy = g.cam0.cy - dy / this.cam.scale;
+        this.schedule();
+        return;
+      }
+      if (g.type === 'draw') {
+        const st = this.snapPoint(px, py, g.start);
+        this.preview = { a: g.start, b: st };
+        if (hyp(px - g.px0, py - g.py0) > 8) g.moved = true;
+        this.schedule();
+        return;
+      }
+      if (g.type === 'enddrag') {
+        const pipe = (this.app.state.pipes || []).find((p) => p.id === g.pipeId);
+        if (!pipe) return;
+        const other = pipe.points[g.index === 0 ? 1 : pipe.points.length - 2];
+        const from = other ? this.fromWorld(other, other.y) : null;
+        const st = this.snapPoint(px, py, from);
+        const wpt = this.toWorld(st);
+        pipe.points[g.index] = {
+          x: Math.round(wpt.x * 1000) / 1000,
+          y: Math.round(wpt.y * 1000) / 1000,
+          z: Math.round(wpt.z * 1000) / 1000,
+        };
+        if (hyp(px - g.px0, py - g.py0) > 4) g.moved = true;
+        this.app.refreshScene();
+        return;
+      }
+    }, { passive: false });
+
+    const finish = (ev) => {
+      const had = this.pointers.delete(ev.pointerId);
+      const g = this.gesture;
+      if (g && g.type === 'pinch') {
+        if (this.pointers.size < 2) { this.pinch = null; this.gesture = null; }
+        return;
+      }
+      if (!had || !g) return;
+      const [px, py] = pos(ev);
+      this.gesture = null;
+      if (g.type === 'pan' && !g.moved) {
+        const hit = this.pickAt(px, py);
+        if (hit) this.app.select(hit.kind, hit.id);
+        else this.app.clearSelection();
+        this.schedule();
+        return;
+      }
+      if (g.type === 'enddrag') {
+        this.app.repairJoints([], []);
+        this.app.rebuild();
+        this.schedule();
+        return;
+      }
+      if (g.type === 'draw') {
+        const end = this.snapPoint(px, py, g.start);
+        if (!g.moved) {
+          // 톡 = 시작점 찍기(이어 그리기)
+          this.anchor = { u: end.u, v: end.v, wy: end.wy };
+          this.preview = null;
+          this.app.toast('여기서부터 그립니다 — 끌어서 배관을 그으세요', { timeout: 1400 });
+          this.schedule();
+          return;
+        }
+        this.commitSegment(g.start, end);
+        this.preview = null;
+      }
+      this.schedule();
+    };
+    cv.addEventListener('pointerup', finish);
+    cv.addEventListener('pointercancel', finish);
+
+    cv.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      const [px, py] = pos(ev);
+      const f = Math.exp(-ev.deltaY * 0.0015);
+      this.zoomAt(px, py, f);
+    }, { passive: false });
+  }
+
+  zoomAt(px, py, f) {
+    const V = this.usable();
+    const before = this.toModel(px, py);
+    this.cam.scale = clamp(this.cam.scale * f, 4, 900);
+    const c = this.cam;
+    c.cx = before[0] - (px - V.x0 - V.w / 2) / c.scale;
+    c.cy = before[1] - (py - V.y0 - V.h / 2) / c.scale;
+    this.schedule();
+  }
+
+  // ── 그리기 동작 ─────────────────────────────────────────────────────────
+  commitSegment(a, b) {
+    const app = this.app;
+    const L = hyp(b.u - a.u, b.v - a.v);
+    if (L < 0.04) return false;
+    const p0 = this.toWorld({ ...a, wy: a.wy == null ? this.el : a.wy });
+    const p1 = this.toWorld({ ...b, wy: b.wy == null ? (this.mode === 'plan' ? this.el : undefined) : b.wy });
+    const pipe = makePipe({
+      bore: app.cmdBore,
+      material: app.cmdMaterial,
+      conn: app.cmdConn,
+      points: [p0, p1],
+    });
+    if (this.mode === 'plan') pipe.name = '배관';
+    app.commitCmd([pipe], [], []);
+    // 이어 그리기 — 끝점을 다음 시작점으로
+    this.anchor = { u: b.u, v: b.v, wy: this.mode === 'plan' ? p1.y : undefined };
+    return true;
+  }
+
+  setDrawMode(on) {
+    this.drawMode = !!on;
+    if (!this.drawMode) { this.preview = null; this.gesture = null; }
+    this.schedule();
+    this.app.updateTwoBar();
+  }
+
+  setEl(m) {
+    this.el = Number(m) || 0;
+    // 이어 그리는 중이면 시작점의 높이도 함께 옮긴다 — `el+2700` 다음에 그은 배관이 2,700에 서게.
+    if (this.anchor && this.mode === 'plan') this.anchor = { ...this.anchor, wy: this.el };
+    this.app.updateTwoBar();
+    this.app.toast(`높이 EL ${fmtSigned(this.el)}` + (this.mode === 'plan' ? ' — 이어 그리는 배관이 이 높이에 놀립니다' : ''), { timeout: 1600 });
+    this.schedule();
+  }
+
+  fit() {
+    const { w, h } = this.size();
+    // 아직 화면에 나오지 않아 크기를 잴 수 없으면 다음 프레임으로 미룬다.
+    if (w < 40 || h < 40) { this._fitPending = true; return; }
+    this._fitPending = false;
+    const sheet = this.buildSheet();
+    const b = sheet.bounds;
+    const V = this.usable();
+    const bw = Math.max(0.5, b.max[0] - b.min[0]);
+    const bh = Math.max(0.5, b.max[1] - b.min[1]);
+    const pad = Math.max(14, Math.min(V.w, V.h) * 0.10);
+    let sc = Math.min((V.w - pad * 2) / bw, (V.h - pad * 2) / bh);
+    if (!Number.isFinite(sc) || sc <= 0) sc = 55;
+    this.cam.scale = clamp(sc, 6, 400);
+    this.cam.cx = (b.min[0] + b.max[0]) / 2;
+    this.cam.cy = (b.min[1] + b.max[1]) / 2;
+    this.schedule();
+  }
+
+  /** 화면 중심(또는 지난번 톡) 자리 — 장비를 놓을 위치 */
+  targetWorld() {
+    const a = this.anchor;
+    if (a) return this.toWorld(a);
+    const V = this.usable();
+    const m = this.toModel(V.x0 + V.w / 2, V.y0 + V.h / 2);
+    if (this.mode === 'pid') {
+      return this.axis === 'x' ? { x: m[0], y: this.el, z: this.depth } : { x: this.depth, y: this.el, z: m[0] };
+    }
+    return { x: m[0], y: this.el, z: m[1] };
+  }
+
+  // ── 명령줄 (2D) ─────────────────────────────────────────────────────────
+  runCommand(raw) {
+    const app = this.app;
+    const text = String(raw || '').trim();
+    // 높이 지정 — `el+2700` · `높이 2700` · `EL 2.7m`
+    const mEl = text.match(/^(?:el|e\.l\.?|높이|고도)\s*([+\-]?)\s*(\d+(?:\.\d+)?)\s*(mm|m)?$/i);
+    if (mEl) {
+      const v = parseFloat(mEl[2]) * (mEl[3] === 'm' ? 1000 : 1);
+      this.setEl((mEl[1] === '-' ? -v : v) / 1000);
+      return true;
+    }
+    if (!text) return false;
+    const { ops, unknown } = parseCommand(text);
+    if (!ops.length) {
+      if (typeof app.naturalCommand === 'function') { app.naturalCommand(text, unknown); return true; }
+      app.toast('명령을 알아듣지 못했습니다', { type: 'err' });
+      return false;
+    }
+    if (unknown.length) app.toast(`일부만 알아들었습니다 · ${unknown.join(' ')}`, { type: 'err' });
+
+    let cur = this.anchor ? { ...this.anchor }
+      : (() => {
+        const { w, h } = this.size();
+        const p = this.toModel(w / 2, h / 2);
+        return { u: p[0], v: p[1], wy: this.mode === 'plan' ? this.el : undefined };
+      })();
+    if (this.mode === 'pid') cur.v = this.anchor ? this.anchor.v : this.el;
+    let drew = false;
+
+    ops.forEach((o) => {
+      if (o.op === 'bore') { app.setCmdBore(o.bore, true); return; }
+      if (o.op === 'material') { app.cmdMaterial = o.material; app.updatePadInfo(); return; }
+      if (o.op === 'conn') { app.setCmdConn(o.conn, true); return; }
+      if (o.op === 'nippleThread') { app.cmdNippleThread = o.thread === 'one' ? 'one' : 'both'; return; }
+      if (o.op === 'undo') { app.undo(); return; }
+      if (o.op === 'newpipe') { this.anchor = null; return; }
+      if (o.op === 'reset') { app.clearAll(); this.anchor = null; return; }
+      if (o.op === 'delete') { app.deleteSelected(); return; }
+      if (o.op === 'help') { app.openCmdHelp(); return; }
+      if (o.op === 'equip') {
+        const w = this.targetWorld();
+        const spec = app.addEquipmentAt ? app.addEquipmentAt(o.type, w) : null;
+        if (!spec) app.addEquipment(o.type, { x: w.x, z: w.z });
+        return;
+      }
+      if (o.op === 'seg') {
+        const L = o.meters;
+        let next = { ...cur };
+        if (o.axis === 'y') {
+          // 라이저(수직) — 같은 자리에서 높이만 바뀐다
+          const y = (cur.wy == null ? this.el : cur.wy) + o.sign * L;
+          next = { ...cur, wy: Math.max(0, y) };
+          if (this.mode === 'pid') next.v = Math.max(0, cur.v + o.sign * L);
+        } else {
+          const dir = o.axis === 'x' ? [o.sign, 0]
+            : o.axis === 'z' ? [0, o.sign]
+              : (this.anchorDir() || [1, 0]);
+          next = { u: cur.u + dir[0] * L, v: cur.v + dir[1] * L, wy: this.mode === 'plan' ? (cur.wy == null ? this.el : cur.wy) : undefined };
+          if (this.mode === 'pid') next.wy = undefined;
+        }
+        this.commitSegment(cur, next);
+        drew = true;
+        cur = { ...next, wy: next.wy };
+        this.anchor = { ...next };
+        return;
+      }
+      if (o.op === 'diag') {
+        const L = o.meters / Math.SQRT2;
+        const vert = o.vert || 1;
+        const next = this.mode === 'pid'
+          ? { u: cur.u + L, v: cur.v + vert * L, wy: undefined }
+          : { u: cur.u + L, v: cur.v + L, wy: cur.wy };
+        this.commitSegment(cur, next);
+        drew = true;
+        cur = { ...next };
+        this.anchor = { path: null, ...next };
+        return;
+      }
+      if (o.op === 'offset45') {
+        app.toast('45° 오프셋 계산은 3D 화면에서 그립니다 — 2D에서는 `45도 1000`처럼 그리세요', { type: 'err', timeout: 2400 });
+      }
+    });
+    if (!drew && this.anchor == null) this.anchor = null;
+    this.schedule();
+    return true;
+  }
+
+  anchorDir() {
+    const app = this.app;
+    return app.lastTwoDir || null;
+  }
+
+  // ── 인쇄용 그림 ─────────────────────────────────────────────────────────
+  capture(o) {
+    const opt = o || {};
+    const { w, h } = this.size();
+    const sc = opt.scale || 2;
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(600, Math.round(w * sc));
+    cv.height = Math.max(400, Math.round(h * sc));
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(sc, 0, 0, sc, 0, 0);
+    this.axis = pidAxis(this.app.state);
+    const sheet = this.buildSheet();
+    this.paint(ctx, w, h, {
+      theme: opt.white ? 'paper' : 'dark',
+      sheet,
+      ui: false,
+    });
+    if (opt.white) this.paintSheetFrame(ctx, w, h, THEME.paper, opt);
+    return { url: cv.toDataURL('image/png'), w: cv.width, h: cv.height, white: !!opt.white };
+  }
+
+  paintSheetFrame(ctx, w, h, T, o) {
+    const app = this.app;
+    const m = 18;
+    ctx.save();
+    ctx.strokeStyle = T.frame;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(m, m, w - m * 2, h - m * 2);
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(m + 4, m + 4, w - m * 2 - 8, h - m * 2 - 8);
+
+    // 축척기 (아래 왼쪽)
+    const S = this.cam.scale;
+    let barM = 1;
+    [0.5, 1, 2, 5, 10, 20].forEach((cand) => { if (cand * S <= 140) barM = cand; });
+    const bx = m + 16, by = h - m - 18;
+    ctx.strokeStyle = T.chrome;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i <= 4; i += 1) {
+      const x = bx + (barM * S * i) / 4;
+      ctx.moveTo(x, by - (i % 2 ? 0 : 5));
+      ctx.lineTo(x, by + (i % 2 ? 0 : 5));
+    }
+    ctx.moveTo(bx, by); ctx.lineTo(bx + barM * S, by);
+    ctx.stroke();
+    ctx.fillStyle = T.chrome;
+    ctx.font = `500 9px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(`0`, bx - 2, by + 16);
+    ctx.fillText(`${barM} m`, bx + barM * S - 6, by + 16);
+
+    // 표제란 (아래 오른쪽)
+    const tw = Math.min(300, w * 0.42), th = 74;
+    const tx = w - m - 8 - tw, ty = h - m - 8 - th;
+    ctx.strokeStyle = T.frame;
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(tx, ty, tw, th);
+    ctx.beginPath();
+    ctx.moveTo(tx, ty + 22); ctx.lineTo(tx + tw, ty + 22);
+    ctx.moveTo(tx, ty + 48); ctx.lineTo(tx + tw, ty + 48);
+    ctx.moveTo(tx + tw * 0.62, ty + 48); ctx.lineTo(tx + tw * 0.62, ty + th);
+    ctx.stroke();
+    const company = (() => {
+      try { return localStorage.getItem('smilePiping3D.company') || '이지배관'; } catch (e) { return '이지배관'; }
+    })();
+    ctx.fillStyle = T.chrome;
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 12px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(company, tx + 8, ty + 11);
+    ctx.font = `600 11px ${FONT}`;
+    ctx.fillText(`${app.state.name || '배관 도면'} · ${this.mode === 'pid' ? 'P&ID 계통도' : '2D 평면도'}`, tx + 8, ty + 35);
+    const d = new Date();
+    const ds = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+    ctx.font = `500 10px ${FONT}`;
+    ctx.fillText(ds, tx + 8, ty + 60);
+    // 축척 1:n (96dpi 기준)
+    let denom = 1000 / Math.max(1, S * 0.2646);
+    const nice = [10, 20, 25, 50, 75, 100, 150, 200, 250, 300, 500, 750, 1000];
+    denom = nice.reduce((a, b) => (Math.abs(b - denom) < Math.abs(a - denom) ? b : a), nice[0]);
+    ctx.fillText(`SCALE 1:${denom}`, tx + tw * 0.62 + 8, ty + 60);
+    ctx.fillText(`A4 · mm`, tx + tw * 0.62 + 8, ty + 36);
+    ctx.restore();
+  }
+}
