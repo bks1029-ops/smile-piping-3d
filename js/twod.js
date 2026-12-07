@@ -807,8 +807,16 @@ export class TwoD {
     if (w < 40 || h < 40) { this._fitPending = true; return; }
     this._fitPending = false;
     const sheet = this.buildSheet();
-    const b = sheet.bounds;
     const V = this.usable();
+    // 빈 도면 — 너무 확대된 격자 대신 6m 정도가 보이는 기본 화면으로 연다.
+    if (!sheet.items || !sheet.items.length) {
+      this.cam.scale = clamp(Math.min(V.w / 7.5, V.h / 5.5), 20, 110);
+      this.cam.cx = 0;
+      this.cam.cy = 0;
+      this.schedule();
+      return;
+    }
+    const b = sheet.bounds;
     const bw = Math.max(0.5, b.max[0] - b.min[0]);
     const bh = Math.max(0.5, b.max[1] - b.min[1]);
     const pad = Math.max(14, Math.min(V.w, V.h) * 0.10);
