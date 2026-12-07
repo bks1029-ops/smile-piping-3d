@@ -45,11 +45,11 @@
   **실제 설치·API 배포는 사용자 승인 뒤 별도 서비스(systemd + nginx)로** 진행해야 한다(아래 대기 항목).
 - **📦 v1.0.13 빌드**: `versionCode 14` · `versionName "1.0.13"` — 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`).
   APK **5683205 B**(5.42MB) · AAB **3675319 B**. APK `assets`에 `?v=101`·`twod.js`·`dxf.js`·`setMode` 포함 확인.
-  `downloads/easypipe-v1.0.13.apk` · `/workspace/downloads/이지배관-v1.0.13.apk`·`.aab`(MD5 `01c1ff816050efd4ec10cfeb955cf1e3`).
+  `downloads/easypipe-v1.0.13.apk` · `/workspace/downloads/이지배관-v1.0.13.apk`·`.aab`(MD5 `22028fbff3bd52b0a4b54aafd204d49e`).
 - **📲 download.html v1.0.13** · `version.json`(1.0.13/versionCode 14/webVersion v101/2026-12-08).
 - **🛰️ 라이브 확인(2026-12-08)**: `main` `0cdbe16` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/ **200** ·
   `?v=101` · `js/twod.js?v=101` **200**(39,689 B) · `js/dxf.js?v=101` **200**(46,864 B) · `download.html` **200** ·
-  APK **200** `5,682,893 B`(MD5 `01c1ff816050efd4ec10cfeb955cf1e3` 로컬 일치) · `version.json` **200**.
+  APK **200** `5,682,893 B`(MD5 `22028fbff3bd52b0a4b54aafd204d49e` 로컬 일치) · `version.json` **200**.
   `tools/verify-v101-live.py` **6/6**(라이브에서 2D 캔버스·배관 이중선·`EL +1,500`·치수·엘보 · P&ID 라인번호 ·
   DXF AC1024 25엔티티·레이어 · v1.0.13 표기) · `tools/verify-download.py` **114/114** ·
   `tools/verify-v101-2d.py` **29/29** · `tools/verify-v101-dxf.py` **9/9**. 좁은 화면(320·360·375·414·768) 가로 넘침 0.
