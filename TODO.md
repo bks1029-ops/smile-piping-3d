@@ -38,8 +38,8 @@
   봇·서비스는 건드리지 않음) — 2 vCPU·952MB·여유 41GB라 LibreDWG 빌드·구동은 가능. 다만 매매 봇이 도는 서버라
   **실제 설치·API 배포는 사용자 승인 뒤 별도 서비스(systemd + nginx)로** 진행해야 한다(아래 대기 항목).
 - **📦 v1.0.13 빌드**: `versionCode 14` · `versionName "1.0.13"` — 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`).
-  APK **5,680,293 B**(5.42MB) · AAB **3,674,479 B**. APK `assets`에 `?v=101`·`twod.js`·`dxf.js`·`setMode` 포함 확인.
-  `downloads/easypipe-v1.0.13.apk` · `/workspace/downloads/이지배관-v1.0.13.apk`·`.aab`(MD5 `fa296aa8a44fde0f7ea5972356fb2c04`).
+  APK **5,681,301 B**(5.42MB) · AAB **3,674,701 B**. APK `assets`에 `?v=101`·`twod.js`·`dxf.js`·`setMode` 포함 확인.
+  `downloads/easypipe-v1.0.13.apk` · `/workspace/downloads/이지배관-v1.0.13.apk`·`.aab`(MD5 `bd8682d74814f8efcf970f0ff6221b84`).
 - **📲 download.html v1.0.13** · `version.json`(1.0.13/versionCode 14/webVersion v101/2026-12-08).
 
 ## 대기 — DWG 변환 서버 (사용자 승인 대기)

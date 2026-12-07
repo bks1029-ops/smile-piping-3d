@@ -6,8 +6,8 @@
   "webVersion": "v101",
   "released": "2026-12-08",
   "apk": "downloads/easypipe-v1.0.13.apk",
-  "apkBytes": 5680293,
-  "apkMd5": "fa296aa8a44fde0f7ea5972356fb2c04",
+  "apkBytes": 5681301,
+  "apkMd5": "bd8682d74814f8efcf970f0ff6221b84",
   "downloadPage": "download.html",
   "minSdk": 26,
   "targetSdk": 36
