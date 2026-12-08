@@ -12,6 +12,7 @@ import functools
 import http.server
 import json
 import os
+import re
 import socketserver
 import threading
 
@@ -121,7 +122,9 @@ def run(ua, mobile, tag, shot=None, full=False, w=390, h=844, url=URL):
               and m['apk']['download'] == f'이지배관-v{APP_VER}.apk'
               and m['apk']['type'] == 'application/vnd.android.package-archive', str(m['apk']))
         check('[web] 링크', m['web']['href'] == 'https://bks1029-ops.github.io/smile-piping-3d/', m['web']['href'])
-        check(f'[{tag}] 버전 표기 v{APP_VER}', m['apkVer'] == f'v{APP_VER} · 5.4MB · Android 8.0 이상'
+        # 용량은 빌드마다 달라진다 — 버전 문자열과 형식만 본다(용량은 version.json 의 apkBytes)
+        check(f'[{tag}] 버전 표기 v{APP_VER}',
+              re.fullmatch(rf'v{re.escape(APP_VER)} · [\d.]+MB · Android 8\.0 이상', m['apkVer'] or '') is not None
               and m['metaVer'] == f'최신 v{APP_VER}', f"apk={m['apkVer']!r} meta={m['metaVer']!r}")
         check(f'[{tag}] 버튼 단순화 — .fit 배지 0 · .arrow 0 · 버튼 안 화살표 0',
               m['fitCount'] == 0 and m['arrowCount'] == 0 and sum(m['btnArrows']) == 0,

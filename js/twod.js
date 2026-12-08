@@ -5,12 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=105';
-import { parseCommand } from './cmd.js?v=105';
+import { makePipe } from './store.js?v=106';
+import { parseCommand } from './cmd.js?v=106';
 import {
   buildPlan, buildPid, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
   PLAN_VIEWS, projectPoint, normView, isIsoView,
-} from './dxf.js?v=105';
+} from './dxf.js?v=106';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -127,8 +127,8 @@ export class TwoD {
     return { w: Math.max(1, r.width), h: Math.max(1, r.height) };
   }
 
-  /** 지금 보고 있는 뷰의 카메라 — 평면·정면·측면은 각자 확대 위치를 기억한다 */
-  get camKey() { return this.mode === 'pid' ? 'pid' : this.view; }
+  /** 지금 보고 있는 뷰의 카메라 — 평면·정면·측면·대각·P&ID가 각자 확대 위치를 기억한다 */
+  get camKey() { return this.mode === 'pid' ? `pid:${this.view}` : this.view; }
 
   get cam() {
     if (!this.cams[this.camKey]) this.cams[this.camKey] = { cx: 0, cy: 0, scale: 55 };
@@ -221,13 +221,8 @@ export class TwoD {
     return [c.cx + (px - V.x0 - V.w / 2) / c.scale, c.cy + (py - V.y0 - V.h / 2) / c.scale];
   }
 
-  /** 2D 모델 좌표 → 3D 월드(m) */
+  /** 2D 모델 좌표 → 3D 월드(m) — P&ID도 2D 평면과 **같은 규칙**을 쓴다(v106) */
   toWorld(p) {
-    // P&ID는 2D 평면과 **같은 자리**다 — 화면 세로(v)가 Z, 높이는 EL 입력을 따른다(v105).
-    if (this.mode === 'pid') {
-      const wy = p.wy == null ? this.el : p.wy;
-      return { x: p.u, y: wy, z: p.v };
-    }
     const out = this.view === 'top' ? this.el : this.depthDefault;
     const wy = p.wy == null ? out : p.wy;
     if (this.view === 'front') return { x: p.u, y: -p.v, z: wy };   // u = X, v = -Y
@@ -237,7 +232,6 @@ export class TwoD {
 
   /** 3D 월드 → 2D 모델 좌표 (wy = 이 뷰의 화면 밖 좌표) */
   fromWorld(q, wy) {
-    if (this.mode === 'pid') return { u: q.x, v: q.z, wy: wy == null ? q.y : wy };
     if (this.view === 'front') return { u: q.x, v: -q.y, wy: wy == null ? q.z : wy };
     if (this.view === 'side') return { u: q.z, v: -q.y, wy: wy == null ? q.x : wy };
     return { u: q.x, v: q.z, wy: wy == null ? q.y : wy };
@@ -248,12 +242,12 @@ export class TwoD {
     const app = this.app;
     const st = app.state;
     const sel = app.selection && app.selection.kind ? app.selection.id : null;
-    const o = { selId: sel, dimAll: !!this.showDims };
+    const o = { selId: sel, dimAll: !!this.showDims, view: this.view };
     let sheet;
     if (this.mode === 'pid') {
       sheet = buildPid(st, o);
     } else {
-      sheet = buildPlan(st, { ...o, view: this.view });
+      sheet = buildPlan(st, o);
     }
     // 참조 DXF 도면 — 뒤에 깔린다(변환 결과는 rev 가 바뀔 때만 다시 만든다)
     const ref = st.dxfRef;
@@ -853,7 +847,7 @@ export class TwoD {
     const app = this.app;
     const L = hyp(b.u - a.u, b.v - a.v);
     if (L < 0.04) return false;
-    const dflt = (this.mode === 'plan' && this.view === 'top') || this.mode === 'pid' ? this.el : this.depthDefault;
+    const dflt = this.view === 'top' ? this.el : this.depthDefault;
     const p0 = this.toWorld({ ...a, wy: a.wy == null ? dflt : a.wy });
     const p1 = this.toWorld({ ...b, wy: b.wy == null ? dflt : b.wy });
     const pipe = makePipe({
@@ -865,14 +859,13 @@ export class TwoD {
     if (this.mode === 'plan') pipe.name = '배관';
     app.commitCmd([pipe], [], []);
     // 이어 그리기 — 끝점을 다음 시작점으로
-    const wy = (this.mode === 'pid' || this.view === 'top') ? p1.y : (this.view === 'front' ? p1.z : p1.x);
+    const wy = this.view === 'top' ? p1.y : (this.view === 'front' ? p1.z : p1.x);
     this.anchor = { u: b.u, v: b.v, wy };
     return true;
   }
 
-  /** 2D 조이스틱 한 번 톡 — 지금 보는 뷰의 축 방향으로 한 구간을 긋는다 (v103) */
+  /** 2D 조이스틱 한 번 톡 — 지금 보는 뷰의 축 방향으로 한 구간을 긋는다 (v103 · P&ID도 v106부터) */
   padTap(dirU, dirV) {
-    if (this.mode === 'pid') return false;
     const step = Math.max(0.05, Number(this.step) || 1);
     // 대각(등각) 보기 — 화면 오른쪽 = (X−Z) 대각선, 화면 위/아래 = 높이(Y). 3D에 바로 그린다.
     if (isIsoView(this.view)) {
@@ -925,7 +918,7 @@ export class TwoD {
     }
     const V = this.usable();
     const p = this.toModel(V.x0 + V.w / 2, V.y0 + V.h / 2);
-    const wy = (this.mode === 'pid' || this.view === 'top') ? this.el : this.depthDefault;
+    const wy = this.view === 'top' ? this.el : this.depthDefault;
     return { u: Math.round(p[0] * 10) / 10, v: Math.round(p[1] * 10) / 10, wy };
   }
 
@@ -1005,7 +998,7 @@ export class TwoD {
       : (() => {
         const { w, h } = this.size();
         const p = this.toModel(w / 2, h / 2);
-        return { u: p[0], v: p[1], wy: (this.mode === 'plan' || this.mode === 'pid') ? this.el : undefined };
+        return { u: p[0], v: p[1], wy: this.view === 'top' ? this.el : undefined };
       })();
     let drew = false;
 
@@ -1036,7 +1029,7 @@ export class TwoD {
           const dir = o.axis === 'x' ? [o.sign, 0]
             : o.axis === 'z' ? [0, o.sign]
               : (this.anchorDir() || [1, 0]);
-          next = { u: cur.u + dir[0] * L, v: cur.v + dir[1] * L, wy: (this.mode === 'plan' || this.mode === 'pid') ? (cur.wy == null ? this.el : cur.wy) : undefined };
+          next = { u: cur.u + dir[0] * L, v: cur.v + dir[1] * L, wy: cur.wy == null ? (this.view === 'top' ? this.el : undefined) : cur.wy };
         }
         this.commitSegment(cur, next);
         drew = true;
@@ -1141,8 +1134,11 @@ export class TwoD {
     ctx.textAlign = 'left';
     ctx.fillText(company, tx + 8, ty + 11);
     ctx.font = `600 11px ${FONT}`;
-    const viewLabel = this.mode === 'pid' ? 'P&ID 계통도'
-      : (this.view === 'front' ? '2D 정면도' : this.view === 'side' ? '2D 측면도' : '2D 평면도');
+    const viewLabel = this.mode === 'pid'
+      ? (this.view === 'front' ? 'P&ID 정면' : this.view === 'side' ? 'P&ID 측면'
+        : this.view === 'iso-l' ? 'P&ID 좌대각' : this.view === 'iso-r' ? 'P&ID 우대각' : 'P&ID 계통도')
+      : (this.view === 'front' ? '2D 정면도' : this.view === 'side' ? '2D 측면도'
+        : this.view === 'iso-l' ? '2D 좌대각' : this.view === 'iso-r' ? '2D 우대각' : '2D 평면도');
     ctx.fillText(`${app.state.name || '배관 도면'} · ${viewLabel}`, tx + 8, ty + 35);
     const d = new Date();
     const ds = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;

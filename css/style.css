@@ -2082,7 +2082,8 @@ body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
   backdrop-filter: blur(8px);
   touch-action: manipulation;
 }
-#viewport.mode-2d.mode-plan .two-pad { display: flex; }
+#viewport.mode-2d.mode-plan .two-pad,
+#viewport.mode-2d.mode-pid .two-pad { display: flex; }   /* v106 — P&ID에서도 보기 전환·방향키 */
 .tp-row { display: flex; gap: 3px; min-width: 0; }
 .tp-views { padding: 2px; background: #0f1419; border-radius: 8px; }
 .tp-view {

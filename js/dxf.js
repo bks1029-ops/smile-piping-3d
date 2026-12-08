@@ -8,7 +8,7 @@
 import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES,
-} from './store.js?v=105';
+} from './store.js?v=106';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -950,7 +950,24 @@ function perpAt(pts, i) {
 }
 
 // 부속·밸브·계기 — 평면 표준 심볼 (정면·측면은 유로 축을 투영해 같은 심볼을 세운다)
-function planFitting(sh, occ, e, sel, view, segs2d) {
+// v106 — P&ID(단선)에서는 opt.bridge 로 **접합면 ↔ 심볼 사이의 틈**을 배관 선으로 메운다.
+/**
+ * 부속 심볼이 유로 축 방향으로 뻗는 반길이(m) — 접합면(±w/2)보다 짧으면 그 틈을 배관 선으로 잇는다.
+ * (P&ID 단선에서 밸브 앞뒤가 끊겨 보이던 원인. 같은 식을 검증 도구도 쓴다.)
+ */
+export function pidFittingExtent(e, L, W, tType) {
+  const t = tType || (e && e.type);
+  if (L != null) {
+    if (t === 'flange' || t === 'nipple' || t === 'union') return Math.max(0.008, (e.w || 0.05) / 2);
+    if (t === 'cap') return Math.max(0.02, (e.w || 0.1) / 2);
+    return L;
+  }
+  const base = Math.max(0.05, Math.min((e.w || 0.2) / 2, 0.115));
+  return pidFittingExtent(e, base, W, t);
+}
+
+function planFitting(sh, occ, e, sel, view, segs2d, opt) {
+  const o = opt || {};
   const t = e.type;
   const v = normView(view);
   let A = fittingAxis2D(e, v);
@@ -969,6 +986,9 @@ function planFitting(sh, occ, e, sel, view, segs2d) {
   const L = Math.max(0.05, Math.min((e.w || 0.2) / 2, 0.115));
   const W = Math.max(0.025, Math.min((e.d || od) / 2, 0.065));
   const lay = LAYERS.FITTING;
+  // 심볼이 유로 축으로 뻗는 반길이 — 접합면(±w/2)보다 짧으면 그 틈을 선으로 잇는다.
+  const ext = pidFittingExtent(e, L, W, t);
+  if (o.bridge) bridgeFitting(sh, e, c, ax, ext, v, sel);
 
   if (VALVE_FAM.has(t)) {
     if (t === 'safety_valve') {
@@ -1083,15 +1103,18 @@ function planFitting(sh, occ, e, sel, view, segs2d) {
   // 이름표 없음 — 도면에는 기호만(v104)
 }
 
-// ── P&ID — 2D 평면 그대로의 **단선 + 기호** (v105) ────────────────────────────
+// ── P&ID — 2D 평면 그대로의 **단선 + 기호** (v105 → v106) ──────────────────────
 // 사용자 지시(2026-12-08): "2d를 그냥 선으로 바꾸고 기호만 넣으면 되는데 이게 뭐야",
 //  "이렇게 선이랑 기호 장비만 그리면 되는데", "Iso는 두꺼운 관으로 p&id만 선으로 그리고".
-//  · 예전(v103·v104)은 계통을 흐름 순서로 펴서 표처럼 줄 맞춤했다 — 2D 평면과 전혀 다른 자리에
-//    배관이 서서, 두 화면을 번갈아 누르면 같은 현장인지 알아보기 어려웠다.
-//  · 이제 2D 평면과 **같은 X-Z 좌표**에 그린다. 배관은 외경 이중선·중심선 없이 **1줄 실선**,
-//    장비는 얇은 외곽선 + 내부 기호, 밸브·부속은 배관 위 제자리에 표준 심볼만.
-//  · 글자(배관명·관경·EL/BOP·장비 태그·길이 치수)와 흐름 화살표는 쓰지 않는다.
-//  · 엘보·티 자리는 부속 접합면까지 선을 이어 끊긴 데가 없게 한다.
+// v106 추가 지시(같은 날 캡처 `33984`·`33986`): **"펌프 방향 또 왜이래 / 그리고 배관도 안 이어져 있고 /
+//  치수는 어디갔어 / 방향키랑 정면 측면은 왜 없고"** →
+//  ① 밸브·레듀샤·플랜지·노즐 접합면까지 배관 선을 빈틈없이 잇는다(단선에서 드러난 틈).
+//  ② 펌프는 2D 평면과 **같은 코드(planBody)** 로 그려 흡입·토출·회전 방향을 100% 맞춘다.
+//  ③ 바깥 길이 치수(CAD 스타일)를 되살린다 — 글자는 치수 숫자뿐.
+//  ④ 평면뿐 아니라 **정면·측면·좌대각·우대각** 보기도 같은 규칙으로 그린다.
+//  · 좌표는 2D 평면과 같은 정투영(기본 가로 X · 세로 Z)이고, 보기를 바꾸면 같은 투영 규칙을 따른다.
+//  · 배관은 외경 이중선·중심선 없이 **1줄 실선**, 장비는 얇은 외곽선 + 내부 기호.
+//  · 배관명·관경·EL/BOP·장비 태그·흐름 화살표는 여전히 쓰지 않는다.
 const PID_LINE = 0.05;         // 라이저(위·아래로만 선 배관) 표시 원 반지름
 
 /** 배관 진행축(주 축) — 예전 계통도 머리말용. P&ID는 이제 2D 평면 좌표를 쓰므로 배치에 쓰지 않는다. */
@@ -1107,32 +1130,101 @@ export function pidAxis(state) {
   return sz > sx ? 'z' : 'x';
 }
 
-/** 3D 점 → P&ID 좌표 — 2D 평면과 같은 정투영(가로 X · 세로 Z) */
-const pidP = (q) => [q.x, q.z];
+/** 3D 점 → P&ID 좌표 — 2D 평면과 같은 정투영(기본: 가로 X · 세로 Z) */
+const pidP = (q, view) => projectPoint(q, view || 'top');
+
+/**
+ * 부속 양쪽 접합면과 심볼 사이의 틈을 배관 선으로 메운다 (v106).
+ *  · 밸브 심볼은 CAD 기호라 면간거리(±w/2)보다 짧다(±0.115m 한계) — 단선에서는 그 틈이
+ *    배관이 끊어진 것처럼 보였다(사용자 `33986`: 밸브 앞뒤·위아래가 떠 있음).
+ *  · 접합면에서 심볼 가장자리까지만 잇는다 — 심볼 위로 선이 지나가지는 않는다.
+ */
+function bridgeFitting(sh, e, c, A, ext, view, sel) {
+  if (INSTR_FAM.has(e.type) || e.type === 'safety_valve') return;   // 계기·안전밸브는 배관 위 표시
+  let faces = [];
+  try { faces = equipConnectFaces(e) || []; } catch (err) { faces = []; }
+  if (!faces.length) return;
+  faces.forEach((f) => {
+    if (!f || !f.tip) return;
+    const p = projectPoint(f.tip, view);
+    const rx = p[0] - c[0], ry = p[1] - c[1];
+    const s = rx * A[0] + ry * A[1];                           // 유로 축 방향 거리
+    const perp = Math.abs(rx * A[1] - ry * A[0]);              // 축에서 벗어난 거리
+    if (!Number.isFinite(s)) return;
+    if (perp > 0.02) return;                                   // 배관에서 비켜 난 부속 — 보이는 틈이 없다
+    if (Math.abs(s) <= ext + 0.004) return;                    // 심볼이 이미 접합면에 닿는다
+    const sg = s < 0 ? -1 : 1;
+    sh.l(LAYERS.PIPE, [c[0] + A[0] * ext * sg, c[1] + A[1] * ext * sg], p, { sel });
+  });
+}
+
+/**
+ * 배관 끝이 접합면·노즐에서 살짝 떨어진 경우 그 틈을 잇는다 (v106).
+ *  · AI 배치·손으로 옮긴 배관은 끝점이 접합면에서 몇 cm 어긋나기 쉽다 — 단선에서는 바로 끊김.
+ *  · 12cm 안에서, 배관이 뻗어 온 방향과 같은 쪽에 있는 접합면/노즐만 잇는다(엉뚱한 선 금지).
+ */
+function pidCloseGaps(sh, lines, eqs, view, selId) {
+  const targets = [];
+  const push = (tip) => {
+    if (!tip) return;
+    const p = projectPoint(tip, view);
+    if (Number.isFinite(p[0]) && Number.isFinite(p[1])) targets.push(p);
+  };
+  eqs.forEach((e) => {
+    if (!e) return;
+    if (isFittingType(e.type)) {
+      try { (equipConnectFaces(e) || []).forEach((f) => push(f && f.tip)); } catch (err) { /* 무시 */ }
+    } else {
+      try { (equipNozzles(e) || []).forEach((n) => push(n && (n.tip || n.p))); } catch (err) { /* 무시 */ }
+    }
+  });
+  if (!targets.length) return;
+  lines.forEach((ln) => {
+    if (!ln.opts || ln.planLen < 0.02) return;
+    const ends = [[0, 1], [ln.pts.length - 1, ln.pts.length - 2]];
+    ends.forEach(([i, j]) => {
+      const q = ln.pts[i];
+      const r = ln.pts[j];
+      if (!q || !r) return;
+      const dx = q[0] - r[0], dy = q[1] - r[1];
+      const L = Math.hypot(dx, dy);
+      if (L < 0.02) return;
+      const ux = dx / L, uy = dy / L;
+      let best = null;
+      targets.forEach((t) => {
+        const d = Math.hypot(t[0] - q[0], t[1] - q[1]);
+        if (d < 0.004 || d > 0.12) return;
+        const dot = ((t[0] - q[0]) * ux + (t[1] - q[1]) * uy) / d;  // 배관이 뻗어 온 방향
+        if (dot < 0.55) return;
+        if (!best || d < best.d) best = { d, t };
+      });
+      if (best) sh.l(LAYERS.PIPE, q, best.t, { sel: ln.sel });
+    });
+  });
+}
 
 /**
  * P&ID — **2D 평면과 같은 자리**에 단선 + 기호만.
  * @param state store.js 상태
- * @param opt   { selId:string }
- * @returns { prims, items, bounds, mode:'pid' }
+ * @param opt   { selId:string, view:'top'|'front'|'side'|'iso-l'|'iso-r', dimAll:boolean }
+ * @returns { prims, items, bounds, mode:'pid', view }
  */
 export function buildPid(state, opt) {
   const o = opt || {};
+  const view = normView(o.view);
+  const P = (q) => projectPoint(q, view);
   const sh = new Sheet();
   const occ = new Occ();
   const eqs = (state.equipment || []);
   const pipes = (state.pipes || []);
   const segs2d = [];                 // 부속을 배관 위에 앉힐 때 쓰는 단선 구간
 
-  // ── 배관 — 단선(1줄) ───────────────────────────────────────────────────
-  pipes.forEach((pipe) => {
+  // ── 배관 투영 — 위에서 보면 같은 자리에 겹치는 점(수직 라이저)은 하나로 접는다 ──
+  const lines = pipes.map((pipe) => {
     const q3 = (pipe.points || []).filter((q) => q && Number.isFinite(q.x));
-    if (q3.length < 2) return;
-    const sel = pipe.id === o.selId;
-    // 위에서 보면 같은 자리에 겹치는 점(수직 라이저)은 하나로 접는다.
     const pts = [];
     q3.forEach((q) => {
-      const p = pidP(q);
+      const p = P(q);
       const last = pts[pts.length - 1];
       if (last && Math.hypot(p[0] - last[0], p[1] - last[1]) < 0.002) return;
       pts.push(p);
@@ -1141,46 +1233,118 @@ export function buildPid(state, opt) {
     for (let i = 1; i < pts.length; i += 1) {
       planLen += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
     }
-    if (planLen < 0.02) {
-      // 위·아래로만 선 배관 — 평면도와 같이 작은 원 하나(라이저 표시)
-      const c0 = pts[0];
-      sh.c(LAYERS.PIPE, c0, PID_LINE, { thin: true, sel });
-      sh.item({ kind: 'pipe', id: pipe.id, pts: [c0] });
-      return;
-    }
-    sh.p(LAYERS.PIPE, pts, { sel });
-    for (let i = 1; i < pts.length; i += 1) {
-      if (Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) > 0.05) {
-        segs2d.push([pts[i - 1], pts[i]]);
-      }
-    }
-    sh.item({ kind: 'pipe', id: pipe.id, pts });
+    return { pipe, pts, q3, planLen, sel: pipe.id === o.selId, opts: pts.length >= 2 };
   });
 
-  // ── 장비 · 부속 기호 ───────────────────────────────────────────────────
+  // 치수선을 어느 쪽에 놓을지 견줄 때 쓰는 전체 배관 구간
+  const allSegs = [];
+  lines.forEach((ln) => {
+    for (let i = 1; i < ln.pts.length; i += 1) {
+      const a = ln.pts[i - 1], b = ln.pts[i];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.05) allSegs.push([a, b]);
+    }
+  });
+  // 배관 자리도 글자 금지 구역으로 — 치수 숫자가 배관 선 위에 얹히지 않게
+  lines.forEach((ln) => {
+    ln.pts.forEach((a, i) => {
+      if (!i) return;
+      const b = ln.pts[i - 1];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.04) return;
+      const pad = 0.028;
+      occ.add({
+        x0: Math.min(a[0], b[0]) - pad, y0: Math.min(a[1], b[1]) - pad,
+        x1: Math.max(a[0], b[0]) + pad, y1: Math.max(a[1], b[1]) + pad,
+        w: 0, h: 0,
+      });
+    });
+  });
+
+  // ── ① 배관 — 단선(1줄) ─────────────────────────────────────────────────
+  lines.forEach((ln) => {
+    const sel = ln.sel;
+    if (!ln.pts.length) return;
+    if (ln.pts.length < 2 || ln.planLen < 0.02) {
+      // 이 보기에서 길이가 없는 배관 — 평면은 라이저 원, 정면·측면은 끊김 표시
+      const c0 = ln.pts[0];
+      if (view === 'top') sh.c(LAYERS.PIPE, c0, PID_LINE, { thin: true, sel });
+      else breakMark(sh, c0, sel);
+      sh.item({ kind: 'pipe', id: ln.pipe.id, pts: [c0] });
+      return;
+    }
+    sh.p(LAYERS.PIPE, ln.pts, { sel });
+    for (let i = 1; i < ln.pts.length; i += 1) {
+      const a = ln.pts[i - 1], b = ln.pts[i];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.05) segs2d.push([a, b]);
+      else if (view !== 'top') breakMark(sh, a, sel);        // 화면 밖(깊이)으로 꺾이는 구간
+      else if (Math.abs(ln.q3[i].y - ln.q3[i - 1].y) > 0.05) {
+        sh.c(LAYERS.PIPE, a, PID_LINE, { thin: true, sel });  // 위·아래로 선 라이저
+      }
+    }
+    sh.item({ kind: 'pipe', id: ln.pipe.id, pts: ln.pts });
+  });
+
+  // ── ② 장비 · 부속 기호 ─────────────────────────────────────────────────
+  // 장비 발자국도 글자 금지 구역으로 먼저 잡는다 — 치수 숫자가 장비 도형을 가로지르지 않게
+  eqs.forEach((e) => {
+    if (!e || isFittingType(e.type)) return;
+    const c = P(e);
+    const sx = view === 'side' ? Math.max(0.1, e.d || 0.4) : Math.max(0.1, e.w || 0.4);
+    const sy = view === 'top' ? Math.max(0.1, e.d || 0.4) : Math.max(0.1, e.h || 0.4);
+    const sc = isIsoView(view) ? 1.15 : 1;
+    occ.add({
+      x0: c[0] - (sx * sc) / 2, y0: c[1] - (sy * sc) / 2,
+      x1: c[0] + (sx * sc) / 2, y1: c[1] + (sy * sc) / 2, w: sx, h: sy,
+    });
+  });
+
   eqs.forEach((e) => {
     if (!e) return;
     const sel = e.id === o.selId;
-    if (isFittingType(e.type)) pidFittingSym(sh, occ, e, sel, segs2d);
-    else pidBodySym(sh, e, sel);
+    if (isFittingType(e.type)) pidFittingSym(sh, occ, e, sel, segs2d, view);
+    else pidBodySym(sh, occ, e, sel, view);
     sh.item({
       kind: 'equipment', id: e.id,
-      p: pidP(e),
+      p: P(e),
       r: Math.max(0.16, Math.hypot((e.w || 0.3) / 2, (e.d || 0.3) / 2)),
     });
   });
 
-  return { prims: sh.prims, items: sh.items, bounds: sh.bounds(), mode: 'pid' };
+  // ── ③ 배관 끝 ↔ 접합면·노즐의 작은 틈 메우기 ────────────────────────────
+  pidCloseGaps(sh, lines, eqs, view, o.selId);
+
+  // ── ④ 바깥 길이 치수 — 2D 평면과 같은 CAD 스타일 ─────────────────────────
+  if (o.dimAll || o.selId) {
+    lines.forEach((ln) => {
+      if (ln.planLen < 0.02) return;
+      if (!(o.dimAll || ln.sel)) return;
+      for (let i = 1; i < ln.pts.length; i += 1) {
+        const a = ln.pts[i - 1], b = ln.pts[i];
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (L < 0.75) continue;                 // 짧은 스텁까지 치수 = 도면이 숫자로 덮인다
+        const others = allSegs.filter((s) => !(s[0] === a && s[1] === b));
+        dimLine(sh, occ, a, b, { others, sel: ln.sel, text: fmtInt(L * 1000) });
+      }
+    });
+  }
+
+  return { prims: sh.prims, items: sh.items, bounds: sh.bounds(), mode: 'pid', view };
 }
 
 /**
  * 장비 기호 — 얇은 외곽선 + 내부 기호. 자리·크기·회전은 2D 평면(3D)과 같다.
- *  · 탱크 = 원(원통)/사각 외곽 + 맨홀 원, 펌프 = 볼류트 원 + 베이스·모터 + 토출선,
- *    열교환기 = 외곽 + 지그재그 코일 + 관판, 헤더 = 긴 사각, 제어반 = 사각 + 구분선.
+ *  · v106 — **펌프(pump·vpump·mpump)** 는 방향이 어긋나지 않도록 2D 평면과 같은 코드로 그린다.
+ *    (예전 P&ID는 볼류트에서 로컬 -Z로 '토출선'을 따로 그려 3D의 흡입(+Z)·토출(위)과 달랐다.)
+ *  · 정면·측면·대각 보기에서는 2D 평면과 같은 입면·등각 상자 기호를 쓴다.
  */
-function pidBodySym(sh, e, sel) {
-  const lay = LAYERS.EQUIP;
+function pidBodySym(sh, occ, e, sel, view) {
+  const v = normView(view);
   const t = e.type;
+  const pumpLike = (t === 'pump' || t === 'vpump' || t === 'mpump');
+  if (v !== 'top' || pumpLike) {          // 2D 평면과 **같은 그림** — 방향·회전 100% 일치
+    planBody(sh, occ, e, sel, v);
+    return;
+  }
+  const lay = LAYERS.EQUIP;
   const w = Math.max(0.1, e.w || 0.4);
   const d = Math.max(0.1, e.d || 0.4);
   const rb = rotBasis(e.rot);
@@ -1204,21 +1368,6 @@ function pidBodySym(sh, e, sel) {
     rect(-hx, -hz, hx, hz);
     rect(-hx + inw, -hz + inw, hx - inw, hz - inw, { thin: true });
     sh.c(lay, at(hx * 0.5, -hz * 0.5), Math.max(0.05, Math.min(hx, hz) * 0.16), { thin: true, sel });  // 맨홀
-  } else if (t === 'pump') {
-    // 원심펌프 — 볼류트 원 + 모터 사각 + **토출선**(흡입 반대쪽으로 뻗는다 — 회전해도 자세가 맞는다).
-    const sw = w / 1.15, sd = d / 0.6;
-    const vr = Math.max(0.1, Math.min(0.20 * sd, 0.30));
-    const vc = at(0.12 * sw, 0);
-    rect(-0.55 * sw, -0.26 * sd, 1.06 * sw, 0.26 * sd, { thin: true });        // 베이스
-    sh.c(lay, vc, vr, { sel });                                                // 볼류트
-    rect(0.60 * sw, -0.17 * sd, 1.02 * sw, 0.17 * sd, { thin: true });         // 모터
-    const dIn = at(0.12 * sw, -vr), dOut = at(0.12 * sw, -vr - 0.24);
-    sh.l(lay, dIn, dOut, { sel });                                             // 토출선
-  } else if (t === 'vpump' || t === 'mpump') {
-    const r = Math.max(0.1, Math.min(w, d) * 0.42);
-    sh.c(lay, c, r, { sel });
-    sh.c(lay, c, r * 0.45, { thin: true, sel });
-    sh.l(lay, at(r, 0), at(r + 0.24, 0), { sel });                             // 토출선(수평)
   } else if (t === 'hx') {
     rect(-w / 2, -d / 2, w / 2, d / 2);
     const zig = [];
@@ -1260,10 +1409,11 @@ function pidBodySym(sh, e, sel) {
  * 부속 기호 — 밸브·레듀샤·플랜지·계기는 배관 위 제자리에 표준 심볼만.
  * 엘보·티는 꺾임·분기 그 자체이므로 접합면까지 단선을 이어 주고 심볼은 더 그리지 않는다.
  */
-function pidFittingSym(sh, occ, e, sel, segs2d) {
+function pidFittingSym(sh, occ, e, sel, segs2d, view) {
+  const v = normView(view);
   const t = e.type;
   if (t === 'elbow' || t === 'elbow45' || t === 'tee' || t === 'support') {
-    const c = pidP(e);
+    const c = pidP(e, v);
     if (t === 'support') {
       sh.l(LAYERS.EQUIP, [c[0] - 0.12, c[1]], [c[0] + 0.12, c[1]], { thin: true, sel });
       return;
@@ -1275,7 +1425,7 @@ function pidFittingSym(sh, occ, e, sel, segs2d) {
     const join = [c];
     faces.forEach((f) => {
       if (!f || !f.tip) return;
-      const q = [f.tip.x, f.tip.z];
+      const q = projectPoint(f.tip, v);
       if (Math.hypot(q[0] - c[0], q[1] - c[1]) > 0.008) join.push(q);
     });
     if (faces.length === 2 && join.length === 3) {
@@ -1288,10 +1438,9 @@ function pidFittingSym(sh, occ, e, sel, segs2d) {
     }
     return;
   }
-  // 밸브·레듀샤·플랜지·니쁠·계기 — 평면도의 표준 심볼 그대로(글자 없음)
-  planFitting(sh, occ, e, sel, 'top', segs2d);
+  // 밸브·레듀샤·플랜지·니쁠·계기 — 평면도의 표준 심볼 그대로(글자 없음) + 접합면까지 틈 메우기
+  planFitting(sh, occ, e, sel, v, segs2d, { bridge: true });
 }
-
 
 // ── DXF 내보내기 (ASCII · R2010 / AC1024) ───────────────────────────────────
 const dxfNum = (v) => (Math.abs(v) < 1e-9 ? '0.0' : String(Math.round(v * 10000) / 10000));

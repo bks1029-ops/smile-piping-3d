@@ -28,7 +28,8 @@ from playwright.sync_api import sync_playwright
 PORT = 8831
 ROOT = '/workspace/projects/smile-piping-3d'
 BASE = f'http://127.0.0.1:{PORT}/'
-VER = '105'
+VER = os.environ.get('EASYPIPE_VER', '105')
+VER_IS_105 = (VER == '105')
 OUT = '/workspace/shots-v105'
 results = []
 
@@ -86,11 +87,13 @@ def main():
         check('대형 장면(탱크 3·펌프 3·열교환기 1·배관 40+)', info['pipes'] >= 40 and info['valves'] == 15,
               f"배관 {info['pipes']} · 장비 {info['eq']} · 밸브 {info['valves']}")
 
+        page.evaluate("(v) => { window.__easypipeVer = v; }", VER)
         geo = page.evaluate("""() => {
           const a = window.__app;
           const dxf = a.__dxf;
+          const VER = window.__easypipeVer;
           const st = a.state;
-          const pid = dxf.buildPid(st, {});
+          const pid = dxf.buildPid(st, { dimAll: VER !== '105' });
           const plan = dxf.buildPlan(st, { dimAll: false, view: 'top' });
           const near = (p, q, tol) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= (tol || 0.002);
           const proj = (pipe) => {
@@ -123,11 +126,15 @@ def main():
           }).length;
 
           // ② 단선
-          const thick = pid.prims.filter((p) => p.thick).length;
+          // v106 — 굵은 선 검사는 **배관 레이어**만(펌프 볼류트 원은 기호라 굵기가 있다)
+          const thick = pid.prims.filter((p) => p.thick && (VER === '105' || p.layer === 'PIPE')).length;
           const centerLine = pid.prims.filter((p) => p.layer === 'PIPE-CENTER').length;
           // ④ 글자·화살표
           const texts = pid.prims.filter((p) => p.k === 't').length;
-          const fills = pid.prims.filter((p) => p.k === 'f').length;
+          // v106 — 치수 화살촉(채움)은 정상 · 그 밖의 채움(흐름 화살표)은 없어야 한다
+          const fills = pid.prims.filter((p) => p.k === 'f' && (VER === '105' || p.layer !== 'DIM')).length;
+          // v106부터 P&ID에도 **바깥 길이 치수**가 들어간다 — 글자는 DIM 숫자뿐이어야 한다.
+          const stray = pid.prims.filter((p) => p.k === 't' && (p.layer !== 'DIM' || !/^[\d,]+$/.test(p.s))).length;
 
           // ③ 장비 기호 자리·크기
           const eqs = st.equipment.filter((e) => ['tank','stank','rtank','pump','vpump','mpump','hx'].includes(e.type));
@@ -158,7 +165,21 @@ def main():
             const L = (lx, lz) => [e.x + ax[0] * lx + az[0] * lz, e.z + ax[1] * lx + az[1] * lz];
             const lx = 0.12 * (e.w / 1.15);
             const a0 = e.type === 'pump' ? L(lx, -vr) : L(Math.min(e.w, e.d) * 0.42, 0);
-            const line = pid.prims.some((p) => p.k === 'l'
+            // v106 — 펌프는 2D 평면과 같은 그림 · v105는 로컬 -Z 토출선
+            const line = VER !== '105' ? (() => {
+              const plan = dxf.buildPlan(a.state, { view: 'top', dimAll: false });
+              const key = (p) => (p.k === 'l' ? `l${p.a}${p.b}`
+                : (p.k === 'p' || p.k === 'f') ? `${p.k}${JSON.stringify(p.pts)}`
+                  : `${p.k}${p.c}${p.r && p.r.toFixed(3)}`);
+              const near = (prim, e2) => {
+                const r = Math.max(e2.w, e2.d) * 0.9;
+                const pts = prim.k === 'l' ? [prim.a, prim.b] : prim.k === 'c' || prim.k === 'a' ? [prim.c] : prim.pts || [];
+                return pts.some((q) => Math.hypot(q[0] - e2.x, q[1] - e2.z) <= r);
+              };
+              const A = pid.prims.filter((p) => p.layer === 'EQUIP' && near(p, e)).map(key).sort().join('|');
+              const B = plan.prims.filter((p) => p.layer === 'EQUIP' && near(p, e)).map(key).sort().join('|');
+              return A === B && A.length > 0;
+            })() : pid.prims.some((p) => p.k === 'l'
               && Math.hypot(p.a[0] - a0[0], p.a[1] - a0[1]) < 0.04
               && Math.hypot(p.b[0] - a0[0], p.b[1] - a0[1]) > 0.15);
             return { name: e.name, line };
@@ -186,7 +207,7 @@ def main():
           return {
             pipeN: pipes.length, pipeHit: pipes.filter((p) => p.hit).length,
             pipeMiss: pipes.filter((p) => p.hit === false).slice(0, 4),
-            riserN: risers.length, riserOk, thick, centerLine, texts, fills,
+            riserN: risers.length, riserOk, thick, centerLine, texts, fills, stray,
             eqHits, manhole, zig, pumpsOk,
             jointN: joints.length, joinOk, joinBad: joinBad.slice(0, 4),
             centerPid: c1.map((v) => +v.toFixed(2)), centerPlan: c2.map((v) => +v.toFixed(2)),
@@ -205,12 +226,17 @@ def main():
         check('라이저(위로만 선 배관)는 작은 원', geo['riserOk'] == geo['riserN'], f"{geo['riserOk']}/{geo['riserN']}")
         check('배관은 단선(두꺼운 관·중심선 없음)', geo['thick'] == 0 and geo['centerLine'] == 0,
               f"thick {geo['thick']} · PIPE-CENTER {geo['centerLine']}")
-        check('글자 0 · 화살촉 0', geo['texts'] == 0 and geo['fills'] == 0, f"text {geo['texts']} · fill {geo['fills']}")
+        if VER == '105':
+            check('글자 0 · 화살촉 0', geo['texts'] == 0 and geo['fills'] == 0, f"text {geo['texts']} · fill {geo['fills']}")
+        else:   # v106 — 길이 치수는 남기고 잡문 0 · 채움 화살촉 0
+            check('글자는 길이 치수뿐 · 잡문 0', geo['texts'] > 0 and geo['stray'] == 0 and geo['fills'] == 0,
+                  f"text {geo['texts']} · 잡문 {geo['stray']} · fill {geo['fills']}")
         check('장비 기호(원·사각)가 2D 평면 자리·크기와 일치',
               all(v['rect'] or v['circ'] for v in geo['eqHits']),
               json.dumps([v for v in geo['eqHits'] if not (v['rect'] or v['circ'])], ensure_ascii=False)[:300])
         check('탱크 기호에 맨홀 원', all(m['small'] for m in geo['manhole']), json.dumps(geo['manhole'], ensure_ascii=False))
-        check('펌프 기호에 토출선', all(p['line'] for p in geo['pumpsOk']), json.dumps(geo['pumpsOk'], ensure_ascii=False)[:260])
+        check('펌프 기호에 토출선' if VER == '105' else '펌프 기호 = 2D 평면과 같은 그림',
+              all(p['line'] for p in geo['pumpsOk']), json.dumps(geo['pumpsOk'], ensure_ascii=False)[:260])
         check('열교환기 지그재그 코일', geo['zig'] >= 1, f"지그재그 {geo['zig']}개")
         check('엘보·티 — 접합면까지 선이 이어짐', geo['joinOk'] == geo['jointN'] and geo['jointN'] > 0,
               f"{geo['joinOk']}/{geo['jointN']} · 끊김 {geo['joinBad']}")
@@ -303,7 +329,8 @@ def main():
         # ── DXF 내보내기 (P&ID) ──────────────────────────────────────
         dxf = page.evaluate("""() => {
           const a = window.__app;
-          const s = a.__dxf.buildPid(a.state, {});
+          const VER = window.__easypipeVer;
+          const s = a.__dxf.buildPid(a.state, { dimAll: VER !== '105' });
           const txt = a.__dxf.toDXF(s.prims, { title: 'v105-test' });
           const ent = txt.slice(txt.indexOf('ENTITIES'));
           const n = (k) => (ent.match(new RegExp('\\\\n' + k + '\\\\n', 'g')) || []).length;
@@ -313,8 +340,9 @@ def main():
           };
         }""")
         print('dxf', dxf)
-        check('DXF(P&ID) — ENTITIES에 글자 0 · 선·폴리라인·원으로 출력',
-              dxf['text'] == 0 and (dxf['line'] + dxf['poly'] + dxf['circle']) > 30,
+        check('DXF(P&ID) — ENTITIES에 선·폴리라인·원(+길이 치수)으로 출력',
+              (dxf['text'] == 0 if VER == '105' else dxf['text'] > 0)
+              and (dxf['line'] + dxf['poly'] + dxf['circle']) > 30,
               f"LINE {dxf['line']} · LWPOLYLINE {dxf['poly']} · CIRCLE {dxf['circle']} · TEXT {dxf['text']} · {dxf['bytes']}B")
 
         # ── 화면 밖으로 넘침 ──────────────────────────────────────────

@@ -20,17 +20,17 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=105';
-import { buildScene } from './builders.js?v=105';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=105';
-import { buildOBJ } from './obj.js?v=105';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=105';
-import { parseCommand, CMD_HELP } from './cmd.js?v=105';
-import { buildDimItems } from './dims.js?v=105';
-import { buildAiImageParts } from './zoom.js?v=105';
-import { TwoD } from './twod.js?v=105';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=105';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=105';
+} from './store.js?v=106';
+import { buildScene } from './builders.js?v=106';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=106';
+import { buildOBJ } from './obj.js?v=106';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=106';
+import { parseCommand, CMD_HELP } from './cmd.js?v=106';
+import { buildDimItems } from './dims.js?v=106';
+import { buildAiImageParts } from './zoom.js?v=106';
+import { TwoD } from './twod.js?v=106';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=106';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=106';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -9569,11 +9569,14 @@ class App {
     if (d) { d.classList.toggle('active', two.showDims); d.setAttribute('aria-pressed', two.showDims ? 'true' : 'false'); }
     const hint = $('#twoHint');
     if (hint) {
+      const vName = two.view === 'front' ? '정면' : two.view === 'side' ? '측면'
+        : two.view === 'iso-l' ? '좌대각' : two.view === 'iso-r' ? '우대각' : '평면';
+      const axis = two.view === 'front' ? '가로 X · 세로 높이(EL)'
+        : two.view === 'side' ? '가로 Z · 세로 높이(EL)'
+          : two.view === 'top' ? '가로 X · 세로 Z · 높이는 EL 입력' : 'X·Z 대각 · 높이는 EL 입력';
       hint.textContent = this.mode === 'pid'
-        ? 'P&ID — 2D 평면과 같은 자리 · 단선과 기호만'
-        : two.view === 'front' ? '정면 — 가로 X · 세로 높이(EL)'
-          : two.view === 'side' ? '측면 — 가로 Z · 세로 높이(EL)'
-            : '평면 — 가로 X · 세로 Z · 높이는 EL 입력';
+        ? `P&ID ${vName} — 단선·기호·길이 치수 · ${axis}`
+        : `${vName} — ${axis}`;
     }
     $$('#twoViews [data-view]').forEach((b) => {
       const on = b.dataset.view === two.view;
@@ -9583,12 +9586,12 @@ class App {
     this.positionTwoPad();
   }
 
-  /** 2D 조이스틱을 2D 도구 바 **바로 위**에 붙인다 — 겹침 0px (v103) */
+  /** 2D 조이스틱을 2D 도구 바 **바로 위**에 붙인다 — 겹침 0px (v103 · P&ID도 v106부터) */
   positionTwoPad() {
     const pad = $('#twoPad');
     const bar = $('#twoBar');
     if (!pad || !bar) return;
-    if (this.mode !== 'plan') { pad.style.bottom = ''; return; }
+    if (this.mode !== 'plan' && this.mode !== 'pid') { pad.style.bottom = ''; return; }
     const host = pad.parentElement.getBoundingClientRect();
     const br = bar.getBoundingClientRect();
     if (!br.height) return;
@@ -9601,7 +9604,7 @@ class App {
     const mode = modeHint || (this.mode === 'pid' ? 'pid' : 'plan');
     const view = this.twoD ? this.twoD.view : 'top';
     // 2D 화면의 `📏 치수` 상태와 **보는 방향(평면·정면·측면)**을 그대로 따른다.
-    const opt = { selId: null, dimAll: mode === 'pid' ? false : (this.twoD ? this.twoD.showDims : !!this.dimsAll), view };
+    const opt = { selId: null, dimAll: this.twoD ? this.twoD.showDims : !!this.dimsAll, view };
     const sheet = mode === 'pid' ? buildPid(this.state, opt) : buildPlan(this.state, opt);
     if (!sheet.prims.length) {
       this.toast('내보낼 도면이 없습니다 — 배관이나 장비를 먼저 그려 주세요', { type: 'err' });
@@ -9710,7 +9713,7 @@ class App {
   async dwgExport() {
     const mode = this.mode === 'pid' ? 'pid' : 'plan';
     const view = this.twoD ? this.twoD.view : 'top';
-    const opt = { selId: null, dimAll: mode === 'pid' ? false : (this.twoD ? this.twoD.showDims : !!this.dimsAll), view };
+    const opt = { selId: null, dimAll: this.twoD ? this.twoD.showDims : !!this.dimsAll, view };
     const sheet = mode === 'pid' ? buildPid(this.state, opt) : buildPlan(this.state, opt);
     if (!sheet.prims.length) {
       this.toast('내보낼 도면이 없습니다 — 배관이나 장비를 먼저 그려 주세요', { type: 'err' });

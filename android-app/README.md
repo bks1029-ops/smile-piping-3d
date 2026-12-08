@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 버전 | versionCode `11` · versionName `1.0.10` |
+| 버전 | versionCode `19` · versionName `1.0.18` |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/이지배관-v1.0.10.apk` · `downloads/이지배관-v1.0.10.aab` |
+| 결과물 | `downloads/이지배관-v1.0.18.apk` · `downloads/이지배관-v1.0.18.aab` |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` 로 생성 |
 
 ## 빌드
