@@ -5,12 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=104';
-import { parseCommand } from './cmd.js?v=104';
+import { makePipe } from './store.js?v=105';
+import { parseCommand } from './cmd.js?v=105';
 import {
-  buildPlan, buildPid, pidAxis, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
+  buildPlan, buildPid, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
   PLAN_VIEWS, projectPoint, normView, isIsoView,
-} from './dxf.js?v=104';
+} from './dxf.js?v=105';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -223,9 +223,10 @@ export class TwoD {
 
   /** 2D 모델 좌표 → 3D 월드(m) */
   toWorld(p) {
+    // P&ID는 2D 평면과 **같은 자리**다 — 화면 세로(v)가 Z, 높이는 EL 입력을 따른다(v105).
     if (this.mode === 'pid') {
-      if (this.axis === 'x') return { x: p.u, y: p.v, z: this.depth };
-      return { x: this.depth, y: p.v, z: p.u };
+      const wy = p.wy == null ? this.el : p.wy;
+      return { x: p.u, y: wy, z: p.v };
     }
     const out = this.view === 'top' ? this.el : this.depthDefault;
     const wy = p.wy == null ? out : p.wy;
@@ -236,9 +237,7 @@ export class TwoD {
 
   /** 3D 월드 → 2D 모델 좌표 (wy = 이 뷰의 화면 밖 좌표) */
   fromWorld(q, wy) {
-    if (this.mode === 'pid') {
-      return { u: this.axis === 'x' ? q.x : q.z, v: q.y };
-    }
+    if (this.mode === 'pid') return { u: q.x, v: q.z, wy: wy == null ? q.y : wy };
     if (this.view === 'front') return { u: q.x, v: -q.y, wy: wy == null ? q.z : wy };
     if (this.view === 'side') return { u: q.z, v: -q.y, wy: wy == null ? q.x : wy };
     return { u: q.x, v: q.z, wy: wy == null ? q.y : wy };
@@ -252,7 +251,6 @@ export class TwoD {
     const o = { selId: sel, dimAll: !!this.showDims };
     let sheet;
     if (this.mode === 'pid') {
-      this.axis = pidAxis(st);
       sheet = buildPid(st, o);
     } else {
       sheet = buildPlan(st, { ...o, view: this.view });
@@ -281,7 +279,6 @@ export class TwoD {
     const { w, h } = this.size();
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.axis = pidAxis(this.app.state);
     const sheet = this.buildSheet();
     this.paint(ctx, w, h, { theme: 'dark', sheet, ui: true });
   }
@@ -621,7 +618,6 @@ export class TwoD {
       m = [Math.round(m[0] * 10) / 10, Math.round(m[1] * 10) / 10];
     }
     const pt = { u: m[0], v: m[1], wy: best ? best.wy : undefined };
-    if (this.mode === 'pid' && !best) pt.v = Math.round(pt.v * 20) / 20;
     // 직교 — 시작점이 있으면 가로/세로로 붙이고, 45°에 가까우면 정확히 45°로 맞춘다.
     if (this.ortho && from && !best) {
       const du = pt.u - from.u, dv = pt.v - from.v;
@@ -857,7 +853,7 @@ export class TwoD {
     const app = this.app;
     const L = hyp(b.u - a.u, b.v - a.v);
     if (L < 0.04) return false;
-    const dflt = this.mode === 'plan' && this.view === 'top' ? this.el : this.depthDefault;
+    const dflt = (this.mode === 'plan' && this.view === 'top') || this.mode === 'pid' ? this.el : this.depthDefault;
     const p0 = this.toWorld({ ...a, wy: a.wy == null ? dflt : a.wy });
     const p1 = this.toWorld({ ...b, wy: b.wy == null ? dflt : b.wy });
     const pipe = makePipe({
@@ -869,8 +865,8 @@ export class TwoD {
     if (this.mode === 'plan') pipe.name = '배관';
     app.commitCmd([pipe], [], []);
     // 이어 그리기 — 끝점을 다음 시작점으로
-    const wy = this.view === 'top' ? p1.y : (this.view === 'front' ? p1.z : p1.x);
-    this.anchor = this.mode === 'pid' ? { u: b.u, v: b.v } : { u: b.u, v: b.v, wy };
+    const wy = (this.mode === 'pid' || this.view === 'top') ? p1.y : (this.view === 'front' ? p1.z : p1.x);
+    this.anchor = { u: b.u, v: b.v, wy };
     return true;
   }
 
@@ -929,7 +925,7 @@ export class TwoD {
     }
     const V = this.usable();
     const p = this.toModel(V.x0 + V.w / 2, V.y0 + V.h / 2);
-    const wy = this.view === 'top' ? this.el : this.depthDefault;
+    const wy = (this.mode === 'pid' || this.view === 'top') ? this.el : this.depthDefault;
     return { u: Math.round(p[0] * 10) / 10, v: Math.round(p[1] * 10) / 10, wy };
   }
 
@@ -982,9 +978,6 @@ export class TwoD {
     if (a) return this.toWorld(a);
     const V = this.usable();
     const m = this.toModel(V.x0 + V.w / 2, V.y0 + V.h / 2);
-    if (this.mode === 'pid') {
-      return this.axis === 'x' ? { x: m[0], y: this.el, z: this.depth } : { x: this.depth, y: this.el, z: m[0] };
-    }
     return { x: m[0], y: this.el, z: m[1] };
   }
 
@@ -1012,9 +1005,8 @@ export class TwoD {
       : (() => {
         const { w, h } = this.size();
         const p = this.toModel(w / 2, h / 2);
-        return { u: p[0], v: p[1], wy: this.mode === 'plan' ? this.el : undefined };
+        return { u: p[0], v: p[1], wy: (this.mode === 'plan' || this.mode === 'pid') ? this.el : undefined };
       })();
-    if (this.mode === 'pid') cur.v = this.anchor ? this.anchor.v : this.el;
     let drew = false;
 
     ops.forEach((o) => {
@@ -1040,13 +1032,11 @@ export class TwoD {
           // 라이저(수직) — 같은 자리에서 높이만 바뀐다
           const y = (cur.wy == null ? this.el : cur.wy) + o.sign * L;
           next = { ...cur, wy: Math.max(0, y) };
-          if (this.mode === 'pid') next.v = Math.max(0, cur.v + o.sign * L);
         } else {
           const dir = o.axis === 'x' ? [o.sign, 0]
             : o.axis === 'z' ? [0, o.sign]
               : (this.anchorDir() || [1, 0]);
-          next = { u: cur.u + dir[0] * L, v: cur.v + dir[1] * L, wy: this.mode === 'plan' ? (cur.wy == null ? this.el : cur.wy) : undefined };
-          if (this.mode === 'pid') next.wy = undefined;
+          next = { u: cur.u + dir[0] * L, v: cur.v + dir[1] * L, wy: (this.mode === 'plan' || this.mode === 'pid') ? (cur.wy == null ? this.el : cur.wy) : undefined };
         }
         this.commitSegment(cur, next);
         drew = true;
@@ -1090,7 +1080,6 @@ export class TwoD {
     cv.height = Math.max(400, Math.round(h * sc));
     const ctx = cv.getContext('2d');
     ctx.setTransform(sc, 0, 0, sc, 0, 0);
-    this.axis = pidAxis(this.app.state);
     const sheet = this.buildSheet();
     this.paint(ctx, w, h, {
       theme: opt.white ? 'paper' : 'dark',

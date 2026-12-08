@@ -8,7 +8,7 @@
 <meta name="description" content="이지배관 — 현장 사진·도면으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 배관 레이아웃 앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./css/style.css?v=104">
+<link rel="stylesheet" href="./css/style.css?v=105">
 <!-- 인쇄 용지 방향은 인쇄 시점에 이 한 줄을 바꿔 정한다(v83) — @page는 클래스로 못 바꾼다. -->
 <style id="printPageStyle">@media print { @page { size: A4 landscape; margin: 12mm 13mm; } }</style>
 <script type="importmap">
@@ -44,7 +44,7 @@
       <div id="modeBar" class="mode-bar" role="group" aria-label="보기 모드">
         <button type="button" class="mb-btn active" data-mode="3d" aria-pressed="true" title="3D 입체 보기">3D</button>
         <button type="button" class="mb-btn" data-mode="plan" aria-pressed="false" title="2D 평면 도면 — 위에서 본 배관 평면">2D<span class="mb-long"> 평면</span></button>
-        <button type="button" class="mb-btn" data-mode="pid" aria-pressed="false" title="2D P&amp;ID 계통도 — 기호로 읽는 직교 계통도">P&amp;ID</button>
+        <button type="button" class="mb-btn" data-mode="pid" aria-pressed="false" title="2D P&amp;ID — 2D 평면과 같은 자리에 단선과 기호로">P&amp;ID</button>
       </div>
       <button class="btn accent" id="btnAi">✨ AI<span class="ai-extra"> 자동</span> 분석</button>
       <button class="btn ghost" id="btnExport">내보내기</button>
@@ -478,6 +478,6 @@
 
 <!-- AI 사진 첨부 입력은 AI 분석 창 안에서 만든다(#aiPhotos, multiple) -->
 
-<script type="module" src="./js/main.js?v=104"></script>
+<script type="module" src="./js/main.js?v=105"></script>
 </body>
 </html>

@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `17` · versionName `1.0.16`** (2026-12-08) |
+| 최신 버전 | **versionCode `18` · versionName `1.0.17`** (2026-12-08) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.16.apk` · `/workspace/downloads/이지배관-v1.0.16.apk`·`.aab` |
+| 결과물 | `downloads/easypipe-v1.0.17.apk` · `/workspace/downloads/이지배관-v1.0.17.apk`·`.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -54,7 +54,8 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
-| **1.0.16** | **17** | 2026-12-08 | 5,752,487 B | 2D 평면 사각 탱크·펌프 방향·엘보 이음 · 글자 최소화 · P&ID 재배치 · 좌대각/우대각 · 2줄 슬림 바 (웹 v104) |
+| **1.0.17** | **18** | 2026-12-08 | 5,733,995 B | P&ID를 2D 평면과 같은 자리의 단선+기호로 전면 재작성(글자·화살표 0, 엘보·티 이음, P&ID 좌표·DXF도 평면 기준) (웹 v105) |
+| 1.0.16 | 17 | 2026-12-08 | 5,752,487 B | 2D 평면 사각 탱크·펌프 방향·엘보 이음 · 글자 최소화 · P&ID 재배치 · 좌대각/우대각 · 2줄 슬림 바 (웹 v104) |
 | 1.0.15 | 16 | 2026-12-08 | 5,737,147 B | CAD 스타일 치수 · 2D 평면/정면/측면 · P&ID 흐름 전개 (웹 v103) |
 | **1.0.14** | **15** | 2026-12-08 | 5,707,975 B | 2D·P&ID 겹침 수정(자동 이름 생략·회전 글자 OBB·레인 배치) + **DWG↔DXF 변환 서버 연결**(LibreDWG·HTTPS) (웹 v102) |
 | **1.0.13** | **14** | 2026-12-08 | 5683205 B | 2D 평면·P&ID 모드 + DXF 자체 입출력, 인쇄 표제란, DWG 안내 (웹 v101) |

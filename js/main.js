@@ -20,17 +20,17 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=104';
-import { buildScene } from './builders.js?v=104';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=104';
-import { buildOBJ } from './obj.js?v=104';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=104';
-import { parseCommand, CMD_HELP } from './cmd.js?v=104';
-import { buildDimItems } from './dims.js?v=104';
-import { buildAiImageParts } from './zoom.js?v=104';
-import { TwoD } from './twod.js?v=104';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=104';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=104';
+} from './store.js?v=105';
+import { buildScene } from './builders.js?v=105';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=105';
+import { buildOBJ } from './obj.js?v=105';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=105';
+import { parseCommand, CMD_HELP } from './cmd.js?v=105';
+import { buildDimItems } from './dims.js?v=105';
+import { buildAiImageParts } from './zoom.js?v=105';
+import { TwoD } from './twod.js?v=105';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=105';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=105';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -9544,7 +9544,7 @@ class App {
     if (!quiet) {
       this.toast(m === '3d' ? '🧊 3D 모드'
         : (m === 'plan' ? '📐 2D — 평면·정면·측면·좌대각·우대각으로 보고, 방향 키로 톡톡 그으세요'
-          : '📋 P&ID — 기호로 읽는 계통도 (가로 = 진행)'), { timeout: 2400 });
+          : '📋 P&ID — 2D 평면 그대로, 선과 기호만'), { timeout: 2400 });
     }
   }
 
@@ -9570,7 +9570,7 @@ class App {
     const hint = $('#twoHint');
     if (hint) {
       hint.textContent = this.mode === 'pid'
-        ? '가로 = 진행(흐름) · 기호로 읽는 계통도'
+        ? 'P&ID — 2D 평면과 같은 자리 · 단선과 기호만'
         : two.view === 'front' ? '정면 — 가로 X · 세로 높이(EL)'
           : two.view === 'side' ? '측면 — 가로 Z · 세로 높이(EL)'
             : '평면 — 가로 X · 세로 Z · 높이는 EL 입력';

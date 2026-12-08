@@ -8,7 +8,7 @@
 import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES,
-} from './store.js?v=104';
+} from './store.js?v=105';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -1083,288 +1083,18 @@ function planFitting(sh, occ, e, sel, view, segs2d) {
   // 이름표 없음 — 도면에는 기호만(v104)
 }
 
-// ── P&ID(계통도) — 흐름 순서로 편 계통도 (v103) ──────────────────────────────
-//  3D 좌표를 그대로 정투영하면 깊이 방향 배관이 한 줄에 겹쳐 사각형 루프로 꼬인다.
-//  그래서 배관 **연결 그래프**를 따라 흐름 순서대로 펴고, 가로 = 진행(한 계통 = 한 줄)로
-//  일자·직교 계통도를 만든다(참고: 사용자가 보낸 `PIPING BYPASS LOOP` P&ID 도면).
-//   · 끝점이 맞닿은 배관을 한 줄로 걷는다(직진을 먼저 고른다).
-//   · 분기·별도 라인은 아래·위 레인으로 내려 겹치지 않게 놓는다.
-//   · 밸브·계기는 자기 배관 위의 자리를 계통선으로 그대로 옮겨 앉히고,
-//     태그는 심볼 **위 여백**에 두 줄(태그 + 종류/관경)로 작게 적는다.
-const PID_T = { tag: 0.115, sub: 0.10, label: 0.115, sym: 0.085 };
-const LANE_GAP = 2.1;          // 계통(줄) 사이 세로 여백 — 기호가 들어갈 자리
-const COL_GAP = 1.1;           // 같은 줄 옆 계통 사이
-const RUN_MIN = 0.46;          // 구간 최소 가로 길이
-const RUN_MAX = 0.72;          // 구간 최대 가로 길이 — 길이에 비례해 늘리지 않는다(펼쳐 보이게)
-const RISE_MIN = 0.42;
-const RISE_MAX = 0.85;
-const JUMP_LEN = 0.66;         // 장비를 지나는 구간(펌프·탱크 심볼이 서는 자리)
+// ── P&ID — 2D 평면 그대로의 **단선 + 기호** (v105) ────────────────────────────
+// 사용자 지시(2026-12-08): "2d를 그냥 선으로 바꾸고 기호만 넣으면 되는데 이게 뭐야",
+//  "이렇게 선이랑 기호 장비만 그리면 되는데", "Iso는 두꺼운 관으로 p&id만 선으로 그리고".
+//  · 예전(v103·v104)은 계통을 흐름 순서로 펴서 표처럼 줄 맞춤했다 — 2D 평면과 전혀 다른 자리에
+//    배관이 서서, 두 화면을 번갈아 누르면 같은 현장인지 알아보기 어려웠다.
+//  · 이제 2D 평면과 **같은 X-Z 좌표**에 그린다. 배관은 외경 이중선·중심선 없이 **1줄 실선**,
+//    장비는 얇은 외곽선 + 내부 기호, 밸브·부속은 배관 위 제자리에 표준 심볼만.
+//  · 글자(배관명·관경·EL/BOP·장비 태그·길이 치수)와 흐름 화살표는 쓰지 않는다.
+//  · 엘보·티 자리는 부속 접합면까지 선을 이어 끊긴 데가 없게 한다.
+const PID_LINE = 0.05;         // 라이저(위·아래로만 선 배관) 표시 원 반지름
 
-const segIsVert = (s) => Math.abs(s[1][0] - s[0][0]) < Math.abs(s[1][1] - s[0][1]);
-
-/** 같은 줄에 겹쳐 읽을 수 없는 두 구간 — 'v' 세로줄이 같은 자리 · 'h' 가로줄이 같은 높이 */
-function overlapKind(a, b) {
-  if (segIsVert(a) !== segIsVert(b)) return null;
-  if (segIsVert(a)) {
-    if (Math.abs(a[0][0] - b[0][0]) > 0.16) return null;
-    const a0 = Math.min(a[0][1], a[1][1]), a1 = Math.max(a[0][1], a[1][1]);
-    const b0 = Math.min(b[0][1], b[1][1]), b1 = Math.max(b[0][1], b[1][1]);
-    return Math.min(a1, b1) - Math.max(a0, b0) > 0.14 ? 'v' : null;
-  }
-  if (Math.abs(a[0][1] - b[0][1]) > 0.16) return null;
-  const a0 = Math.min(a[0][0], a[1][0]), a1 = Math.max(a[0][0], a[1][0]);
-  const b0 = Math.min(b[0][0], b[1][0]), b1 = Math.max(b[0][0], b[1][0]);
-  return Math.min(a1, b1) - Math.max(a0, b0) > 0.14 ? 'h' : null;
-}
-
-const key3 = (q) => `${Math.round(q.x * 1000)},${Math.round(q.y * 1000)},${Math.round(q.z * 1000)}`;
-const sub3 = (a, b) => ({ x: b.x - a.x, y: b.y - a.y, z: b.z - a.z });
-const len3 = (v) => Math.hypot(v.x, v.y, v.z);
-const pts3Of = (p) => (p.points || []).filter((q) => q && Number.isFinite(q.x));
-
-/**
- * 배관 연결 그래프 → 흐름 순서 체인.
- *  · v104 — 배관 끝이 **장비 노즐·접합면**에 닿아 있으면 그 장비를 지나 이어진 것으로 본다
- *    (탱크 → 펌프 → 헤더처럼 장비로 이어지는 배관이 따로따로 계통으로 쌓이지 않게).
- *  · 장비를 지나는 구간은 `segEq`에 장비 id를 남겨, 계통도에서 그 자리에 심볼을 세운다.
- * @returns [{ pts:[{x,y,z}...], segPipe:[배관 index...], segEq:[장비 id|null...] }]
- */
-export function developPid(state) {
-  const pipes = (state && state.pipes) || [];
-  const eqs = (state && state.equipment) || [];
-  const idxsAll = pipes.map((p, i) => i).filter((i) => pts3Of(pipes[i]).length >= 2);
-  if (!idxsAll.length) return [];
-  const pts3 = pipes.map(pts3Of);
-
-  // 장비 접속구 — 배관 끝이 어디에 물렸는지 한 번만 계산한다.
-  //  · 본체(탱크·펌프·열교환기·헤더) : 노즐 끝
-  //  · 부속(밸브·엘보·티·레듀샤…) : 양쪽 접합면 — 엘보로 꺾인 배관도 한 계통으로 이어진다
-  const BODY_TYPES = new Set(['header', 'hx', 'tank', 'stank', 'rtank', 'pump', 'vpump', 'mpump', 'panel']);
-  const eqType = new Map();
-  eqs.forEach((e) => { if (e && e.id) eqType.set(e.id, e.type); });
-  const ports = new Map();
-  eqs.forEach((e) => {
-    let list = [];
-    try {
-      list = BODY_TYPES.has(e.type) ? (equipNozzles(e) || []) : (equipConnectFaces(e) || []);
-    } catch (err) { list = []; }
-    ports.set(e.id, list.filter((n) => n && n.tip));
-  });
-  const portOf = (q) => {
-    let best = null;
-    ports.forEach((list, id) => {
-      list.forEach((n) => {
-        const d = Math.hypot(n.tip.x - q.x, n.tip.y - q.y, n.tip.z - q.z);
-        if (d < 0.14 && (!best || d < best.d)) {
-          best = { d, id, nid: String(n.nid || n.dir || n.label || 'n') };
-        }
-      });
-    });
-    return best;
-  };
-  const endKeys = pipes.map((_, i) => {
-    const q = pts3[i];
-    if (!q.length) return null;
-    return [0, 1].map((e) => {
-      const p = q[e ? q.length - 1 : 0];
-      const hit = portOf(p);
-      return hit ? `E:${hit.id}:${hit.nid}` : `P:${Math.round(p.x * 100)},${Math.round(p.y * 100)},${Math.round(p.z * 100)}`;
-    });
-  });
-
-  // 같은 접점을 쓰는 배관끼리 한 계통
-  const parent = pipes.map((_, i) => i);
-  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const uni = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
-  const byKey = new Map();
-  const byEq = new Map();
-  idxsAll.forEach((i) => {
-    endKeys[i].forEach((k) => {
-      if (!byKey.has(k)) byKey.set(k, []);
-      byKey.get(k).push(i);
-      if (k.indexOf('E:') === 0) {
-        const eq = k.split(':')[1];
-        if (!byEq.has(eq)) byEq.set(eq, []);
-        byEq.get(eq).push(i);
-      }
-    });
-  });
-  byKey.forEach((list) => { for (let k = 1; k < list.length; k += 1) uni(list[0], list[k]); });
-  byEq.forEach((list) => { for (let k = 1; k < list.length; k += 1) uni(list[0], list[k]); });
-
-  const groups = new Map();
-  idxsAll.forEach((i) => {
-    const r = find(i);
-    if (!groups.has(r)) groups.set(r, []);
-    groups.get(r).push(i);
-  });
-
-  const chainsOf = (idxs) => {
-    const set = new Set(idxs);
-    const used = new Set();
-    const out = [];
-    const degOf = (k) => {
-      let n = 0;
-      idxs.forEach((j) => endKeys[j].forEach((kk) => { if (kk === k) n += 1; }));
-      return n;
-    };
-    const nextFrom = (key, dir) => {
-      const cand = [];
-      idxs.forEach((j) => {
-        if (used.has(j)) return;
-        [0, 1].forEach((e) => { if (endKeys[j][e] === key) cand.push({ i: j, end: e, jump: false }); });
-      });
-      if (key.indexOf('E:') === 0) {
-        const eq = key.split(':')[1];
-        idxs.forEach((j) => {
-          if (used.has(j)) return;
-          [0, 1].forEach((e) => {
-            const k = endKeys[j][e];
-            if (k !== key && k.indexOf(`E:${eq}:`) === 0) {
-              // 심볼을 세우는 장비(탱크·펌프·열교환기)만 '지나가는 칸'으로 남긴다.
-              // 밸브·엘보는 계통선이 그대로 지나가고 심볼만 그 위에 앉는다.
-              const isBody = BODY_TYPES.has(eqType.get(eq));
-              cand.push({ i: j, end: e, jump: isBody, eq: isBody ? eq : null, to: k });
-            }
-          });
-        });
-      }
-      if (!cand.length) return null;
-      let best = null;
-      let bestScore = -9;
-      cand.forEach((u) => {
-        let score = 0;
-        const jq = pts3[u.i];
-        const st = u.end ? jq[jq.length - 1] : jq[0];
-        const nx = u.end ? jq[jq.length - 2] : jq[1];
-        if (dir && st && nx) {
-          const v = sub3(st, nx);
-          const d = len3(dir) * len3(v);
-          score = d > 1e-9 ? (dir.x * v.x + dir.y * v.y + dir.z * v.z) / d : 0;
-        }
-        if (u.jump) score -= 0.4;            // 같은 접점의 배관을 먼저 잇는다
-        if (score > bestScore) { bestScore = score; best = u; }
-      });
-      return best;
-    };
-
-    const walk = (seed) => {
-      const steps = [];
-      let cur = seed;
-      let dir = null;
-      for (;;) {
-        steps.push({ pipe: cur.i, end: cur.end, jump: !!cur.jump, eq: cur.eq || null });
-        used.add(cur.i);
-        const jq = pts3[cur.i];
-        // 이 배관을 지나 **나가는 쪽** — 시작한 쪽의 반대 끝
-        const st = cur.end ? jq[0] : jq[jq.length - 1];
-        const nx = cur.end ? jq[1] : jq[jq.length - 2];
-        if (st && nx) dir = sub3(nx, st);
-        const key = cur.jump ? cur.to : endKeys[cur.i][1 - cur.end];
-        const cand = nextFrom(key, dir);
-        if (!cand) break;
-        cur = cand;
-      }
-      // 점 조립 — 이음점은 한 번만, 장비를 지나는 구간은 그대로 한 칸으로 남긴다
-      const pts = [];
-      const segPipe = [];
-      const segEq = [];
-      steps.forEach((st2, si) => {
-        const q = pts3[st2.pipe];
-        const seq = st2.end === 1 ? q.slice().reverse() : q.slice();
-        if (si > 0 && pts.length) {
-          const prev = pts[pts.length - 1];
-          const f = seq[0];
-          if (f && Math.hypot(f.x - prev.x, f.y - prev.y, f.z - prev.z) < 1e-6) seq.shift();
-        }
-        seq.forEach((p, k) => {
-          if (pts.length) {
-            segPipe.push(st2.pipe);
-            segEq.push(st2.jump && k === 0 ? st2.eq : null);
-          }
-          pts.push(p);
-        });
-      });
-      return { pts, segPipe, segEq };
-    };
-
-    // 시작점은 **자유 끝**(장비 접합면이 아닌 끝)만 — 장비 쪽에서 시작하면 그 장비를
-    // 지나 반대편으로 이어지지 못하고 토막난다.
-    const seeds = [];
-    idxs.forEach((i) => [0, 1].forEach((end) => {
-      const k = endKeys[i][end];
-      if (k.indexOf('P:') === 0 && degOf(k) === 1) seeds.push({ i, end });
-    }));
-    // 자유 끝이 없는 계통(장비끼리만 이어진 루프)은 아무 데서나 시작
-    idxs.forEach((i) => [0, 1].forEach((end) => {
-      const k = endKeys[i][end];
-      if (degOf(k) === 1 && !seeds.some((s) => s.i === i)) seeds.push({ i, end });
-    }));
-    seeds.forEach((s) => { if (!used.has(s.i)) out.push(walk(s)); });
-    idxs.forEach((i) => { if (!used.has(i)) out.push(walk({ i, end: 0 })); });
-    return out;
-  };
-
-  const chains = [];
-  groups.forEach((idxs) => chainsOf(idxs).forEach((c) => { if (c.pts.length >= 2) chains.push(c); }));
-  // 긴 체인을 먼저 — 도면이 읽기 좋게
-  chains.sort((a, b) => b.pts.length - a.pts.length);
-  return chains;
-}
-
-/**
- * 체인을 계통도 좌표로 편다 — **가로 = 진행(흐름), 세로 고정**.
- *  v104: 예전에는 높이(EL)를 세로로 그려 리시저마다 계단이 생기고 선이 세로로 길게
- *  늘어섰다. P&ID는 배관의 **연결 관계**를 보는 도면이므로 높이는 쓰지 않고,
- *  한 계통을 한 줄의 직교선으로 펼친다(장비를 지나는 구간만 심볼 자리로 띄운다).
- */
-function pidLay(chain) {
-  const pts = [[0, 0]];
-  const segs = [];
-  for (let i = 1; i < chain.pts.length; i += 1) {
-    const a = chain.pts[i - 1], b = chain.pts[i];
-    const prev = pts[pts.length - 1];
-    const jumpEq = chain.segEq ? chain.segEq[i - 1] : null;
-    const H = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-    const run = jumpEq ? JUMP_LEN : Math.min(RUN_MAX, Math.max(RUN_MIN, H));
-    const next = [prev[0] + run, prev[1]];
-    pts.push(next);
-    segs.push({ a3: a, b3: b, a2: prev, b2: next, pipe: chain.segPipe[i - 1], eq: jumpEq || null });
-  }
-  return { pts, segs };
-}
-
-/** 점 목록의 경계 */
-function bboxOf(pts) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  pts.forEach(([x, y]) => {
-    if (x < x0) x0 = x; if (y < y0) y0 = y;
-    if (x > x1) x1 = x; if (y > y1) y1 = y;
-  });
-  return { min: [x0, y0], max: [x1, y1] };
-}
-
-/** 3D 점 → 이 배관 구간 위의 2D 계통선 자리 */
-function projectOnDev(segs, p3) {
-  let best = null;
-  segs.forEach((s) => {
-    const ab = sub3(s.a3, s.b3);
-    const L2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
-    let t = L2 > 1e-9
-      ? ((p3.x - s.a3.x) * ab.x + (p3.y - s.a3.y) * ab.y + (p3.z - s.a3.z) * ab.z) / L2 : 0;
-    t = Math.max(0, Math.min(1, t));
-    const q = { x: s.a3.x + ab.x * t, y: s.a3.y + ab.y * t, z: s.a3.z + ab.z * t };
-    const d = Math.hypot(p3.x - q.x, p3.y - q.y, p3.z - q.z);
-    if (!best || d < best.d) best = { s, t, d };
-  });
-  if (!best || best.d > 0.6) return null;
-  const s = best.s;
-  return [s.a2[0] + (s.b2[0] - s.a2[0]) * best.t, s.a2[1] + (s.b2[1] - s.a2[1]) * best.t];
-}
-
-/**
- * 배관 진행축(주 축) — 계통도 머리말 표시에만 쓴다(배치에는 쓰지 않는다).
- */
+/** 배관 진행축(주 축) — 예전 계통도 머리말용. P&ID는 이제 2D 평면 좌표를 쓰므로 배치에 쓰지 않는다. */
 export function pidAxis(state) {
   let sx = 0, sz = 0;
   ((state && state.pipes) || []).forEach((p) => {
@@ -1377,389 +1107,191 @@ export function pidAxis(state) {
   return sz > sx ? 'z' : 'x';
 }
 
+/** 3D 점 → P&ID 좌표 — 2D 평면과 같은 정투영(가로 X · 세로 Z) */
+const pidP = (q) => [q.x, q.z];
+
 /**
- * P&ID 계통도 — 흐름 순서 일자/직교 전개.
- * v104 — 계통을 **줄 맞춤(표)** 으로 펼친다: 한 줄에 다 못 들어가면 다음 줄로 내려
- *        세로로만 끝없이 쌓여 글자 구름이 되던 것을 없앴다. 글자는 라인번호·짧은 태그뿐.
- * @returns { prims, items, bounds, mode:'pid', chains }
+ * P&ID — **2D 평면과 같은 자리**에 단선 + 기호만.
+ * @param state store.js 상태
+ * @param opt   { selId:string }
+ * @returns { prims, items, bounds, mode:'pid' }
  */
 export function buildPid(state, opt) {
   const o = opt || {};
   const sh = new Sheet();
   const occ = new Occ();
-  const chains = developPid(state);
-  const lineRecs = [];
-  let lineNo = 0;
+  const eqs = (state.equipment || []);
+  const pipes = (state.pipes || []);
+  const segs2d = [];                 // 부속을 배관 위에 앉힐 때 쓰는 단선 구간
 
-  // 분기 체인은 이미 놓일 라인(티)에서 시작하도록 방향을 맞춘다 — 흐름이 티에서 나가게
-  const distPoly3 = (p, poly) => {
-    let best = 9e9;
-    for (let i = 1; i < poly.length; i += 1) {
-      const a = poly[i - 1], b = poly[i];
-      const ab = sub3(a, b);
-      const L2 = ab.x * ab.x + ab.y * ab.y + ab.z * ab.z;
-      let t = L2 > 1e-9 ? ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y + (p.z - a.z) * ab.z) / L2 : 0;
-      t = Math.max(0, Math.min(1, t));
-      const q = { x: a.x + ab.x * t, y: a.y + ab.y * t, z: a.z + ab.z * t };
-      best = Math.min(best, Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z));
-    }
-    return best;
-  };
-  const laid3 = [];
-  chains.forEach((c, ci) => {
-    if (ci > 0 && c.pts.length >= 2 && laid3.length) {
-      const first = c.pts[0], last = c.pts[c.pts.length - 1];
-      const onLast = laid3.some((pl) => distPoly3(last, pl) < 0.03);
-      const onFirst = laid3.some((pl) => distPoly3(first, pl) < 0.03);
-      if (onLast && !onFirst) {
-        c.pts.reverse();
-        c.segPipe.reverse();
-        if (c.segEq) c.segEq.reverse();
-      }
-    }
-    laid3.push(c.pts);
-  });
-
-  const laid = chains.map((c) => pidLay(c));
-
-  // ── 줄 맞춤 배치 ─────────────────────────────────────────────────────────
-  //  · 독립 계통(분기 아닌 것)을 먼저 긴 것부터 줄에 채운다. 폭이 넘치면 다음 줄로.
-  //  · 분기 계통은 시작점이 붙은 라인에서 **아래로 떨어뜨려** 자기 줄에 놓는다(P&ID 관례).
-  const boxes = laid.map((l) => bboxOf(l.pts));
-  const widest = Math.max(4, ...boxes.map((b) => b.max[0] - b.min[0]));
-  const totalW = boxes.reduce((n, b) => n + (b.max[0] - b.min[0]) + COL_GAP, 0);
-  const nRow = Math.max(1, Math.ceil(Math.sqrt(Math.max(1, boxes.length) * 0.6)));
-  // 폰 세로 화면은 높이가 길다 — 폭을 좁게 잡아 한 줄에 2개씩, 세로로는 넉넉히 펼친다.
-  const ROW_LIMIT = Math.max(6.2, Math.min(9.0, Math.max(widest + 0.6, totalW / Math.max(1, nRow))));
-  const lanes = [];                       // { y, x0, x1 } — 이미 놓인 줄
-  const laneBusy = (x0, x1, y) => lanes.some((r) => Math.abs(r.y - y) < 1.15
-    && x1 > r.x0 - 0.35 && x0 < r.x1 + 0.35);
-  let cursorX = 0;
-  let rowY = 0;
-
-  const place = (bb, prefer, drop) => {
-    const w = bb.max[0] - bb.min[0];
-    let x;
-    let y;
-    if (drop != null) {
-      // 분기 — 붙은 라인 **한 줄 아래**에서 시작. 그 자리가 막혀 있으면 오른쪽으로 비켜 놓는다
-      //  (예전에는 아래로만 계속 밀려 세로 선이 도면을 가로질렀다).
-      y = drop;
-      x = prefer[0];
-      for (let k = 0; k < 24; k += 1) {
-        const hit = lanes.filter((r) => Math.abs(r.y - y) < 1.15 && x + w > r.x0 - 0.35 && x < r.x1 + 0.35);
-        if (!hit.length) break;
-        const right = Math.max(...hit.map((r) => r.x1)) + COL_GAP;
-        if (right + w <= ROW_LIMIT) x = right;
-        else { y += LANE_GAP; x = 0; }
-      }
-    } else {
-      if (cursorX > 0 && cursorX + w > ROW_LIMIT) { cursorX = 0; rowY += LANE_GAP; }
-      x = cursorX;
-      y = rowY;
-      for (let k = 0; k < 24 && laneBusy(x, x + w, y); k += 1) { rowY += LANE_GAP; y = rowY; }
-      if (y > rowY) rowY = y;
-      cursorX = x + w + COL_GAP;
-    }
-    lanes.push({ y, x0: x, x1: x + w });
-    return [x - bb.min[0], y - bb.min[1]];
-  };
-
-  // 붙을 곳(분기)이 있는 계통은 **맨 나중에** 놓는다 — 먼저 놓인 라인 위에서 갈라지므로
-  const order = laid.map((l, i) => ({ l, i, anchor: i > 0 ? projectOnDev(laid.slice(0, i).flatMap((x) => x.segs), chains[i].pts[0]) : null }));
-  const placeOrder = order.filter((r) => !r.anchor).concat(order.filter((r) => r.anchor));
-
-  placeOrder.forEach((rec) => {
-    const ci = rec.i;
-    const lay = laid[ci];
-    const chain = chains[ci];
-    if (lay.segs.length === 0) return;
-    const bb = boxes[ci];
-    let du;
-    let dropFrom = null;
-    if (rec.anchor) {
-      // 붙은 라인 위 지점에서 아래로 떨어뜨린다 — 그 사이를 세로 선으로 잇는다
-      du = place(bb, rec.anchor, rec.anchor[1] + 1.35);
-      dropFrom = rec.anchor;
-    } else {
-      du = place(bb, null, null);
-    }
-    lay.segs.forEach((sg) => {
-      sg.a2 = [sg.a2[0] + du[0], sg.a2[1] + du[1]];
-      sg.b2 = [sg.b2[0] + du[0], sg.b2[1] + du[1]];
+  // ── 배관 — 단선(1줄) ───────────────────────────────────────────────────
+  pipes.forEach((pipe) => {
+    const q3 = (pipe.points || []).filter((q) => q && Number.isFinite(q.x));
+    if (q3.length < 2) return;
+    const sel = pipe.id === o.selId;
+    // 위에서 보면 같은 자리에 겹치는 점(수직 라이저)은 하나로 접는다.
+    const pts = [];
+    q3.forEach((q) => {
+      const p = pidP(q);
+      const last = pts[pts.length - 1];
+      if (last && Math.hypot(p[0] - last[0], p[1] - last[1]) < 0.002) return;
+      pts.push(p);
     });
-    lay.pts = lay.pts.map(([u, v]) => [u + du[0], v + du[1]]);
-    lineRecs.push({ pts: lay.pts, segs: lay.segs, chain, tag: `L-${101 + lineNo}` });
-    lineNo += 1;
-    if (dropFrom) {
-      const st = lay.pts[0];
-      const dy = Math.abs(st[1] - dropFrom[1]);
-      if (dy <= LANE_GAP * 2.1) {
-        // 가까우면 그대로 잇는다 — 붙은 자리에서 아래로 내려온 뒤 이 줄 시작점까지
-        sh.l(LAYERS.PIPE, dropFrom, [dropFrom[0], st[1]], { thick: 3 });
-        if (Math.abs(st[0] - dropFrom[0]) > 0.05) sh.l(LAYERS.PIPE, [dropFrom[0], st[1]], st, { thick: 3 });
-        sh.c(LAYERS.PIPE, dropFrom, 0.05, {});
-      } else {
-        // 멀리 떨어졌으면 긴 선으로 도면을 가로지르지 않는다 — 양끝에 연결 표시만
-        sh.c(LAYERS.PIPE, dropFrom, 0.075, { thick: 2 });
-        sh.l(LAYERS.PIPE, [dropFrom[0] - 0.11, dropFrom[1]], [dropFrom[0] + 0.11, dropFrom[1]], { thin: true });
-        sh.c(LAYERS.PIPE, st, 0.075, { thick: 2 });
+    let planLen = 0;
+    for (let i = 1; i < pts.length; i += 1) {
+      planLen += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    }
+    if (planLen < 0.02) {
+      // 위·아래로만 선 배관 — 평면도와 같이 작은 원 하나(라이저 표시)
+      const c0 = pts[0];
+      sh.c(LAYERS.PIPE, c0, PID_LINE, { thin: true, sel });
+      sh.item({ kind: 'pipe', id: pipe.id, pts: [c0] });
+      return;
+    }
+    sh.p(LAYERS.PIPE, pts, { sel });
+    for (let i = 1; i < pts.length; i += 1) {
+      if (Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) > 0.05) {
+        segs2d.push([pts[i - 1], pts[i]]);
       }
     }
-    sh.p(LAYERS.PIPE, lay.pts, { thick: 3, sel: false });
+    sh.item({ kind: 'pipe', id: pipe.id, pts });
   });
 
-  // 장비가 계통선 위(장비를 지나는 구간)에 서는 자리
-  const eqAt = new Map();
-  lineRecs.forEach((r) => r.segs.forEach((s) => {
-    if (!s.eq || eqAt.has(s.eq)) return;
-    eqAt.set(s.eq, [(s.a2[0] + s.b2[0]) / 2, (s.a2[1] + s.b2[1]) / 2]);
-  }));
-
-  const allSegs = [];
-  lineRecs.forEach((r) => r.segs.forEach((s) => allSegs.push(s)));
-  const b0 = sh.bounds();
-
-  // ── 라인 태그 (계통마다 1개) ─────────────────────────────────────────────
-  if (SHOW_TAGS) lineRecs.forEach((r) => {
-    const p0 = r.pts[0];
-    const hc = [p0[0] - 0.30, p0[1] + 0.34];
-    const hex = [];
-    for (let i = 0; i < 6; i += 1) {
-      const a = Math.PI / 6 + (i * Math.PI) / 3;
-      hex.push([hc[0] + Math.cos(a) * 0.20, hc[1] + Math.sin(a) * 0.14]);
-    }
-    sh.p(LAYERS.TEXT, hex, { closed: true, thin: true });
-    putText(sh, occ, LAYERS.TEXT, [hc[0], hc[1] + 0.038], r.tag, PID_T.tag, { al: 'c' });
-  });
-
-  // ── 장비 · 부속 ────────────────────────────────────────────────────────
-  // 계통선 끝(체인 양 끝) — 장비가 물리는 자리
-  const ends = [];
-  lineRecs.forEach((r) => {
-    const s0 = r.segs[0], s1 = r.segs[r.segs.length - 1];
-    if (s0) ends.push({ p2: r.pts[0], p3: s0.a3, dir: [s0.a2[0] - s0.b2[0], s0.a2[1] - s0.b2[1]] });
-    if (s1) ends.push({ p2: r.pts[r.pts.length - 1], p3: s1.b3, dir: [s1.b2[0] - s1.a2[0], s1.b2[1] - s1.a2[1]] });
-  });
-  // 짧은 태그 — 이름에 있으면 그것, 없으면 종류별 번호(GV-101 · P-101 ...)
-  const tagSeq = new Map();
-  const tagCache = new Map();
-  const tagFor = (e) => {
-    if (tagCache.has(e.id)) return tagCache.get(e.id);
-    let t = equipTag(e);
-    if (!t) {
-      const pre = TYPE_TAG[e.type] || '';
-      if (pre) {
-        const n = tagSeq.get(e.type) || 101;
-        tagSeq.set(e.type, n + 1);
-        t = `${pre}-${n}`;
-      }
-    }
-    tagCache.set(e.id, t);
-    return t;
-  };
-  // 태그 번호는 도면 순서대로 안정적으로 — 먼저 이름 있는 장비부터 센다
-  (state.equipment || []).forEach((e) => { if (e && equipTag(e)) tagFor(e); });
-
-  let freeRow = 0;
-  (state.equipment || []).forEach((e) => {
+  // ── 장비 · 부속 기호 ───────────────────────────────────────────────────
+  eqs.forEach((e) => {
     if (!e) return;
     const sel = e.id === o.selId;
-    const fit = isFittingType(e.type);
-    const tag = tagFor(e);
-    let c = null;
-    let attach = null;
-    if (eqAt.has(e.id)) {
-      c = eqAt.get(e.id);
-    } else if (fit) {
-      // 밸브·계기·인라인 부속 — 자기 배관 위 자리를 계통선으로 옮긴다
-      c = projectOnDev(allSegs, { x: e.x, y: e.y, z: e.z });
-    } else {
-      // 장비 — 노즐이 계통선 끝에 물려 있으면 그 자리, 아니면 아래 여백
-      let best = null;
-      try {
-        (equipNozzles(e) || []).forEach((n) => {
-          if (!n || !n.tip) return;
-          ends.forEach((en) => {
-            const d = Math.hypot(n.tip.x - en.p3.x, n.tip.y - en.p3.y, n.tip.z - en.p3.z);
-            if (!best || d < best.d) best = { d, en };
-          });
-        });
-      } catch (err) { best = null; }
-      if (best && best.d < 0.45) {
-        const en = best.en;
-        const L = Math.hypot(en.dir[0], en.dir[1]) || 1;
-        const side = (en.dir[0] / L) >= 0 ? 1 : -1;
-        attach = en.p2;
-        c = [en.p2[0] + side * 0.95, en.p2[1]];
-      } else {
-        c = [b0.min[0] + freeRow * 1.9, b0.max[1] + 1.1];
-        freeRow += 1;
-      }
-    }
-    if (fit) {
-      if (!c) {
-        c = [b0.min[0] + freeRow * 1.9, b0.max[1] + 1.1];
-        freeRow += 1;
-      }
-      pidFitting(sh, occ, e, c, sel, null, tag);
-    } else {
-      pidBody(sh, occ, e, c, sel, attach, tag);
-    }
-    sh.item({ kind: 'equipment', id: e.id, p: c, r: 0.3 });
+    if (isFittingType(e.type)) pidFittingSym(sh, occ, e, sel, segs2d);
+    else pidBodySym(sh, e, sel);
+    sh.item({
+      kind: 'equipment', id: e.id,
+      p: pidP(e),
+      r: Math.max(0.16, Math.hypot((e.w || 0.3) / 2, (e.d || 0.3) / 2)),
+    });
   });
 
-  return { prims: sh.prims, items: sh.items, bounds: sh.bounds(), mode: 'pid', chains: lineRecs.length };
+  return { prims: sh.prims, items: sh.items, bounds: sh.bounds(), mode: 'pid' };
 }
 
-/** 심볼 위에 짧은 태그 한 줄 (v104 — 긴 설명·지시선·크기는 쓰지 않는다) */
-function pidTag2(sh, occ, c, top, tag, sel) {
-  if (!SHOW_TAGS) return;                 // v104 — P&ID도 기호만
-  const t1 = String(tag || '').trim();
-  if (!t1) return;
-  putText(sh, occ, LAYERS.TEXT, [c[0], top - PID_T.tag * 0.35], t1, PID_T.tag, { al: 'c', sel });
-}
-
-function pidBody(sh, occ, e, p, sel, attach, tag) {
-  const t = e.type;
+/**
+ * 장비 기호 — 얇은 외곽선 + 내부 기호. 자리·크기·회전은 2D 평면(3D)과 같다.
+ *  · 탱크 = 원(원통)/사각 외곽 + 맨홀 원, 펌프 = 볼류트 원 + 베이스·모터 + 토출선,
+ *    열교환기 = 외곽 + 지그재그 코일 + 관판, 헤더 = 긴 사각, 제어반 = 사각 + 구분선.
+ */
+function pidBodySym(sh, e, sel) {
   const lay = LAYERS.EQUIP;
-  const w = Math.max(0.5, e.w || 1);
-  const h = Math.max(0.5, e.h || 1);
-  const c = p;                    // c[1] = 바닥 높이(화면 좌표). 위로 갈수록 작아진다.
-  const name = String(tag || '').trim();
-  // 계통선 끝에서 비켜 놓았으면 가는 지시선으로 잇는다
-  if (attach && Math.hypot(attach[0] - c[0], attach[1] - c[1]) > 0.05) {
-    sh.l(lay, attach, [c[0], c[1]], { thin: true, dim: true });
-  }
-  if (t === 'tank' || t === 'stank' || t === 'rtank') {
-    const hw = Math.min(Math.max(w, 0.6), 2.2) / 2;
-    const hh = Math.min(Math.max(h, 0.6), 1.15);
-    const top = c[1] - hh;
-    sh.p(lay, [[c[0] - hw, c[1]], [c[0] - hw, top], [c[0] + hw, top], [c[0] + hw, c[1]]], { sel, thick: 2 });
-    const ry = Math.min(hw * 0.4, hh * 0.2);
-    if (t !== 'rtank') {
-      const dome = [];
-      for (let i = 0; i <= 10; i += 1) {
-        const th = Math.PI * (i / 10);
-        dome.push([c[0] + hw * Math.cos(th), top - ry * Math.sin(th)]);
-      }
-      sh.p(lay, dome, { sel });
+  const t = e.type;
+  const w = Math.max(0.1, e.w || 0.4);
+  const d = Math.max(0.1, e.d || 0.4);
+  const rb = rotBasis(e.rot);
+  const c = pidP(e);
+  const at = (lx, lz) => [c[0] + rb.ax[0] * lx + rb.az[0] * lz, c[1] + rb.ax[1] * lx + rb.az[1] * lz];
+  const rect = (x0, z0, x1, z1, op) => sh.p(lay, [at(x0, z0), at(x1, z0), at(x1, z1), at(x0, z1)],
+    { closed: true, thin: true, sel, ...(op || {}) });
+
+  if (t === 'tank' || t === 'stank') {
+    const r = Math.min(w, d) / 2;
+    sh.c(lay, c, r, { sel });
+    sh.c(lay, at(-r * 0.4, -r * 0.4), Math.max(0.04, r * 0.2), { thin: true, sel });   // 맨홀
+    if (t === 'stank') {          // 대형 저장탱크 — 지지다리 표시
+      [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => {
+        sh.l(lay, at(sx * r * 0.70, sz * r * 0.70), at(sx * r * 0.90, sz * r * 0.90), { thin: true, sel });
+      }));
     }
-    sh.l(lay, [c[0] - hw, c[1] - hh * 0.55], [c[0] + hw, c[1] - hh * 0.55], { thin: true, dim: true });
-    pidTag2(sh, occ, c, top - ry, name, sel);
-    return;
-  }
-  if (t === 'pump' || t === 'vpump' || t === 'mpump') {
-    const r = 0.30;
-    sh.c(lay, [c[0], c[1] - r], r, { sel, thick: 2 });
-    sh.l(lay, [c[0] - r * 1.5, c[1]], [c[0] + r * 1.5, c[1]], { sel });
-    pidTag2(sh, occ, c, c[1] - r * 2 - 0.02, name, sel);
-    return;
-  }
-  if (t === 'hx') {
-    const hw = Math.min(Math.max(w, 0.8), 2.4) / 2;
-    const hh = Math.min(Math.max(h, 0.4), 1.1);
-    const top = c[1] - hh;
-    sh.p(lay, [[c[0] - hw, c[1]], [c[0] - hw, top], [c[0] + hw, top], [c[0] + hw, c[1]]], { sel, thick: 2 });
+  } else if (t === 'rtank') {
+    const hx = w / 2, hz = d / 2;
+    const inw = Math.min(hx, hz) * 0.09;
+    rect(-hx, -hz, hx, hz);
+    rect(-hx + inw, -hz + inw, hx - inw, hz - inw, { thin: true });
+    sh.c(lay, at(hx * 0.5, -hz * 0.5), Math.max(0.05, Math.min(hx, hz) * 0.16), { thin: true, sel });  // 맨홀
+  } else if (t === 'pump') {
+    // 원심펌프 — 볼류트 원 + 모터 사각 + **토출선**(흡입 반대쪽으로 뻗는다 — 회전해도 자세가 맞는다).
+    const sw = w / 1.15, sd = d / 0.6;
+    const vr = Math.max(0.1, Math.min(0.20 * sd, 0.30));
+    const vc = at(0.12 * sw, 0);
+    rect(-0.55 * sw, -0.26 * sd, 1.06 * sw, 0.26 * sd, { thin: true });        // 베이스
+    sh.c(lay, vc, vr, { sel });                                                // 볼류트
+    rect(0.60 * sw, -0.17 * sd, 1.02 * sw, 0.17 * sd, { thin: true });         // 모터
+    const dIn = at(0.12 * sw, -vr), dOut = at(0.12 * sw, -vr - 0.24);
+    sh.l(lay, dIn, dOut, { sel });                                             // 토출선
+  } else if (t === 'vpump' || t === 'mpump') {
+    const r = Math.max(0.1, Math.min(w, d) * 0.42);
+    sh.c(lay, c, r, { sel });
+    sh.c(lay, c, r * 0.45, { thin: true, sel });
+    sh.l(lay, at(r, 0), at(r + 0.24, 0), { sel });                             // 토출선(수평)
+  } else if (t === 'hx') {
+    rect(-w / 2, -d / 2, w / 2, d / 2);
     const zig = [];
-    for (let i = 0; i <= 8; i += 1) {
-      zig.push([c[0] - hw + (2 * hw * i) / 8, c[1] - hh / 2 - (i % 2 ? hh * 0.26 : -hh * 0.26)]);
+    const n = 8;
+    for (let i = 0; i <= n; i += 1) {
+      zig.push(at(-w / 2 + (w * i) / n, (i % 2 ? 1 : -1) * d * 0.22));
     }
-    sh.p(lay, zig, { thin: true, sel });
-    pidTag2(sh, occ, c, top, name, sel);
-    return;
+    sh.p(lay, zig, { thin: true, sel });                                       // 지그재그 코일
+    const tp = Math.min(0.08, w * 0.06);
+    sh.l(lay, at(-w / 2 + tp, -d / 2), at(-w / 2 + tp, d / 2), { thin: true, sel });   // 관판
+    sh.l(lay, at(w / 2 - tp, -d / 2), at(w / 2 - tp, d / 2), { thin: true, sel });
+  } else if (t === 'header') {
+    const hz = Math.max(d, 0.14) / 2;
+    rect(-w / 2, -hz, w / 2, hz);
+  } else if (t === 'panel') {
+    rect(-w / 2, -d / 2, w / 2, d / 2);
+    sh.l(lay, at(0, -d / 2), at(0, d / 2), { thin: true, sel });
+  } else if (t === 'support') {
+    sh.l(lay, [c[0] - 0.12, c[1]], [c[0] + 0.12, c[1]], { thin: true, sel });
+    sh.l(lay, [c[0], c[1] - 0.1], [c[0], c[1] + 0.1], { thin: true, sel });
+  } else {
+    sh.c(lay, c, Math.max(0.1, Math.min(w, d) / 2), { sel });
   }
-  if (t === 'header') {
-    const hw = Math.min(Math.max(w, 0.6), 2.6) / 2;
-    sh.l(lay, [c[0] - hw, c[1] - 0.16], [c[0] + hw, c[1] - 0.16], { sel, thick: 4 });
-    for (let x = -hw + 0.2; x < hw; x += 0.4) {
-      sh.l(lay, [c[0] + x, c[1] - 0.16], [c[0] + x, c[1] - 0.28], { thin: true, sel });
-    }
-    pidTag2(sh, occ, c, c[1] - 0.34, name, sel);
-    return;
-  }
-  if (t === 'panel') {
-    const hw = Math.min(Math.max(w, 0.5), 1.2) / 2;
-    sh.p(lay, [[c[0] - hw, c[1]], [c[0] - hw, c[1] - 0.9], [c[0] + hw, c[1] - 0.9], [c[0] + hw, c[1]]], { sel, thick: 2 });
-    pidTag2(sh, occ, c, c[1] - 0.9, name, sel);
-    return;
-  }
-  if (t === 'support') {
-    sh.l(lay, [c[0] - 0.16, c[1]], [c[0] + 0.16, c[1]], { sel });
-    sh.l(lay, [c[0], c[1]], [c[0], c[1] - 0.16], { thin: true, sel });
-    return;
-  }
-  sh.c(lay, [c[0], c[1] - 0.24], 0.18, { sel });
-  pidTag2(sh, occ, c, c[1] - 0.44, name, sel);
+
+  // 노즐 — 배관이 물리는 자리(평면도와 같은 자리). 위·아래 노즐은 점으로.
+  try {
+    (equipNozzles(e) || []).forEach((n) => {
+      if (!n || !n.tip) return;
+      const tip = [n.tip.x, n.tip.z];
+      const ax = n.axis ? [n.axis.x, n.axis.z] : [0, 0];
+      const L = Math.hypot(ax[0], ax[1]);
+      if (L < 0.2) sh.c(lay, tip, 0.028, { thin: true, sel });
+      else sh.l(lay, [tip[0] - (ax[0] / L) * 0.12, tip[1] - (ax[1] / L) * 0.12], tip, { thin: true, sel });
+    });
+  } catch (err) { /* 노즐 계산 실패는 무시 */ }
 }
 
-function pidFitting(sh, occ, e, p, sel, attach, tag) {
+/**
+ * 부속 기호 — 밸브·레듀샤·플랜지·계기는 배관 위 제자리에 표준 심볼만.
+ * 엘보·티는 꺾임·분기 그 자체이므로 접합면까지 단선을 이어 주고 심볼은 더 그리지 않는다.
+ */
+function pidFittingSym(sh, occ, e, sel, segs2d) {
   const t = e.type;
-  // 엘보·티·서포트는 계통선의 꺾임·분기 그 자체다 — 심볼을 더 그리지 않는다(v104)
-  if (t === 'elbow' || t === 'elbow45' || t === 'tee' || t === 'support') return;
-  const lay = LAYERS.FITTING;
-  const c = p;
-  const L = Math.max(0.10, Math.min((e.w || 0.3) / 2, 0.24));
-  const W = Math.max(0.055, Math.min((e.d || 0.2) / 2, 0.13));
-  if (attach && Math.hypot(attach[0] - c[0], attach[1] - c[1]) > 0.05) {
-    sh.l(lay, attach, [c[0], c[1]], { thin: true, dim: true });
-  }
-  const bore = e.bore1 || e.bore || '';
-  if (INSTR_FAM.has(t)) {
-    const rr = 0.12;
-    const bc = [c[0], c[1] - 0.38];
-    sh.c(lay, bc, rr, { sel, thick: 1.6 });
-    const tag = t === 'gauge' ? 'PI' : (t === 'thermometer' ? 'TI' : 'FI');
-    sh.t(LAYERS.TEXT, [bc[0], bc[1] + 0.03], tag, PID_T.sub, { al: 'c', sel });
-    sh.l(lay, [c[0], c[1] - 0.26], [c[0], c[1]], { thin: true, sel });
-    if (tag) putText(sh, occ, LAYERS.TEXT, [bc[0] + rr + 0.04, bc[1] - 0.02], tag, PID_T.tag, { sel });
-    return;
-  }
-  if (VALVE_FAM.has(t)) {
-    // 나비(bowtie) 표준 심볼 — 두 삼각형이 가운데에서 만난다
-    sh.p(lay, [[c[0] - L, c[1] - W], [c[0] - L, c[1] + W], [c[0], c[1]]], { closed: true, sel, thick: 1.6 });
-    sh.p(lay, [[c[0] + L, c[1] - W], [c[0] + L, c[1] + W], [c[0], c[1]]], { closed: true, sel, thick: 1.6 });
-    if (t === 'ball') sh.c(lay, c, W * 0.42, { sel });
-    if (t === 'bfly') sh.l(lay, [c[0] - W, c[1] - W], [c[0] + W, c[1] + W], { sel });
-    if (t === 'check') sh.l(lay, [c[0] + L * 0.32, c[1] - W], [c[0] + L * 0.32, c[1] + W], { sel });
-    if (t === 'valve' || t === 'safety_valve') {
-      // 게이트·제어밸브 — 스템 + 액추에이터(반원)
-      sh.l(lay, [c[0], c[1] - W], [c[0], c[1] - 0.24], { thin: true, sel });
-      sh.a(lay, [c[0], c[1] - 0.24], 0.09, 180, 360, { sel });
+  if (t === 'elbow' || t === 'elbow45' || t === 'tee' || t === 'support') {
+    const c = pidP(e);
+    if (t === 'support') {
+      sh.l(LAYERS.EQUIP, [c[0] - 0.12, c[1]], [c[0] + 0.12, c[1]], { thin: true, sel });
+      return;
     }
-    const lift = (t === 'valve' || t === 'safety_valve') ? 0.30 : 0.02;   // 액추에이터(반원) 위로
-    pidTag2(sh, occ, c, c[1] - W - lift, tag, sel);
+    let faces = [];
+    try { faces = equipConnectFaces(e) || []; } catch (err) { faces = []; }
+    if (faces.length < 2) return;
+    // 접합면 → 중심 → 접합면: 배관 사이를 1줄 선으로 이어 끊김 없이 만든다.
+    const join = [c];
+    faces.forEach((f) => {
+      if (!f || !f.tip) return;
+      const q = [f.tip.x, f.tip.z];
+      if (Math.hypot(q[0] - c[0], q[1] - c[1]) > 0.008) join.push(q);
+    });
+    if (faces.length === 2 && join.length === 3) {
+      const a = join[1], b = join[2];
+      // 두 접합면이 서로 마주 보면(직선) 그대로, 꺾이면 꼭짓점을 두어 V자로 잇는다.
+      sh.l(LAYERS.PIPE, a, c, { sel });
+      sh.l(LAYERS.PIPE, c, b, { sel });
+    } else {
+      join.slice(1).forEach((q) => sh.l(LAYERS.PIPE, c, q, { sel }));
+    }
     return;
   }
-  if (t === 'tee') {
-    sh.l(lay, [c[0] - L, c[1]], [c[0] + L, c[1]], { sel, thick: 1.6 });
-    sh.l(lay, [c[0], c[1]], [c[0], c[1] - Math.max(0.16, W * 2)], { sel, thick: 1.6 });
-    return;
-  }
-  if (t === 'reducer') {
-    // 사다리꼴 — 큰 쪽이 왼쪽(진행 방향)
-    sh.p(lay, [[c[0] - L, c[1] - W], [c[0] - L, c[1] + W], [c[0] + L, c[1] + W * 0.55], [c[0] + L, c[1] - W * 0.55]],
-      { closed: true, sel, thick: 1.4 });
-    // 레듀샤는 사다리꼴 모양만으로 읽힌다 — 관경 글자는 쓰지 않는다(v104)
-    return;
-  }
-  if (t === 'flange' || t === 'nipple' || t === 'union') {
-    const half = t === 'nipple' ? 0.045 : 0.012;
-    for (const sg of [-1, 1]) sh.l(lay, [c[0] + sg * half, c[1] - W], [c[0] + sg * half, c[1] + W], { sel });
-    return;
-  }
-  if (t === 'bellows') {
-    const zig = [];
-    for (let i = 0; i <= 8; i += 1) zig.push([c[0] - L + (2 * L * i) / 8, c[1] + (i % 2 ? W : -W)]);
-    sh.p(lay, zig, { sel });
-    return;
-  }
-  if (t === 'cap') {
-    sh.a(lay, [c[0] - 0.015, c[1]], Math.max(0.03, W), 90, 270, { sel });
-    return;
-  }
-  sh.c(lay, c, Math.max(0.04, W * 0.6), { sel });
+  // 밸브·레듀샤·플랜지·니쁠·계기 — 평면도의 표준 심볼 그대로(글자 없음)
+  planFitting(sh, occ, e, sel, 'top', segs2d);
 }
+
 
 // ── DXF 내보내기 (ASCII · R2010 / AC1024) ───────────────────────────────────
 const dxfNum = (v) => (Math.abs(v) < 1e-9 ? '0.0' : String(Math.round(v * 10000) / 10000));
