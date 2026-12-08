@@ -8,7 +8,7 @@
 import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
-} from './store.js?v=107';
+} from './store.js?v=108';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -608,17 +608,58 @@ export function buildPlan(state, opt) {
     });
   });
 
-  // ── 배관 ────────────────────────────────────────────────────────────────
+  // ── 배관 ───────────────────────────────────────────────────────────────
+  // v108 — 부속 접합면·노즐 자리를 모아 둔다(배관 끝 틈 메우기용)
+  const gapTargets = [];
+  eqs.forEach((e) => {
+    if (!e) return;
+    try {
+      const list = isFittingType(e.type) ? (equipConnectFaces(e) || []) : (equipNozzles(e) || []);
+      list.forEach((f) => {
+        const tip = f && (f.tip || f.p);
+        if (tip) gapTargets.push(projectPoint(tip, view));
+      });
+    } catch (err) { /* 무시 */ }
+  });
   lines.forEach((ln, idx) => {
     const sel = ln.pipe.id === o.selId;
-    planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view);
+    planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, gapTargets);
     sh.item({ kind: 'pipe', id: ln.pipe.id, pts: ln.pts });
   });
 
   return { prims: sh.prims, items: sh.items, bounds: sh.bounds(), mode: 'plan', view };
 }
 
-function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view) {
+/**
+ * 2D 배관 끝 틈 메우기 (v108) — 접합면·노즐에서 12cm 안에 떨어진 배관 끝을 **이중선**으로 잇는다.
+ *  · AI 배치·손으로 옮긴 배관은 끝점이 접합면에서 몇 cm 어긋나기 쉽다 — 평면에서는 바로 배관이 끊겨 보인다.
+ *  · 배관이 뻻어 온 방향(마지막 구간)과 같은 쪽에 있는 접합면만 잇는다(엉뚱한 선 금지).
+ */
+function planCloseGaps(sh, pts, rw, targets, sel) {
+  if (!targets || !targets.length || !pts || pts.length < 2) return;
+  const ends = [[0, 1], [pts.length - 1, pts.length - 2]];
+  ends.forEach(([i, j]) => {
+    const q = pts[i], r = pts[j];
+    if (!q || !r) return;
+    const dx = q[0] - r[0], dy = q[1] - r[1];
+    const L = Math.hypot(dx, dy);
+    if (L < 0.02) return;
+    const ux = dx / L, uy = dy / L;
+    let best = null;
+    targets.forEach((t) => {
+      const d = Math.hypot(t[0] - q[0], t[1] - q[1]);
+      if (d < 0.004 || d > 0.12) return;
+      const dot = ((t[0] - q[0]) * ux + (t[1] - q[1]) * uy) / d;
+      if (dot < 0.55) return;
+      if (!best || d < best.d) best = { d, t };
+    });
+    if (!best) return;
+    pipeWalls(sh, q, best.t, rw, sel);
+    sh.l(LAYERS.PIPE_C, q, best.t, { dash: [0.22, 0.14], sel, thin: true });
+  });
+}
+
+function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets) {
   const { pipe, pts3, pts } = ln;
   if (pts3.length < 2) return;
   const od = odOf(pipe.bore);
@@ -681,6 +722,8 @@ function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view) {
   }
 
   // ⑤ 이름표 없음 — 도면에는 기호와 길이 치수만 남긴다(v104)
+  // ⑥ v108 — 배관 끝이 접합면·노즐에서 살짝 떨어진 틈을 **이중선으로** 메운다
+  planCloseGaps(sh, pts, r, targets, sel);
 }
 
 // 장비(탱크·펌프·열교환기 등) — 평면은 발자국, 정면·측면은 입면(세로 = 높이)
@@ -971,15 +1014,17 @@ function arcPts(c, p0, p1, R) {
     const a = a0 + d * (i / n);
     pts.push([c[0] + Math.cos(a) * R, c[1] + Math.sin(a) * R]);
   }
-  return { pts, sweep: d };
+  return { pts, sweep: d, a0, n };
 }
 
-/** 폴리라인의 i번째 점에서의 수직 방향(끝점은 첫/끝 구간 기준) */
-function perpAt(pts, i) {
-  const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-  const dx = b[0] - a[0], dy = b[1] - a[1];
-  const L = Math.hypot(dx, dy) || 1;
-  return [-dy / L, dx / L];
+/** 같은 각도·같은 분할의 **동심원 호** — 벽 호의 끝점이 배관 벽 끝점과 정확히 맞는다 */
+function arcAt(c, a0, sweep, R, n) {
+  const pts = [];
+  for (let i = 0; i <= n; i += 1) {
+    const a = a0 + sweep * (i / n);
+    pts.push([c[0] + Math.cos(a) * R, c[1] + Math.sin(a) * R]);
+  }
+  return pts;
 }
 
 // 부속·밸브·계기 — 평면 표준 심볼 (정면·측면은 유로 축을 투영해 같은 심볼을 세운다)
@@ -999,6 +1044,171 @@ export function pidFittingExtent(e, L, W, tType) {
   return pidFittingExtent(e, base, W, t);
 }
 
+// ── 2D 평면 부속 — 배관과 같은 이중선으로 (v108) ──────────────
+// 사용자 제보(2026-12-08 `34008`·`34010`): ① 티가 노란 1줄 + 원(구형 기호)이라 배관 외곽선이
+// 티 자리에서 끊겼다 ② 엘보는 한쪽 다리가 수직일 때 `min(R0,R1)` 로 호를 그려 중심선과 어긋났다
+// ③ 밸브 앞뒤 틈은 P&ID에만 메워 2D 평면에는 그대로 남았다.
+// 이제 세 부속 모두 **실제 접합면(equipConnectFaces)** 을 투영해 배관과 같은 PIPE 이중선 +
+// PIPE-C 중심선으로 잇는다 — 도면에서 부속은 배관의 연속으로 보여야 한다.
+
+/** 이음매 없이 잇는 두 평행 벽선(반폭 rw) */
+function pipeWalls(sh, a, b, rw, sel) {
+  if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-4) return;
+  sh.p(LAYERS.PIPE, offsetPolyline([a, b], rw), { sel });
+  sh.p(LAYERS.PIPE, offsetPolyline([a, b], -rw), { sel });
+}
+
+/**
+ * 2D 평면 티 — 본관(직진 A·B)과 분기지관을 **배관과 같은 이중선**으로.
+ *  · 본관은 두 직진 접합면 사이를 중심선 + 이중선으로 끊김 없이 통과시킨다.
+ *  · 분기가 화면 밖(수직 라이저)이면 본관 벽선을 끊지 않고 그 위에 라이저 원(od/2)만.
+ *  · 성공하면 true, 접합면이 없으면 false(호출자가 예전 기호를 그린다).
+ */
+function planTee(sh, e, cIn, view, sel) {
+  let faces = [];
+  try { faces = equipConnectFaces(e) || []; } catch (err) { faces = []; }
+  const fa = faces.find((f) => f && f.nid === 'runA');
+  const fb = faces.find((f) => f && f.nid === 'runB');
+  const fc = faces.find((f) => f && f.nid === 'branch');
+  if (!fa || !fb || !fa.tip || !fb.tip) return false;
+  const r1 = odOf((fa && fa.bore) || e.bore1 || e.bore || '100A') / 2;
+  const r2 = odOf((fc && fc.bore) || e.bore2 || e.bore1 || e.bore || '100A') / 2;
+  const p0 = projectPoint(fa.tip, view);
+  const p1 = projectPoint(fb.tip, view);
+  const runL = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+  // 중심은 **두 직진 접합면의 한가운데** — 화면 스냅으로 옮겨진 c 가 아니라 실제 티 몸통 자리
+  const c = runL > 1e-6 ? [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2] : cIn;
+
+  if (runL > 0.012) {
+    // ① 본관 — 중심선 + 이중선. 티 몸통도 배관 벽선 그대로 지나간다(끊김 0)
+    sh.p(LAYERS.PIPE_C, [p0, p1], { dash: [0.22, 0.14], sel });
+    pipeWalls(sh, p0, p1, r1, sel);
+  } else {
+    // 본관이 화면 밖(수직 라이저) — 단면 원만
+    sh.c(LAYERS.PIPE, c, r1, { sel });
+  }
+
+  // ② 분기지관
+  const pb = fc && fc.tip ? projectPoint(fc.tip, view) : null;
+  const bl = pb ? Math.hypot(pb[0] - c[0], pb[1] - c[1]) : 0;
+  if (bl > Math.max(0.02, r2 * 0.6)) {
+    const ub = [(pb[0] - c[0]) / bl, (pb[1] - c[1]) / bl];
+    // 분기 벽선은 본관 **바깥 벽**에서 시작한다(같은 관경이면 중심에서 = 본관 벽 위)
+    const d0 = Math.sqrt(Math.max(0, r1 * r1 - r2 * r2));
+    const st = [c[0] + ub[0] * d0, c[1] + ub[1] * d0];
+    sh.p(LAYERS.PIPE_C, [c, pb], { dash: [0.22, 0.14], sel });
+    pipeWalls(sh, st, pb, r2, sel);
+  } else if (runL > 0.012) {
+    // 화면 밖(수직) 분기 — 본관 벽선은 통과시키고 그 위에 라이저 원(od/2)
+    sh.c(LAYERS.PIPE, c, r2, { sel });
+    sh.l(LAYERS.PIPE_C, [c[0] - r2 * 1.15, c[1]], [c[0] + r2 * 1.15, c[1]], { thin: true, sel });
+    sh.l(LAYERS.PIPE_C, [c[0], c[1] - r2 * 1.15], [c[0], c[1] + r2 * 1.15], { thin: true, sel });
+  }
+  return true;
+}
+
+/**
+ * 2D 엘보 — 두 접합면에 **접하는 호**를 그린다 (v108).
+ *  · 예전: 호를 엘보의 3D 위치(두 다리 중심선 교점)에 중심을 두고 그려, 호 끝의 접선이 다리와
+ *    수직이 되어 배관과 어긋나 보였다(사용자 `34010`). 아래한 `R=min(R0,R1)` 은 수직 다리에서 더 나빠졌다.
+ *  · 지금: 두 접합면에 수직인 평면이 만나는 **3D 호 중심**을 구해, 중심선·바깥벽·안쪽벽을
+ *    동심원으로 그린다 — 호 끝이 배관 벽 끝에 정확히 닿고 접선이 다리와 일치한다.
+ *  · 한쪽 다리가 화면 버임(수직)이거나 두 반지름이 크게 다르면 다리별 이중선 + 관절/라이저 원.
+ */
+function planElbow(sh, e, c, view, od, sel) {
+  const rw = od / 2;
+  let faces = [];
+  try { faces = equipConnectFaces(e) || []; } catch (err) { faces = []; }
+  const legs = () => {
+    faces.forEach((f) => {
+      if (!f || !f.tip) return;
+      const p = projectPoint(f.tip, view);
+      const R = Math.hypot(p[0] - c[0], p[1] - c[1]);
+      if (R < Math.max(0.01, rw * 0.5)) return;
+      sh.p(LAYERS.PIPE_C, [c, p], { dash: [0.22, 0.14], sel });
+      pipeWalls(sh, c, p, rw, sel);
+    });
+    sh.c(LAYERS.PIPE, c, rw, { sel });
+  };
+  if (faces.length < 2 || !faces[0].tip || !faces[1].tip) {
+    sh.c(LAYERS.PIPE, c, rw, { sel });
+    return;
+  }
+  const f0 = faces[0], f1 = faces[1];
+  // 호 중심(3D): 각 접합면에서 다리 방향에 수직인 평면위의 점 — 두 면이 서로 만나는 곳
+  let q3 = null;
+  try {
+    const n0 = f0.axis, n1 = f1.axis;
+    if (n0 && n1) {
+      const l0 = Math.hypot(n0.x, n0.y, n0.z) || 1;
+      const l1 = Math.hypot(n1.x, n1.y, n1.z) || 1;
+      const u0 = { x: n0.x / l0, y: n0.y / l0, z: n0.z / l0 };
+      const u1 = { x: n1.x / l1, y: n1.y / l1, z: n1.z / l1 };
+      const dx = f1.tip.x - f0.tip.x, dy = f1.tip.y - f0.tip.y, dz = f1.tip.z - f0.tip.z;
+      const cc = u0.x * u1.x + u0.y * u1.y + u0.z * u1.z;
+      const den = 1 - cc * cc;
+      if (den > 0.05) {
+        const dd = dx * u1.x + dy * u1.y + dz * u1.z;
+        const beta = dd / den;
+        const alpha = -cc * beta;
+        q3 = {
+          x: f0.tip.x + u0.x * alpha + u1.x * beta,
+          y: Math.max(0, f0.tip.y + u0.y * alpha + u1.y * beta),
+          z: f0.tip.z + u0.z * alpha + u1.z * beta,
+        };
+      }
+    }
+  } catch (err) { q3 = null; }
+  if (q3) {
+    const q = projectPoint(q3, view);
+    const p0 = projectPoint(f0.tip, view);
+    const p1 = projectPoint(f1.tip, view);
+    const R0 = Math.hypot(q[0] - p0[0], q[1] - p0[1]);
+    const R1 = Math.hypot(q[0] - p1[0], q[1] - p1[1]);
+    const R = (R0 + R1) / 2;
+    if (R > Math.max(0.02, rw * 1.02) && Math.abs(R0 - R1) <= Math.max(0.006, R * 0.12)) {
+      const arc = arcPts(q, p0, p1, R);
+      if (Math.abs(arc.sweep) > 0.1 && Math.abs(arc.sweep) < Math.PI * 0.98) {
+        // 중심선·바깥벽·안쪽벽을 **동심원**으로 — 끝점이 배관 벽 끝과 정확히 같은 점이 된다
+        sh.p(LAYERS.PIPE_C, arcAt(q, arc.a0, arc.sweep, R, arc.n), { dash: [0.22, 0.14], sel });
+        sh.p(LAYERS.PIPE, arcAt(q, arc.a0, arc.sweep, R + rw, arc.n), { sel });
+        if (R - rw > 0.012) sh.p(LAYERS.PIPE, arcAt(q, arc.a0, arc.sweep, R - rw, arc.n), { sel });
+        return;
+      }
+    }
+  }
+  legs();
+}
+
+/**
+ * 2D 평면(이중선) 부속의 접합면 → 심볼 가장자리 틈을 배관 벽 + 중심선으로 메운다 (v108).
+ *  · v106의 `bridgeFitting`은 P&ID(단선)용 1줄 — 평면은 배관 반폭(od/2) 두 벽선 + 중심선.
+ *  · 심볼 안쪽은 덮지 않는다(심볼 반길이 `ext` 바깥만) — 기호가 배관에 묻히지 않게.
+ */
+function bridgeFittingPlan(sh, e, c, A, ext, view, sel, rw) {
+  const t = e.type;
+  if (INSTR_FAM.has(t) || t === 'safety_valve') return;      // 계기·안전밸브는 배관 위 표시
+  if (t === 'tee' || t === 'elbow' || t === 'elbow45' || t === 'cap') return;   // 자체 이중선
+  let faces = [];
+  try { faces = equipConnectFaces(e) || []; } catch (err) { faces = []; }
+  if (faces.length < 2) return;
+  faces.forEach((f) => {
+    if (!f || !f.tip) return;
+    const p = projectPoint(f.tip, view);
+    const rx = p[0] - c[0], ry = p[1] - c[1];
+    const s = rx * A[0] + ry * A[1];                        // 유로 축 방향 거리
+    const off = Math.abs(rx * A[1] - ry * A[0]);             // 축에서 벗어난 거리
+    if (!Number.isFinite(s)) return;
+    if (off > Math.max(0.02, rw * 0.6)) return;              // 배관에서 비켜 난 부속 — 보이는 틈이 없다
+    if (Math.abs(s) <= ext + 0.004) return;                  // 심볼이 이미 접합면에 닿는다
+    const fw = odOf(f.bore || e.bore || e.bore1 || '100A') / 2;
+    const sg = s < 0 ? -1 : 1;
+    const a = [c[0] + A[0] * ext * sg, c[1] + A[1] * ext * sg];
+    pipeWalls(sh, a, p, fw, sel);
+    sh.l(LAYERS.PIPE_C, a, p, { dash: [0.22, 0.14], sel, thin: true });
+  });
+}
+
 function planFitting(sh, occ, e, sel, view, segs2d, opt) {
   const o = opt || {};
   const t = e.type;
@@ -1008,7 +1218,14 @@ function planFitting(sh, occ, e, sel, view, segs2d, opt) {
   // 도면 표시용 스냅 — 부속을 배관 중심선 위로(유로 방향이 같은 때만)
   if (!INSTR_FAM.has(t) && t !== 'elbow' && t !== 'elbow45' && fittingInPlane(e, v)) {
     const sn = snapToPipe2D(c, A, segs2d);
-    if (sn) { c = sn.c; A = sn.a; }
+    if (sn) {
+      // v108 — **수직 방향으로만** 배관 위에 올린다. 축 방향까지 스냅하면 인라인 부속이
+      // 배관 끝(=접합면)으로 끌려가 기호가 반길이만큼 비켜 앉는다(밸브 앞뒤 틈 오측정).
+      const dx = sn.c[0] - c[0], dy = sn.c[1] - c[1];
+      const along = dx * A[0] + dy * A[1];
+      c = [sn.c[0] - A[0] * along, sn.c[1] - A[1] * along];
+      A = sn.a;
+    }
   }
   const ax = A;
   const az = [-A[1], A[0]];
@@ -1022,6 +1239,8 @@ function planFitting(sh, occ, e, sel, view, segs2d, opt) {
   // 심볼이 유로 축으로 뻗는 반길이 — 접합면(±w/2)보다 짧으면 그 틈을 선으로 잇는다.
   const ext = pidFittingExtent(e, L, W, t);
   if (o.bridge) bridgeFitting(sh, e, c, ax, ext, v, sel);
+  // v108 — 2D 평면은 이중선이다: 심볼 가장자리 ↔ 접합면 틈을 **배관 벽 + 중심선**으로 메운다
+  else bridgeFittingPlan(sh, e, c, ax, ext, v, sel, od / 2);
 
   if (VALVE_FAM.has(t)) {
     if (t === 'safety_valve') {
@@ -1058,50 +1277,22 @@ function planFitting(sh, occ, e, sel, view, segs2d, opt) {
     const r1 = odOf(e.bore1 || bore) / 2, r2 = odOf(e.bore2 || bore) / 2;
     sh.p(lay, [at(-L, -r1), at(-L, r1), at(L, r2), at(L, -r2)], { closed: true, sel });
   } else if (t === 'tee') {
-    const br = teeBranch(e);
-    sh.l(lay, at(-L, 0), at(L, 0), { sel, thick: 1 });
-    // 분기 방향이 이 뷰의 평면 안이면 선, 화면 밖이면 라이저 원
-    const inPlane = v === 'top' ? (br === 'front' || br === 'back') : (br === 'up' || br === 'down');
-    if (inPlane) {
-      const sgn = v === 'top' ? (br === 'front' ? 1 : -1) : (br === 'up' ? -1 : 1);
-      sh.l(lay, at(0, 0), at(0, sgn * Math.max(0.12, W * 2)), { sel, thick: 1 });
-    } else {
-      sh.c(lay, c, od / 2, { sel });
+    // v108 — 실제 3개 접합면(본관 A·B, 분기)을 투영해 배관과 **같은 이중선**으로 잇는다.
+    if (!planTee(sh, e, c, v, sel, at, L)) {
+      const br = teeBranch(e);
+      sh.l(lay, at(-L, 0), at(L, 0), { sel, thick: 1 });
+      const inPlane = v === 'top' ? (br === 'front' || br === 'back') : (br === 'up' || br === 'down');
+      if (inPlane) {
+        const sgn = v === 'top' ? (br === 'front' ? 1 : -1) : (br === 'up' ? -1 : 1);
+        sh.l(lay, at(0, 0), at(0, sgn * Math.max(0.12, W * 2)), { sel, thick: 1 });
+      } else {
+        sh.c(lay, c, od / 2, { sel });
+      }
     }
   } else if (t === 'elbow' || t === 'elbow45') {
-    // v104 — 엘보를 **배관과 끊기지 않는 이중선 호**로 그린다.
-    //  예전: 작은 노란 호 한 개 → 배관 이중선이 엘보 앞에서 끊겨 보였다(사용자 33943).
-    //  지금: 중심선 호 + 바깥/안쪽 벽 호(배관과 같은 선) + 양 끝 이음선.
-    let faces = [];
-    try { faces = equipConnectFaces(e); } catch (err) { faces = []; }
-    const rw = od / 2;
-    if (faces.length >= 2) {
-      const p0 = projectPoint(faces[0].tip, v);
-      const p1 = projectPoint(faces[1].tip, v);
-      const R0 = Math.hypot(p0[0] - c[0], p0[1] - c[1]);
-      const R1 = Math.hypot(p1[0] - c[0], p1[1] - c[1]);
-      const R = Math.min(R0, R1);
-      const sep = Math.hypot(p0[0] - p1[0], p0[1] - p1[1]);
-      if (R > Math.max(0.05, rw * 1.15) && sep > rw * 0.9) {
-        const arc = arcPts(c, p0, p1, R);
-        if (Math.abs(arc.sweep) > 0.12) {
-          sh.p(LAYERS.PIPE_C, arc.pts, { dash: [0.22, 0.14], sel });
-          sh.p(LAYERS.PIPE, offsetPolyline(arc.pts, rw), { sel });
-          if (R - rw > 0.012) sh.p(LAYERS.PIPE, offsetPolyline(arc.pts, -rw), { sel });
-          // 양 끝 이음선 — 배관 벽과 배관 벽을 잇는다(엘보 접합면)
-          [[0, arc.pts[0]], [-1, arc.pts[arc.pts.length - 1]]].forEach(([idx, q]) => {
-            const n = perpAt(arc.pts, idx < 0 ? arc.pts.length - 1 : 0);
-            sh.l(LAYERS.PIPE, [q[0] + n[0] * rw, q[1] + n[1] * rw],
-              [q[0] - n[0] * rw, q[1] - n[1] * rw], { thin: true, sel });
-          });
-        }
-      } else {
-        // 화면 밖으로 꺾이는 엘보(평면의 라이저 등) — 배관 단면 원
-        sh.c(LAYERS.PIPE, c, rw, { sel });
-      }
-    } else {
-      sh.c(LAYERS.PIPE, c, rw, { sel });
-    }
+    // v108 — 두 다리가 모두 평면 안이고 길이가 같을 때만 이중선 호,
+    //  한쪽이 수직이거나 길이가 크게 다르면 다리별 이중선 + 관절/라이저 원(사용자 `34010`).
+    planElbow(sh, e, c, v, od, sel);
   } else if (t === 'cap') {
     sh.a(lay, at(-L + (e.w || 0.1), 0), Math.max(0.02, od / 2), 90, 270, { sel });
   } else if (t === 'flange' || t === 'nipple' || t === 'union') {
