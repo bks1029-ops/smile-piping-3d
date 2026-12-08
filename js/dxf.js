@@ -1093,8 +1093,10 @@ function planTee(sh, e, cIn, view, sel) {
   const bl = pb ? Math.hypot(pb[0] - c[0], pb[1] - c[1]) : 0;
   if (bl > Math.max(0.02, r2 * 0.6)) {
     const ub = [(pb[0] - c[0]) / bl, (pb[1] - c[1]) / bl];
-    // 분기 벽선은 본관 **바깥 벽**에서 시작한다(같은 관경이면 중심에서 = 본관 벽 위)
-    const d0 = Math.sqrt(Math.max(0, r1 * r1 - r2 * r2));
+    // 분기 벽선은 본관 **바깥 벽**(z = c ± r1)에서 시작한다 — 본관 내부까지 파고들지 않게
+    const u = runL > 1e-6 ? [(p1[0] - p0[0]) / runL, (p1[1] - p0[1]) / runL] : [1, 0];
+    const nb = Math.abs(ub[0] * -u[1] + ub[1] * u[0]);     // 분기 방향의 본관 수직 성분
+    const d0 = nb > 0.2 ? r1 / nb : r1;
     const st = [c[0] + ub[0] * d0, c[1] + ub[1] * d0];
     sh.p(LAYERS.PIPE_C, [c, pb], { dash: [0.22, 0.14], sel });
     pipeWalls(sh, st, pb, r2, sel);

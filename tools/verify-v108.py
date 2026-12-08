@@ -56,20 +56,20 @@ MEASURE = r"""
   const V = 'top';
   const plan = dxf.buildPlan(a.state, { view: V, dimAll: false });
   const segs = [];
-  const ends = [];
+  const ends = [];        // [점, 선분번호] — 접합면에서 **두 선분이 만나는지**를 센다
+  const pushSeg = (a0, b0) => { const i = segs.length; segs.push([a0, b0]); ends.push([a0, i], [b0, i]); return i; };
   plan.prims.forEach((p) => {
     if (p.layer !== 'PIPE') return;
-    if (p.k === 'l') { segs.push([p.a, p.b]); ends.push(p.a, p.b); }
+    if (p.k === 'l') { pushSeg(p.a, p.b); }
     else if (p.k === 'p' || p.k === 'f') {
-      for (let i = 1; i < p.pts.length; i += 1) segs.push([p.pts[i - 1], p.pts[i]]);
-      p.pts.forEach((q) => ends.push(q));
+      for (let i = 1; i < p.pts.length; i += 1) pushSeg(p.pts[i - 1], p.pts[i]);
     } else if (p.k === 'c') {
       const n = 28;
       for (let i = 0; i < n; i += 1) {
         const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
         const q0 = [p.c[0] + p.r * Math.cos(a0), p.c[1] + p.r * Math.sin(a0)];
         const q1 = [p.c[0] + p.r * Math.cos(a1), p.c[1] + p.r * Math.sin(a1)];
-        segs.push([q0, q1]); ends.push(q0);
+        pushSeg(q0, q1);
       }
     } else if (p.k === 'a') {
       const n = 20;
@@ -78,7 +78,7 @@ MEASURE = r"""
         const a1 = (p.a0 + ((p.a1 - p.a0) * (i + 1)) / n) * Math.PI / 180;
         const q0 = [p.c[0] + p.r * Math.cos(a0), p.c[1] + p.r * Math.sin(a0)];
         const q1 = [p.c[0] + p.r * Math.cos(a1), p.c[1] + p.r * Math.sin(a1)];
-        segs.push([q0, q1]); ends.push(q0);
+        pushSeg(q0, q1);
       }
     }
   });
@@ -90,7 +90,13 @@ MEASURE = r"""
     return Math.hypot(p[0] - (a0[0] + dx * t), p[1] - (a0[1] + dy * t));
   };
   const nearLine = (p) => { let m = Infinity; segs.forEach((s) => { const d = d2(p, s[0], s[1]); if (d < m) m = d; }); return m; };
-  const nearEnd = (p) => { let m = Infinity; ends.forEach((q) => { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d < m) m = d; }); return m; };
+  const nearEnd = (p) => { let m = Infinity; ends.forEach((q) => { const d = Math.hypot(p[0] - q[0][0], p[1] - q[0][1]); if (d < m) m = d; }); return m; };
+  /** 그 점에서 만나는 **서로 다른 선분** 수 */
+  const meetAt = (p, tol) => {
+    const set = new Set();
+    ends.forEach(([q, i]) => { if (Math.hypot(p[0] - q[0], p[1] - q[1]) <= (tol || 0.005)) set.add(i); });
+    return set.size;
+  };
   const P = (q) => [q.x, q.z];
   const out = [];
   const fitTypes = ['tee', 'elbow', 'elbow45', 'valve', 'ball', 'check', 'bfly', 'yvalve',
@@ -118,10 +124,15 @@ MEASURE = r"""
       } else if (R < Math.max(0.01, rw * 0.5)) return;   // 화면 밖 접합면 — 원으로 표시
       else u = unit([p[0] - c[0], p[1] - c[1]]);
       const q1 = perp(u);
+      // 인라인 부속: 심볼이 이미 접합면에 닿으면(틈 없음) 벽이 한 선분만 있어도 정상
+      if (!['tee', 'elbow', 'elbow45'].includes(e.type) && R <= dxf.pidFittingExtent(e) + 0.004) return;
       [1, -1].forEach((k) => {
         const want = [p[0] + q1[0] * rw * k, p[1] + q1[1] * rw * k];
-        const d = nearEnd(want);
-        if (d > worst) { worst = d; worstAt = { face: f.nid, want: want.map((v) => +v.toFixed(3)) }; }
+        // 배관 벽과 부속 벽선(호·본관 벽)이 만나야 한다 — 한 선분만 있으면 끊긴 것
+        if (meetAt(want, 0.005) < 2) {
+          worst = Math.max(worst, 0.05);
+          worstAt = { face: f.nid, want: want.map((v) => +v.toFixed(3)), meet: meetAt(want, 0.005) };
+        }
       });
     });
     const info = { type: e.type, name: e.name, wallGap: +worst.toFixed(4), worstAt };
