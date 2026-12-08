@@ -2064,63 +2064,44 @@ body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
 /* 2D에서는 3D 상태 배지를 숨긴다 */
 #viewport.mode-2d #alignBadge, #viewport.mode-2d #handTip { display: none !important; }
 
-/* ── 2D 방향 조이스틱 + 보기 방향(평면·정면·측면) (v103) ─────────────────── */
+/* ── 2D 보기·방향 — 가로 2줄 슬림 바 (v104) ─────────────────────────────── */
 .two-pad {
   display: none;
   position: absolute;
-  left: 10px;
+  left: 8px;
+  right: 8px;
   bottom: calc(142px + env(safe-area-inset-bottom));
   z-index: 28;
   flex-direction: column;
-  gap: 4px;
-  padding: 5px;
+  gap: 3px;
+  padding: 4px;
   background: rgba(18, 23, 29, 0.94);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 11px;
   box-shadow: var(--shadow);
   backdrop-filter: blur(8px);
   touch-action: manipulation;
 }
 #viewport.mode-2d.mode-plan .two-pad { display: flex; }
-.tp-head { display: flex; align-items: center; gap: 4px; }
-.tp-views { display: flex; gap: 2px; padding: 2px; background: #0f1419; border-radius: 8px; }
+.tp-row { display: flex; gap: 3px; min-width: 0; }
+.tp-views { padding: 2px; background: #0f1419; border-radius: 8px; }
 .tp-view {
   appearance: none; border: 0; background: transparent; color: var(--dim);
-  font: inherit; font-size: 11px; font-weight: 700; padding: 4px 7px;
+  font: inherit; font-size: 11px; font-weight: 700; padding: 5px 0;
   border-radius: 6px; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  flex: 1 1 0; min-width: 0; white-space: nowrap; text-align: center;
 }
 .tp-view:hover { color: var(--txt); }
 .tp-view.active { color: #06251b; background: linear-gradient(180deg, #4ce4a4, #1fa97a); }
-.tp-undo {
-  appearance: none; border: 1px solid transparent; background: #1a212a; color: var(--txt);
-  font: inherit; font-size: 13px; font-weight: 700; line-height: 1;
-  padding: 7px 8px; border-radius: 8px; cursor: pointer;
-}
-.tp-undo:active { background: #2a3542; }
-.tp-grid {
-  display: grid;
-  grid-template-areas: ". up ." "left len right" ". down .";
-  grid-template-columns: repeat(3, 36px);
-  grid-template-rows: repeat(3, 32px);
-  gap: 3px;
-}
 .tp-btn {
   appearance: none; border: 1px solid transparent; background: #1a212a; color: var(--txt);
   font: inherit; font-size: 15px; font-weight: 700; line-height: 1;
   border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center;
-  padding: 0; -webkit-tap-highlight-color: transparent;
+  padding: 0; height: 34px; -webkit-tap-highlight-color: transparent;
+  flex: 1 1 0; min-width: 0;
 }
 .tp-btn:active { background: #2c3846; }
-.tp-up { grid-area: up; }
-.tp-left { grid-area: left; }
-.tp-right { grid-area: right; }
-.tp-down { grid-area: down; }
-.tp-len {
-  grid-area: len; font-size: 10.5px; font-weight: 700; color: #ffd28a;
-  background: #0f1419; border-color: var(--line);
-  font-variant-numeric: tabular-nums;
-}
-.tp-len:active { background: #1b2735; }
+.tp-undo { background: #202a35; color: #ffd28a; }
 
 /* 모드 전환 — 3D / 2D 평면 / P&ID (상단 바 안 — 알림·배지에 가리지 않는다) */
 .mode-bar {
@@ -2299,8 +2280,8 @@ body.mode-2d #topbar .viewbar { display: none; }
   /* 아주 좁은 화면 — 확대는 두 손가락으로 */
   #twoZin, #twoZout, .two-el-in .unit { display: none; }
   .two-el-in input { width: 44px; }
-  .two-pad { left: 6px; }
-  .tp-grid { grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(3, 30px); }
+  .two-pad { left: 6px; right: 6px; }
+  .tp-btn { height: 32px; }
 }
 @media (max-width: 400px) {
   .brand-text { display: none; }

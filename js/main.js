@@ -20,17 +20,17 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=103';
-import { buildScene } from './builders.js?v=103';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=103';
-import { buildOBJ } from './obj.js?v=103';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=103';
-import { parseCommand, CMD_HELP } from './cmd.js?v=103';
-import { buildDimItems } from './dims.js?v=103';
-import { buildAiImageParts } from './zoom.js?v=103';
-import { TwoD } from './twod.js?v=103';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=103';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=103';
+} from './store.js?v=104';
+import { buildScene } from './builders.js?v=104';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=104';
+import { buildOBJ } from './obj.js?v=104';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=104';
+import { parseCommand, CMD_HELP } from './cmd.js?v=104';
+import { buildDimItems } from './dims.js?v=104';
+import { buildAiImageParts } from './zoom.js?v=104';
+import { TwoD } from './twod.js?v=104';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=104';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=104';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -9410,7 +9410,14 @@ class App {
       this.twoD.setView(b.dataset.view);
       requestAnimationFrame(() => this.twoD.fit());
       const v = b.dataset.view;
-      this.toast(`📐 ${v === 'top' ? '평면(TOP) — 가로 X · 세로 Z' : v === 'front' ? '정면(FRONT) — 가로 X · 세로 높이(EL)' : '측면(SIDE) — 가로 Z · 세로 높이(EL)'}`, { timeout: 1800 });
+      const T = {
+        top: '평면(TOP) — 가로 X · 세로 Z',
+        front: '정면(FRONT) — 가로 X · 세로 높이(EL)',
+        side: '측면(SIDE) — 가로 Z · 세로 높이(EL)',
+        'iso-l': '좌대각(ISO) — 왼쪽 위에서 본 등각',
+        'iso-r': '우대각(ISO) — 오른쪽 위에서 본 등각',
+      };
+      this.toast(`📐 ${T[v] || T.top}`, { timeout: 1800 });
       this.updateTwoBar();
     }));
     $$('#twoPad [data-tpdir]').forEach((b) => b.addEventListener('click', () => {
@@ -9419,15 +9426,7 @@ class App {
         this.toast('여기서는 그을 수 없습니다 — 화면을 한 번 톡 누르거나 배관 끝에서 다시 누르세요', { type: 'err', timeout: 1800 });
       }
     }));
-    on('#twoPadLen', 'click', () => {
-      const seq = [0.5, 1, 2, 3];
-      const cur = Math.max(0.05, this.twoD.step || 1);
-      const i = seq.findIndex((v) => Math.abs(v - cur) < 1e-6);
-      const next = seq[(i + 1) % seq.length] || 1;
-      this.twoD.step = next;
-      this.updateTwoBar();
-      this.toast(`방향 키 한 번 = ${Math.round(next * 1000)}mm`, { timeout: 1400 });
-    });
+    // v104 — 길이 칩은 없어졌다(방향키 한 칸 = 1,000mm 고정). 명령창으로 길이를 바꾼다.
     on('#twoPadUndo', 'click', () => this.undo());
     on('#twoDims', 'click', () => {
       this.twoD.showDims = !this.twoD.showDims;
@@ -9544,8 +9543,8 @@ class App {
     this.resize();
     if (!quiet) {
       this.toast(m === '3d' ? '🧊 3D 모드'
-        : (m === 'plan' ? '📐 2D — 위의 평면·정면·측면으로 방향을 바꾸고, 방향 키로 톡톡 그으세요'
-          : '📋 P&ID — 흐름 순서대로 편 계통도 · 세로는 높이(EL)입니다'), { timeout: 2400 });
+        : (m === 'plan' ? '📐 2D — 평면·정면·측면·좌대각·우대각으로 보고, 방향 키로 톡톡 그으세요'
+          : '📋 P&ID — 기호로 읽는 계통도 (가로 = 진행)'), { timeout: 2400 });
     }
   }
 
@@ -9571,7 +9570,7 @@ class App {
     const hint = $('#twoHint');
     if (hint) {
       hint.textContent = this.mode === 'pid'
-        ? '가로 = 진행 · 세로 = 높이(EL) · 흐름 순서'
+        ? '가로 = 진행(흐름) · 기호로 읽는 계통도'
         : two.view === 'front' ? '정면 — 가로 X · 세로 높이(EL)'
           : two.view === 'side' ? '측면 — 가로 Z · 세로 높이(EL)'
             : '평면 — 가로 X · 세로 Z · 높이는 EL 입력';
@@ -9581,8 +9580,6 @@ class App {
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    const lenBtn = $('#twoPadLen');
-    if (lenBtn) lenBtn.textContent = String(Math.round((two.step || 1) * 1000));
     this.positionTwoPad();
   }
 

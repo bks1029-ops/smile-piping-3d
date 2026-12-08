@@ -8,7 +8,7 @@
 <meta name="description" content="이지배관 — 현장 사진·도면으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 배관 레이아웃 앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./css/style.css?v=103">
+<link rel="stylesheet" href="./css/style.css?v=104">
 <!-- 인쇄 용지 방향은 인쇄 시점에 이 한 줄을 바꿔 정한다(v83) — @page는 클래스로 못 바꾼다. -->
 <style id="printPageStyle">@media print { @page { size: A4 landscape; margin: 12mm 13mm; } }</style>
 <script type="importmap">
@@ -44,7 +44,7 @@
       <div id="modeBar" class="mode-bar" role="group" aria-label="보기 모드">
         <button type="button" class="mb-btn active" data-mode="3d" aria-pressed="true" title="3D 입체 보기">3D</button>
         <button type="button" class="mb-btn" data-mode="plan" aria-pressed="false" title="2D 평면 도면 — 위에서 본 배관 평면">2D<span class="mb-long"> 평면</span></button>
-        <button type="button" class="mb-btn" data-mode="pid" aria-pressed="false" title="2D P&amp;ID 계통도 — 가로는 배관, 세로는 높이">P&amp;ID</button>
+        <button type="button" class="mb-btn" data-mode="pid" aria-pressed="false" title="2D P&amp;ID 계통도 — 기호로 읽는 직교 계통도">P&amp;ID</button>
       </div>
       <button class="btn accent" id="btnAi">✨ AI<span class="ai-extra"> 자동</span> 분석</button>
       <button class="btn ghost" id="btnExport">내보내기</button>
@@ -83,21 +83,21 @@
 
       <!-- 📐 2D 방향 조이스틱 + 보기 방향(평면·정면·측면) 전환 (v103) —
            지금 보는 뷰의 축(←↑→↓)으로 손가락 톡톡으로 배관을 긋는다. 가운데 = 톡 한 번 길이(mm). -->
-      <div id="twoPad" class="two-pad" role="group" aria-label="2D 방향 조이스틱">
-        <div class="tp-head">
-          <span class="tp-views" id="twoViews" role="group" aria-label="2D 보기 방향">
-            <button type="button" class="tp-view active" data-view="top" aria-pressed="true" title="평면(TOP) — 위에서 본 도면 (X·Z)">평면</button>
-            <button type="button" class="tp-view" data-view="front" aria-pressed="false" title="정면(FRONT) — X·높이(EL)">정면</button>
-            <button type="button" class="tp-view" data-view="side" aria-pressed="false" title="측면(SIDE) — Z·높이(EL)">측면</button>
-          </span>
-          <button type="button" class="tp-undo" id="twoPadUndo" title="실행취소" aria-label="실행취소">↩</button>
+      <!-- v104 — 가로 2줄 슬림 바: ① 보기 방향(평면·정면·측면·좌대각·우대각) ② 방향키(← ↑ ↓ → ↗) -->
+      <div id="twoPad" class="two-pad" role="group" aria-label="2D 보기·방향">
+        <div class="tp-row tp-views" id="twoViews" role="group" aria-label="2D 보기 방향">
+          <button type="button" class="tp-view active" data-view="top" aria-pressed="true" title="평면(TOP) — 위에서 본 도면 (X·Z)">평면</button>
+          <button type="button" class="tp-view" data-view="front" aria-pressed="false" title="정면(FRONT) — X·높이(EL)">정면</button>
+          <button type="button" class="tp-view" data-view="side" aria-pressed="false" title="측면(SIDE) — Z·높이(EL)">측면</button>
+          <button type="button" class="tp-view" data-view="iso-l" aria-pressed="false" title="좌대각(ISO) — 왼쪽 위에서 본 등각">좌대각</button>
+          <button type="button" class="tp-view" data-view="iso-r" aria-pressed="false" title="우대각(ISO) — 오른쪽 위에서 본 등각">우대각</button>
         </div>
-        <div class="tp-grid">
-          <button type="button" class="tp-btn tp-up" data-tpdir="0:-1" title="앞(화면 위)" aria-label="화면 위">↑</button>
-          <button type="button" class="tp-btn tp-left" data-tpdir="-1:0" title="왼쪽" aria-label="왼쪽">←</button>
-          <button type="button" class="tp-btn tp-len" id="twoPadLen" title="톡 한 번에 긋는 길이 — 누르면 500 → 1000 → 2000mm">1000</button>
-          <button type="button" class="tp-btn tp-right" data-tpdir="1:0" title="오른쪽" aria-label="오른쪽">→</button>
-          <button type="button" class="tp-btn tp-down" data-tpdir="0:1" title="뒤(화면 아래)" aria-label="화면 아래">↓</button>
+        <div class="tp-row tp-dirs">
+          <button type="button" class="tp-btn" data-tpdir="-1:0" title="왼쪽(화면)" aria-label="왼쪽">←</button>
+          <button type="button" class="tp-btn" data-tpdir="0:-1" title="위(화면)" aria-label="위">↑</button>
+          <button type="button" class="tp-btn" data-tpdir="0:1" title="아래(화면)" aria-label="아래">↓</button>
+          <button type="button" class="tp-btn" data-tpdir="1:0" title="오른쪽(화면)" aria-label="오른쪽">→</button>
+          <button type="button" class="tp-btn tp-undo" id="twoPadUndo" title="실행취소" aria-label="실행취소">↩</button>
         </div>
       </div>
 
@@ -478,6 +478,6 @@
 
 <!-- AI 사진 첨부 입력은 AI 분석 창 안에서 만든다(#aiPhotos, multiple) -->
 
-<script type="module" src="./js/main.js?v=103"></script>
+<script type="module" src="./js/main.js?v=104"></script>
 </body>
 </html>
