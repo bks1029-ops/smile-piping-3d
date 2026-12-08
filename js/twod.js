@@ -9,7 +9,7 @@ import { makePipe } from './store.js?v=104';
 import { parseCommand } from './cmd.js?v=104';
 import {
   buildPlan, buildPid, pidAxis, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
-  PLAN_VIEWS, projectPoint, normView,
+  PLAN_VIEWS, projectPoint, normView, isIsoView,
 } from './dxf.js?v=104';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
@@ -191,6 +191,7 @@ export class TwoD {
     if (this.view === v) return;
     this.view = v;
     this.anchor = null;
+    this.anchor3 = null;
     this.preview = null;
     this.schedule();
     this.app.updateTwoBar();
@@ -877,11 +878,42 @@ export class TwoD {
   padTap(dirU, dirV) {
     if (this.mode === 'pid') return false;
     const step = Math.max(0.05, Number(this.step) || 1);
+    // 대각(등각) 보기 — 화면 오른쪽 = (X−Z) 대각선, 화면 위/아래 = 높이(Y). 3D에 바로 그린다.
+    if (isIsoView(this.view)) {
+      const app = this.app;
+      const sgn = this.view === 'iso-r' ? 1 : -1;
+      const a3 = this.anchor3 || this.lastPipeEnd3() || { x: 0, y: this.el, z: 0 };
+      const d3 = dirV !== 0
+        ? { x: 0, y: -dirV * step, z: 0 }
+        : { x: sgn * dirU * step * Math.SQRT1_2, y: 0, z: -sgn * dirU * step * Math.SQRT1_2 };
+      const p1 = {
+        x: Math.round((a3.x + d3.x) * 1000) / 1000,
+        y: Math.max(0, Math.round((a3.y + d3.y) * 1000) / 1000),
+        z: Math.round((a3.z + d3.z) * 1000) / 1000,
+      };
+      const pipe = makePipe({ bore: app.cmdBore, material: app.cmdMaterial, conn: app.cmdConn, points: [a3, p1] });
+      app.commitCmd([pipe], [], []);
+      this.anchor3 = p1;
+      this.anchor = this.fromWorld(p1);
+      this.schedule();
+      return true;
+    }
     const a = this.anchor || this.defaultStart();
     const b = { u: Math.round((a.u + dirU * step) * 1000) / 1000, v: Math.round((a.v + dirV * step) * 1000) / 1000, wy: a.wy };
     const ok = this.commitSegment(a, b);
     this.schedule();
     return ok;
+  }
+
+  /** 마지막 배관의 3D 끝점 (대각 보기 조이스틱용) */
+  lastPipeEnd3() {
+    const pipes = (this.app.state.pipes || []);
+    for (let i = pipes.length - 1; i >= 0; i -= 1) {
+      const q = pipes[i].points || [];
+      const last = q[q.length - 1];
+      if (last && Number.isFinite(last.x)) return { x: last.x, y: last.y, z: last.z };
+    }
+    return null;
   }
 
   /** 이어 그릴 시작점 — 마지막 배관 끝, 없으면 화면 가운데 */
