@@ -9591,8 +9591,8 @@ class App {
         <table>${layerRows}</table></div>
         <p class="hint">2D 화면에 <b>참조 도면</b>으로 깔면 스냅해 그릴 수 있고, 크기·이동·투명도를 바꿀 수 있습니다.</p>`,
       actions: [
-        { label: '📐 참조 도면으로', cls: 'accent', onClick: () => this.applyDxfRef(parsed, name) },
-        { label: '🔧 배관으로 변환', onClick: () => this.applyDxfPipes(parsed, name) },
+        { label: '📐 참조 도면', cls: 'accent', onClick: () => this.applyDxfRef(parsed, name) },
+        { label: '🔧 배관 변환', onClick: () => this.applyDxfPipes(parsed, name) },
         { label: '취소' },
       ],
     });
