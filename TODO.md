@@ -1,3 +1,17 @@
+## 완료 — v107 (2026-12-08) · v1.0.19 — 2D 평면·P&ID 장비 자세를 3D와 일치(yaw·dir·roll)
+
+사용자 캡처(`34001` 3D · `33999` P&ID): **3D에서는 펌프 2대가 둘 다 가로(+X 모터·+Z 흡입)인데 P&ID에서는 왼쪽 펌프만 90° 세로**.
+
+- **원인** — 3D(`buildEquipment`)·노즐(`equipNozzles`)은 `equipBasis(spec)`(rot + **yaw** + pitch + **dir** + roll)로 자세를 정하는데,
+  `dxf.js`의 `planBody`·`pidBodySym`·`isoRingPts`는 `rotBasis(e.rot)` 만 썼다. `rot 90 + yaw −90` 펌프는 3D에서 0°(가로)인데 2D·P&ID는 90°(세로).
+- **수정 (`dxf.js planBasisOf`)** — `equipBasis(e)` 행 우선 3×3에서 로컬 X = `(M[0], M[6])` · 로컬 Z = `(M[2], M[8])` 를 (x,z)에 투영해 2D 축을 만든다.
+  pitch 로 투영이 짧아지면 방향만 정규화, 유로가 세로면 Z 투영으로 각도, 투영이 사라지면 `rotBasis(e.rot)` 폴백.
+  `planBody`(평면)·`pidBodySym`(P&ID)·`planBodyIso`/`isoRingPts`(좌대각·우대각) 전부 이 함수를 쓴다. 대각 보기 펌프 베이스·볼류트·모터 오프셋도 로컬 X 축을 따라 계산.
+- **검증** — `tools/verify-v107-yaw.py` **6/6 PASS**: 각도 10/10(rot 0·90·−90·180, rot90+yaw−90=0, yaw 90/45, dir±Z, pitch 90) · 장비 9조합 2D 축 = 3D 투영(차이 0) ·
+  펌프 2대 basis 차이 0 · 2D 평면·P&ID 프리미티브 동일 · 3D/2D/P&ID 대조 스크린샷 · 콘솔 오류 0.
+  기존 회귀 `tools/verify-v107-pid.py` **15/15 PASS**.
+- **빌드** — **v1.0.19 (versionCode 20)** APK 5,743,611B · AAB 3,694,260B · `/workspace/downloads/이지배관-v1.0.19.apk`·`.aab`.
+
 ## 완료 — v106 (2026-12-08) · v1.0.18 — P&ID 4건: 배관 잇기 · 펌프 방향 · 바깥 치수 · 하단 보기/방향키
 
 사용자 캡처(`33984`·`33986`, v1.0.17 실사용 P&ID)와 지적:

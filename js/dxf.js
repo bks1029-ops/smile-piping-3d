@@ -7,8 +7,8 @@
 //  · 외부 라이브러리 없이 자체 구현한다(오프라인 동작). DXF는 ASCII R2010(AC1024) · UTF-8.
 import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
-  equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES,
-} from './store.js?v=106';
+  equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
+} from './store.js?v=107';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -278,6 +278,35 @@ function rotBasis(rotDeg) {
   const c = Math.cos(t), s = Math.sin(t);
   // 로컬 X = (cos, -sin) · 로컬 Z = (sin, cos) — store.js rotYM 과 같은 규칙(3D와 동일 자세)
   return { ax: [c, -s], az: [s, c] };
+}
+
+// ── 장비 발자국 자세 (v107) ────────────────────────────────────────────────
+// 3D(builders.js buildEquipment)와 노즐(store.js equipNozzles)은 **equipBasis()** 한 함수로 자세를 정한다.
+// 2D 평면·P&ID도 같은 함수를 써야 좌·우 회전(yaw)·진행 방향(dir)·축 회전(roll)이 3D와 일치한다.
+// (v106까지는 rot 만 봤기 때문에, yaw 로 돌린 펌프가 3D에서는 가로인데 P&ID에서는 세로로 그려졌다 —
+//  2026-12-08 사용자 제보 `33999` P&ID ↔ `34001` 3D)
+//  · 행 우선 3×3 · world = M · local → 로컬 X = (M[0], M[3], M[6]), 로컬 Z = (M[2], M[5], M[8])
+//  · 위·아래(pitch)로 눕혀 수평 투영이 짧아지면 방향만 받고(길이 정규화), 유로가 세로면 로컬 Z로 각도를 잡는다.
+//  · 투영이 완전히 사라지면(수직 자세) 예전처럼 rot 만 쓴다.
+export function planBasisOf(e) {
+  const fallback = () => rotBasis(e && e.rot);
+  if (!e || typeof e !== 'object') return fallback();
+  let M;
+  try { M = equipBasis(e); } catch (err) { return fallback(); }
+  if (!Array.isArray(M) || M.length < 9) return fallback();
+  const ax = [M[0], M[6]];                 // 로컬 +X(몸통 길이·유로)가 향하는 (x, z)
+  const az = [M[2], M[8]];                 // 로컬 +Z(앞·흡입)가 향하는 (x, z)
+  const la = Math.hypot(ax[0], ax[1]);
+  const lz = Math.hypot(az[0], az[1]);
+  if (la < 1e-4 && lz < 1e-4) return fallback();
+  let t = la >= 1e-4 ? Math.atan2(-ax[1], ax[0]) : Math.atan2(az[0], az[1]);
+  let b = rotBasis((t * 180) / Math.PI);
+  // 로컬 Z 투영이 반대를 보면(축 회전 roll 180 등) Z 쪽 각도로 다시 잡는다.
+  if (lz >= 1e-4 && b.az[0] * az[0] + b.az[1] * az[1] < 0) {
+    t = Math.atan2(az[0], az[1]);
+    b = rotBasis((t * 180) / Math.PI);
+  }
+  return b;
 }
 
 function rectPts(cx, cy, w, h, rotDeg) {
@@ -718,8 +747,8 @@ function planBody(sh, occ, e, sel, view) {
   }
 
   // ── 평면(위에서 본 발자국) ──
-  // 장비 로컬 좌표(+X = 몸통 길이 방향, +Z = 앞)를 rot 만큼 돌려 그린다 — 3D와 같은 자세.
-  const rb = rotBasis(e.rot);
+  // 장비 로컬 좌표(+X = 몸통 길이 방향, +Z = 앞)를 3D와 **같은 자세**(equipBasis)로 돌려 그린다.
+  const rb = planBasisOf(e);
   const LP = (lx, lz) => [c[0] + rb.ax[0] * lx + rb.az[0] * lz, c[1] + rb.ax[1] * lx + rb.az[1] * lz];
   const rectOf = (x0, z0, x1, z1) => sh.p(selL, [LP(x0, z0), LP(x1, z0), LP(x1, z1), LP(x0, z1)], { closed: true, sel });
 
@@ -803,8 +832,8 @@ function planBody(sh, occ, e, sel, view) {
 }
 
 // ── 등각(대각) 보기의 장비 — 발자국 링을 높이만큼 세운다 ─────────────────────
-function isoRingPts(cx, cz, rx, rz, rot, seg) {
-  const { ax, az } = rotBasis(rot || 0);
+function isoRingPts(cx, cz, rx, rz, basis, seg) {
+  const { ax, az } = (basis && basis.ax && basis.az) ? basis : rotBasis(basis || 0);
   const out = [];
   if (seg) {
     for (let i = 0; i < seg; i += 1) {
@@ -836,6 +865,9 @@ function planBodyIso(sh, occ, e, sel, view) {
   const t = e.type;
   const w = Math.max(0.1, e.w || 0.4), d = Math.max(0.1, e.d || 0.4), ht = Math.max(0.1, e.h || 0.4);
   const y0 = e.y || 0;
+  // 발자국 자세·중심 — 평면과 같은 basis(equipBasis)로 로컬 좌표를 월드 (x, z)로 옮긴다.
+  const pb = planBasisOf(e);
+  const at = (lx, lz) => [e.x + pb.ax[0] * lx + pb.az[0] * lz, e.z + pb.ax[1] * lx + pb.az[1] * lz];
   if (t === 'support') {
     const p = projectPoint(e, view);
     sh.l(LAYERS.EQUIP, [p[0] - 0.15, p[1]], [p[0] + 0.15, p[1]], { sel });
@@ -845,25 +877,26 @@ function planBodyIso(sh, occ, e, sel, view) {
   if (t === 'pump') {
     // 베이스 · 볼류트 · 모터를 각각 등각 상자로
     const sw = w / 1.15, sd = d / 0.6;
-    isoBox(sh, isoRingPts(e.x, e.z, 0.8 * sw, 0.26 * sd, e.rot, 0), y0, y0 + ht * 0.14, view, sel);
-    isoBox(sh, isoRingPts(e.x + 0.12 * sw, e.z, 0.22 * sd, 0.26 * sd, e.rot, 0), y0 + ht * 0.14, y0 + ht * 0.8, view, sel);
-    isoBox(sh, isoRingPts(e.x + 0.8 * sw, e.z, 0.22 * sw, 0.17 * sd, e.rot, 0), y0 + ht * 0.3, y0 + ht * 0.78, view, sel, { thin: true });
+    const p0 = at(0, 0), p1 = at(0.12 * sw, 0), p2 = at(0.8 * sw, 0);
+    isoBox(sh, isoRingPts(p0[0], p0[1], 0.8 * sw, 0.26 * sd, pb, 0), y0, y0 + ht * 0.14, view, sel);
+    isoBox(sh, isoRingPts(p1[0], p1[1], 0.22 * sd, 0.26 * sd, pb, 0), y0 + ht * 0.14, y0 + ht * 0.8, view, sel);
+    isoBox(sh, isoRingPts(p2[0], p2[1], 0.22 * sw, 0.17 * sd, pb, 0), y0 + ht * 0.3, y0 + ht * 0.78, view, sel, { thin: true });
   } else if (t === 'vpump') {
-    isoBox(sh, isoRingPts(e.x, e.z, 0.25, 0.25, e.rot, 0), y0, y0 + ht * 0.16, view, sel);
-    isoBox(sh, isoRingPts(e.x, e.z, Math.min(w, d) * 0.36, Math.min(w, d) * 0.36, e.rot, 16), y0 + ht * 0.16, y0 + ht, view, sel);
+    isoBox(sh, isoRingPts(e.x, e.z, 0.25, 0.25, pb, 0), y0, y0 + ht * 0.16, view, sel);
+    isoBox(sh, isoRingPts(e.x, e.z, Math.min(w, d) * 0.36, Math.min(w, d) * 0.36, pb, 16), y0 + ht * 0.16, y0 + ht, view, sel);
   } else if (t === 'mpump') {
-    isoBox(sh, isoRingPts(e.x, e.z, 0.28 * (w / 0.62), 0.23 * (d / 0.52), e.rot, 0), y0, y0 + ht * 0.22, view, sel);
-    isoBox(sh, isoRingPts(e.x, e.z, 0.11 * (w / 0.62), 0.11 * (d / 0.52), e.rot, 14), y0 + ht * 0.22, y0 + ht, view, sel);
+    isoBox(sh, isoRingPts(e.x, e.z, 0.28 * (w / 0.62), 0.23 * (d / 0.52), pb, 0), y0, y0 + ht * 0.22, view, sel);
+    isoBox(sh, isoRingPts(e.x, e.z, 0.11 * (w / 0.62), 0.11 * (d / 0.52), pb, 14), y0 + ht * 0.22, y0 + ht, view, sel);
   } else if (t === 'tank' || t === 'stank') {
     const r = Math.min(w, d) / 2;
-    isoBox(sh, isoRingPts(e.x, e.z, r, r, e.rot, 16), y0, y0 + ht, view, sel);
+    isoBox(sh, isoRingPts(e.x, e.z, r, r, pb, 16), y0, y0 + ht, view, sel);
   } else if (t === 'rtank') {
     const G = tankDims(e);
-    isoBox(sh, isoRingPts(e.x, e.z, Math.min(G.halfX, w / 2), Math.min(G.halfZ, d / 2), e.rot, 0), y0, y0 + ht, view, sel);
+    isoBox(sh, isoRingPts(e.x, e.z, Math.min(G.halfX, w / 2), Math.min(G.halfZ, d / 2), pb, 0), y0, y0 + ht, view, sel);
   } else if (t === 'hx' || t === 'header') {
-    isoBox(sh, isoRingPts(e.x, e.z, w / 2, Math.max(d, 0.12) / 2, e.rot, 0), y0, y0 + ht, view, sel);
+    isoBox(sh, isoRingPts(e.x, e.z, w / 2, Math.max(d, 0.12) / 2, pb, 0), y0, y0 + ht, view, sel);
   } else {
-    isoBox(sh, isoRingPts(e.x, e.z, w / 2, d / 2, e.rot, 0), y0, y0 + ht, view, sel);
+    isoBox(sh, isoRingPts(e.x, e.z, w / 2, d / 2, pb, 0), y0, y0 + ht, view, sel);
   }
   // 노즐 스텁 — 등각에서도 같은 방향으로 짧게
   try {
@@ -1347,7 +1380,7 @@ function pidBodySym(sh, occ, e, sel, view) {
   const lay = LAYERS.EQUIP;
   const w = Math.max(0.1, e.w || 0.4);
   const d = Math.max(0.1, e.d || 0.4);
-  const rb = rotBasis(e.rot);
+  const rb = planBasisOf(e);
   const c = pidP(e);
   const at = (lx, lz) => [c[0] + rb.ax[0] * lx + rb.az[0] * lz, c[1] + rb.ax[1] * lx + rb.az[1] * lz];
   const rect = (x0, z0, x1, z1, op) => sh.p(lay, [at(x0, z0), at(x1, z0), at(x1, z1), at(x0, z1)],

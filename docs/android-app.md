@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `19` · versionName `1.0.18`** (2026-12-08) |
+| 최신 버전 | **versionCode `20` · versionName `1.0.19`** (2026-12-08) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.18.apk` · `/workspace/downloads/이지배관-v1.0.18.apk`·`.aab` |
+| 결과물 | `downloads/easypipe-v1.0.19.apk` · `/workspace/downloads/이지배관-v1.0.19.apk`·`.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -54,6 +54,7 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.19** | **20** | 2026-12-08 | 5,743,611 B | 2D 평면·P&ID 장비 자세를 3D와 같은 `equipBasis` 로 — 좌·우 회전(yaw)·dir·roll 반영(3D는 가로, P&ID는 세로로 그려지던 버그) · 대각 보기 펌프 부품 자리 (웹 v107) |
 | **1.0.18** | **19** | 2026-12-08 | 5,741,263 B | P&ID 배관 잇기(접합면·노즐 0mm) · 펌프 방향 = 2D 평면/3D · 바깥 길이 치수 복원 · P&ID에서도 보기 5종+방향키 (웹 v106) |
 | **1.0.17** | **18** | 2026-12-08 | 5,733,995 B | P&ID를 2D 평면과 같은 자리의 단선+기호로 전면 재작성(글자·화살표 0, 엘보·티 이음, P&ID 좌표·DXF도 평면 기준) (웹 v105) |
 | 1.0.16 | 17 | 2026-12-08 | 5,752,487 B | 2D 평면 사각 탱크·펌프 방향·엘보 이음 · 글자 최소화 · P&ID 재배치 · 좌대각/우대각 · 2줄 슬림 바 (웹 v104) |
