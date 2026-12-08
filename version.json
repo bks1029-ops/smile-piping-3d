@@ -1,14 +1,17 @@
 {
   "app": "이지배관",
   "package": "com.smile.easypipe",
-  "versionName": "1.0.13",
-  "versionCode": 14,
-  "webVersion": "v101",
+  "versionName": "1.0.14",
+  "versionCode": 15,
+  "webVersion": "v102",
   "released": "2026-12-08",
-  "apk": "downloads/easypipe-v1.0.13.apk",
-  "apkBytes": 5683269,
-  "apkMd5": "22028fbff3bd52b0a4b54aafd204d49e",
+  "apk": "downloads/easypipe-v1.0.14.apk",
+  "apkBytes": 5707607,
+  "apkMd5": "2999186c9b52311031cd883e051b8ff6",
+  "aab": "downloads/easypipe-v1.0.14.aab",
+  "aabBytes": 3683537,
   "downloadPage": "download.html",
   "minSdk": 26,
-  "targetSdk": 36
+  "targetSdk": 36,
+  "dwgApi": "https://129-203-161-246.nip.io"
 }

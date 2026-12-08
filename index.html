@@ -8,7 +8,7 @@
 <meta name="description" content="이지배관 — 현장 사진·도면으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 배관 레이아웃 앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./css/style.css?v=101">
+<link rel="stylesheet" href="./css/style.css?v=102">
 <!-- 인쇄 용지 방향은 인쇄 시점에 이 한 줄을 바꿔 정한다(v83) — @page는 클래스로 못 바꾼다. -->
 <style id="printPageStyle">@media print { @page { size: A4 landscape; margin: 12mm 13mm; } }</style>
 <script type="importmap">
@@ -404,9 +404,11 @@
             <button class="btn ghost" id="dwgOutBtn">DWG 내보내기</button>
           </div>
           <input type="file" id="dxfFile" accept=".dxf,text/plain" hidden>
+          <input type="file" id="dwgFile" accept=".dwg" hidden>
         </div>
         <p class="hint">DXF는 AutoCAD·캐디안에서 바로 열리는 표준 도면 파일입니다. 현재 보기(2D 평면 또는 P&amp;ID)를 그대로 내보내고,
-          불러온 DXF는 2D 화면에 참조 도면으로 깔아 스냅해 그릴 수 있습니다. DWG는 변환 서버 연결 전까지 DXF로 안내합니다.</p>
+          불러온 DXF는 2D 화면에 참조 도면으로 깔아 스냅해 그릴 수 있습니다. <b>DWG는 변환 서버가 DXF로 바꿔 읽고</b>(.dwg → .dxf),
+          내보낼 때도 서버에서 DWG로 바꿉니다. 서버에 닿지 않으면 DXF로 안내합니다.</p>
         <div class="divider"></div>
         <div class="stack">
           <button class="btn wide ghost" id="btnSettings2">⚙ 설정 (API 키 · 모델)</button>
@@ -456,6 +458,6 @@
 
 <!-- AI 사진 첨부 입력은 AI 분석 창 안에서 만든다(#aiPhotos, multiple) -->
 
-<script type="module" src="./js/main.js?v=101"></script>
+<script type="module" src="./js/main.js?v=102"></script>
 </body>
 </html>

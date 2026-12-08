@@ -20,16 +20,17 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=101';
-import { buildScene } from './builders.js?v=101';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=101';
-import { buildOBJ } from './obj.js?v=101';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=101';
-import { parseCommand, CMD_HELP } from './cmd.js?v=101';
-import { buildDimItems } from './dims.js?v=101';
-import { buildAiImageParts } from './zoom.js?v=101';
-import { TwoD } from './twod.js?v=101';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=101';
+} from './store.js?v=102';
+import { buildScene } from './builders.js?v=102';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=102';
+import { buildOBJ } from './obj.js?v=102';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=102';
+import { parseCommand, CMD_HELP } from './cmd.js?v=102';
+import { buildDimItems } from './dims.js?v=102';
+import { buildAiImageParts } from './zoom.js?v=102';
+import { TwoD } from './twod.js?v=102';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=102';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=102';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -9437,8 +9438,8 @@ class App {
     // CAD 입출력
     on('#dxfInBtn', 'click', () => { const f = $('#dxfFile'); if (f) f.click(); });
     on('#dxfOutBtn', 'click', () => this.dxfExport());
-    on('#dwgInBtn', 'click', () => this.openDwgInfo('import'));
-    on('#dwgOutBtn', 'click', () => this.openDwgInfo('export'));
+    on('#dwgInBtn', 'click', () => this.dwgImportPick());
+    on('#dwgOutBtn', 'click', () => this.dwgExport());
     const dxfFile = $('#dxfFile');
     if (dxfFile) {
       dxfFile.addEventListener('change', () => {
@@ -9447,6 +9448,21 @@ class App {
         this.dxfImport(f);
       });
     }
+    const dwgFile = $('#dwgFile');
+    if (dwgFile) {
+      dwgFile.addEventListener('change', () => {
+        const f = dwgFile.files && dwgFile.files[0];
+        dwgFile.value = '';
+        this.dwgImport(f);
+      });
+    }
+    // 2D DWG 입력이 있으면 그대로 전용 파일 선택창을 연다
+    const dwgPick = $('#dwgFilePick');
+    if (dwgPick) dwgPick.addEventListener('change', () => {
+      const f = dwgPick.files && dwgPick.files[0];
+      dwgPick.value = '';
+      this.dwgImport(f);
+    });
     this.updateRefPanel();
 
     // 저장된 모드를 되살린다
@@ -9552,24 +9568,107 @@ class App {
       this.toast('DXF 안에서 그릴 수 있는 선·원·글자를 찾지 못했습니다', { type: 'err' });
       return;
     }
-    this.pendingDxf = { parsed, name: file.name };
+    this.showDxfPreview(parsed, file.name);
+  }
+
+  /** DXF(또는 서버가 바꾼 DWG) 미리보기 — 참조 도면으로 깔지, 배관으로 바꿀지 고른다 */
+  showDxfPreview(parsed, name, opt) {
+    const o = opt || {};
+    if (!parsed || !parsed.prims.length) {
+      this.toast('도면 안에서 그릴 수 있는 선·원·글자를 찾지 못했습니다', { type: 'err' });
+      return;
+    }
+    this.pendingDxf = { parsed, name };
     const st = parsed.stats;
     const layerRows = parsed.layers.slice(0, 8)
       .map((l) => `<tr><td>${esc(l.name)}</td><td>${l.count}</td></tr>`).join('');
     this.openModal({
-      title: 'DXF 불러오기',
-      body: `<p class="hint">${esc(file.name)} — 도형 <b>${parsed.prims.length}</b>개
+      title: o.dwg ? 'DWG 불러오기 — 서버에서 DXF로 변환됨' : 'DXF 불러오기',
+      body: `<p class="hint">${esc(name)} — 도형 <b>${parsed.prims.length}</b>개
         (선 ${st.line} · 폴리라인 ${st.polyline} · 원 ${st.circle} · 호 ${st.arc} · 글자 ${st.text})
         ${parsed.truncated ? '<br><b>도형이 많아 앞부분까지만 불러옵니다.</b>' : ''}</p>
         <div class="dxf-layers"><div class="dxf-layers-head"><span>레이어</span><span>도형</span></div>
         <table>${layerRows}</table></div>
         <p class="hint">2D 화면에 <b>참조 도면</b>으로 깔면 스냅해 그릴 수 있고, 크기·이동·투명도를 바꿀 수 있습니다.</p>`,
       actions: [
-        { label: '참조 도면으로 불러오기', cls: 'accent', onClick: () => this.applyDxfRef(parsed, file.name) },
-        { label: '배관으로 변환해 불러오기', onClick: () => this.applyDxfPipes(parsed, file.name) },
+        { label: '참조 도면으로 불러오기', cls: 'accent', onClick: () => this.applyDxfRef(parsed, name) },
+        { label: '배관으로 변환해 불러오기', onClick: () => this.applyDxfPipes(parsed, name) },
         { label: '취소' },
       ],
     });
+  }
+
+  // ── DWG ↔ DXF (서버 변환, v102) ──────────────────────────────────────
+  dwgImportPick() {
+    const f = $('#dwgFile');
+    if (f) { f.click(); return; }
+    this.openDwgInfo('import', '이 화면에서 파일 선택을 열 수 없습니다');
+  }
+
+  /** .dwg 를 골랐을 때 — 서버에서 DXF로 바꿔 같은 미리보기 화면으로 넘긴다. */
+  async dwgImport(file) {
+    if (!file) return;
+    const name = file.name || 'drawing.dwg';
+    if (!/\.dwg$/i.test(name)) {
+      this.toast('DWG 파일(.dwg)을 골라 주세요', { type: 'err' });
+      return;
+    }
+    this.toast('📡 DWG를 서버에서 DXF로 변환하는 중…', { timeout: 2600 });
+    try {
+      const out = await dwgConvert(file, 'dwg2dxf');
+      const buf = await out.blob.arrayBuffer();
+      let text = new TextDecoder('utf-8').decode(buf);
+      if (text.includes('\uFFFD')) {
+        try {
+          const kr = new TextDecoder('euc-kr').decode(buf);
+          if (!kr.includes('\uFFFD')) text = kr;
+        } catch (e) { /* ignore */ }
+      }
+      let parsed;
+      try { parsed = parseDXF(text, { maxEntities: 8000 }); } catch (e) {
+        this.toast('변환된 DXF를 해석하지 못했습니다', { type: 'err' });
+        return;
+      }
+      this.toast(`DWG → DXF 변환 완료${out.ms ? ` (${(out.ms / 1000).toFixed(1)}초)` : ''}`, { timeout: 2200 });
+      this.showDxfPreview(parsed, out.name || name.replace(/\.dwg$/i, '.dxf'), { dwg: true });
+    } catch (e) {
+      this.openDwgInfo('import', String((e && e.message) || e));
+    }
+  }
+
+  /** 2D 도면을 DXF로 만든 뒤 서버에서 DWG로 바꿔 내려받는다. */
+  async dwgExport() {
+    const mode = this.mode === 'pid' ? 'pid' : 'plan';
+    const opt = { selId: null, dimAll: mode === 'pid' ? false : (this.twoD ? this.twoD.showDims : !!this.dimsAll) };
+    const sheet = mode === 'pid' ? buildPid(this.state, opt) : buildPlan(this.state, opt);
+    if (!sheet.prims.length) {
+      this.toast('내보낼 도면이 없습니다 — 배관이나 장비를 먼저 그려 주세요', { type: 'err' });
+      return;
+    }
+    const txt = toDXF(sheet.prims, { title: this.state.name });
+    const base = String(this.state.name || '이지배관').replace(/[\\/:*?"<>|\s]+/g, '-');
+    const dxfName = `${base}-${mode === 'pid' ? 'PANDID' : '2D평면'}.dxf`;
+    this.toast('📡 DXF를 서버에서 DWG로 변환하는 중…', { timeout: 2600 });
+    try {
+      const file = new File([txt], dxfName, { type: 'application/dxf' });
+      const out = await dwgConvert(file, 'dxf2dwg');
+      this.downloadBlob(out.name, out.blob);
+      this.toast(`📤 DWG 내보냄 — ${out.name} (${Math.max(1, Math.round(out.blob.size / 1024))}KB)`
+        + (out.ms ? ` · 변환 ${(out.ms / 1000).toFixed(1)}초` : ''), { timeout: 3600 });
+    } catch (e) {
+      this.openDwgInfo('export', String((e && e.message) || e));
+    }
+  }
+
+  downloadBlob(name, blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 6000);
   }
 
   dxfRefBox(prims) {
@@ -9681,23 +9780,24 @@ class App {
     this.updateRefLabels();
   }
 
-  // DWG — 직접 변환 서버가 없는 지금은 DXF로 안내한다(설계는 그대로: 서버 연결 시 자동 변환).
-  openDwgInfo(kind) {
+  // DWG — 변환 서버(도쿄·LibreDWG)가 답하지 않을 때의 안내. 서버가 살아 있으면 버튼이 바로 변환한다.
+  openDwgInfo(kind, reason) {
     const out = kind === 'export';
     this.openModal({
       title: out ? 'DWG로 내보내기' : 'DWG 불러오기',
-      body: `<p class="hint">DWG는 AutoCAD의 <b>닫힌(바이너리) 형식</b>이라 앱 안에서 직접 읽고 쓰려면
-        변환 서버가 필요합니다. 지금은 <b>변환 서버가 연결되어 있지 않습니다.</b></p>
-        <p class="hint">대신 <b>DXF</b>로 주고받으세요 — AutoCAD·캐디안·ZWCAD 모두 DXF를 바로 열고,
-        저장할 때 <b>다른 이름으로 저장 → DXF</b>를 고르면 DWG와 똑같이 쓸 수 있습니다.</p>
-        <div class="dwg-note">
-          <b>DWG 자동 변환이 필요하시면</b>
-          <span>서버에 LibreDWG(dwg2dxf·dxf2dwg)를 올리면 이 버튼이 자동으로 변환됩니다 — 준비되면 알려 드릴게요.</span>
-        </div>`,
+      body: `<p class="hint">DWG는 AutoCAD의 <b>닫힌(바이너리) 형식</b>이라 앱 안에서 직접 열 수 없습니다.
+        그래서 이지배관은 <b>변환 서버(LibreDWG)</b>에 맡겨 DXF로 바꿔 읽고, 내보낼 때도 서버에서 DWG로 바꿉니다.</p>
+        ${reason ? `<p class="hint err"><b>지금은 서버에 닿지 못했습니다</b> — ${esc(reason)}</p>` : ''}
+        <p class="hint">서버 주소: <code>${esc(dwgApiBase())}</code><br>
+        인터넷이 연결되어 있는지 확인한 뒤 다시 시도해 주세요. 당장은 <b>DXF</b>로 주고받아도 됩니다 —
+        AutoCAD·캐디안·ZWCAD 모두 DXF를 그대로 열고 저장합니다.</p>`,
       actions: [
         out
-          ? { label: '📤 DXF로 내보내기', cls: 'accent', onClick: () => this.dxfExport() }
-          : { label: '📂 DXF 불러오기', cls: 'accent', onClick: () => $('#dxfFile') && $('#dxfFile').click() },
+          ? { label: '🔁 다시 시도', cls: 'accent', onClick: () => this.dwgExport() }
+          : { label: '🔁 다시 시도', cls: 'accent', onClick: () => this.dwgImportPick() },
+        out
+          ? { label: '📤 DXF로 내보내기', onClick: () => this.dxfExport() }
+          : { label: '📂 DXF 불러오기', onClick: () => $('#dxfFile') && $('#dxfFile').click() },
         { label: '닫기' },
       ],
     });

@@ -5,11 +5,11 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=101';
-import { parseCommand } from './cmd.js?v=101';
+import { makePipe } from './store.js?v=102';
+import { parseCommand } from './cmd.js?v=102';
 import {
   buildPlan, buildPid, pidAxis, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
-} from './dxf.js?v=101';
+} from './dxf.js?v=102';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -33,6 +33,32 @@ const THEME = {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hyp = (dx, dy) => Math.hypot(dx, dy);
+
+// ── 글자 상자(OBB) — 회전한 세로 글자까지 실제 모양대로 잰다 (v102) ──────────────
+/** 화면 좌표 글자 상자 — 정렬·회전을 반영한 네 꼭짓점의 OBB */
+function textObb(q, w, px, al, ang) {
+  const x0 = al === 'c' ? -w / 2 : (al === 'r' ? -w : 0);
+  const local = [[x0, -px * 0.82], [x0 + w, -px * 0.82], [x0 + w, px * 0.24], [x0, px * 0.24]];
+  const c = Math.cos(ang), s = Math.sin(ang);
+  const pts = local.map(([x, y]) => [q[0] + x * c - y * s, q[1] + x * s + y * c]);
+  const cx = (pts[0][0] + pts[2][0]) / 2;
+  const cy = (pts[0][1] + pts[2][1]) / 2;
+  return { cx, cy, w, h: px, ang };
+}
+
+/** 두 회전 상자가 겹치는지(SAT) — 여유 2px */
+function obbHit(a, b) {
+  const pad = 2;
+  const au = [Math.cos(a.ang), Math.sin(a.ang)], av = [-Math.sin(a.ang), Math.cos(a.ang)];
+  const bu = [Math.cos(b.ang), Math.sin(b.ang)], bv = [-Math.sin(b.ang), Math.cos(b.ang)];
+  const dx = b.cx - a.cx, dy = b.cy - a.cy;
+  for (const [nx, ny] of [au, av, bu, bv]) {
+    const ra = Math.abs((a.w / 2) * (au[0] * nx + au[1] * ny)) + Math.abs((a.h / 2) * (av[0] * nx + av[1] * ny));
+    const rb = Math.abs((b.w / 2) * (bu[0] * nx + bu[1] * ny)) + Math.abs((b.h / 2) * (bv[0] * nx + bv[1] * ny));
+    if (Math.abs(dx * nx + dy * ny) >= ra + rb + pad) return false;
+  }
+  return true;
+}
 
 function distSeg(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay;
@@ -364,22 +390,32 @@ export class TwoD {
       if (!p.s) return;
       const px = Math.max(7, Math.min(22, (p.h || 0.16) * S));
       ctx.font = `${p.layer === LAYERS.TEXT ? 600 : 500} ${px}px ${FONT}`;
-      // 글자끼리 겹치면 뒤의 것을 건너뛴다 — 도면이 글자로 덮이지 않게(선택한 것은 늘 그린다)
-      if (used && !p.sel && !p.ref) {
-        const wpx = ctx.measureText(p.s).width;
-        const q0 = PT(p.p);
-        const pad = 2;
-        const box = [q0[0] - (p.al === 'c' ? wpx / 2 : (p.al === 'r' ? wpx : 0)) - pad,
-          q0[1] - px - pad, wpx + pad * 2, px + pad * 2];
-        for (const u of used) {
-          if (box[0] < u[0] + u[2] && box[0] + box[2] > u[0]
-            && box[1] < u[1] + u[3] && box[1] + box[3] > u[1]) return;
+      const wpx = ctx.measureText(p.s).width;
+      const ang = ((p.rot || 0) * Math.PI) / 180;
+      const q0 = PT(p.p);
+      let q = q0;
+      if (used) {
+        // 세로(회전) 글자까지 실제 모양(OBB)으로 보고, 겹치면 비켜 놓거나 생략한다.
+        let box = textObb(q0, wpx, px, p.al, ang);
+        if (!p.sel && !p.ref) {
+          const step = px + 3;
+          const cands = [[0, 0], [0, -step], [0, step], [0, -step * 2], [0, step * 2],
+            [wpx * 0.5 + 8, 0], [-wpx * 0.5 - 8, 0], [0, -step * 3], [0, step * 3],
+            [0, -step * 4], [0, step * 4], [wpx + 10, -step], [-wpx - 10, -step]];
+          let found = false;
+          for (const [dx, dy] of cands) {
+            const qq = [q0[0] + dx, q0[1] + dy];
+            const bb = textObb(qq, wpx, px, p.al, ang);
+            if (!used.some((u) => obbHit(bb, u))) { box = bb; q = qq; found = true; break; }
+          }
+          if (!found) return;      // 자리가 없으면 그리지 않는다 — 도면이 글자로 덮이지 않게
         }
         used.push(box);
+        // 검증용 — 화면에 실제로 그린 글자 상자를 남긴다(겹침 자동 검사)
+        if (this._boxLog) this._boxLog.push({ ...box, s: p.s });
       }
       ctx.textAlign = p.al === 'c' ? 'center' : (p.al === 'r' ? 'right' : 'left');
       ctx.textBaseline = 'alphabetic';
-      const q = PT(p.p);
       ctx.save();
       ctx.translate(q[0], q[1]);
       if (p.rot) ctx.rotate((p.rot * Math.PI) / 180);
