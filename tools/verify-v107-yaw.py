@@ -24,9 +24,10 @@ from playwright.sync_api import sync_playwright
 
 PORT = 8837
 ROOT = '/workspace/projects/smile-piping-3d'
-BASE = f'http://127.0.0.1:{PORT}/'
+LIVE = os.environ.get('EASYPIPE_LIVE') == '1'
+BASE = 'https://bks1029-ops.github.io/smile-piping-3d/' if LIVE else f'http://127.0.0.1:{PORT}/'
 VER = '107'
-OUT = '/workspace/shots-v107'
+OUT = '/workspace/shots-v107-live-yaw' if LIVE else '/workspace/shots-v107'
 results = []
 
 
@@ -184,9 +185,10 @@ PUMP_SAME_JS = r"""
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    os.chdir(ROOT)
-    httpd = Quiet(('127.0.0.1', PORT), functools.partial(Handler, directory=ROOT))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    if not LIVE:
+        os.chdir(ROOT)
+        httpd = Quiet(('127.0.0.1', PORT), functools.partial(Handler, directory=ROOT))
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
     errors = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
