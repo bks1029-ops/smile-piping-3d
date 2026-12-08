@@ -37,8 +37,8 @@
   기본값은 `https://129-203-161-246.nip.io`.
   검증 `tools/verify-v102-dwg.py` **9/9 PASS**(모의 API 로 업로드·미리보기·참조도면·DWG 다운로드·서버 불통 안내).
 - **📦 v1.0.14 빌드**: `versionCode 15` · `versionName "1.0.14"` — 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`, v2 서명).
-  APK **5,707,607 B**(5.44MB) · AAB **3,683,537 B**. APK `assets` 에 `?v=102`·`js/dwg.js`·`id="dwgFile"`·`pipeDisplayName`·`LANE_PITCH` 포함 확인.
-  `downloads/easypipe-v1.0.14.apk` · `/workspace/downloads/이지배관-v1.0.14.apk`·`.aab`(MD5 `2999186c9b52311031cd883e051b8ff6`).
+  APK **5,707,927 B**(5.44MB) · AAB **3,683,679 B**. APK `assets` 에 `?v=102`·`js/dwg.js`·`id="dwgFile"`·`pipeDisplayName`·`LANE_PITCH` 포함 확인.
+  `downloads/easypipe-v1.0.14.apk` · `/workspace/downloads/이지배관-v1.0.14.apk`·`.aab`(MD5 `71729585a4d9735a8024e0fcf0c2995a`).
 - **📲 download.html v1.0.14** · `version.json`(1.0.14 / versionCode 15 / webVersion v102 / 5,707,607B / MD5 일치).
 ## 완료 — v101 (2026-12-08) · v1.0.13 — 2D 평면 · 2D P&ID · DXF 입출력
 사용자 요청(2026-12-08): "**2D 모드 / 3D 모드 선택 전환 + DWG 불러오기·내보내기**", "**2D로 그린 뒤 3D 전환**",

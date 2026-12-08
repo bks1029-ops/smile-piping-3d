@@ -77,7 +77,12 @@ export async function convert(file, kind, opt) {
   }
   const blob = await r.blob();
   const cd = r.headers.get('Content-Disposition') || '';
-  const m = /filename="([^"]+)"/.exec(cd);
+  // 한글 파일명은 RFC 5987(filename*=UTF-8''…)로 온다 — 그걸 먼저 읽고, 없으면 filename="…"
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+  const plain = /filename="([^"]+)"/.exec(cd);
+  let name = '';
+  if (star) { try { name = decodeURIComponent(star[1].trim()); } catch (e) { name = ''; } }
+  if (!name && plain) name = plain[1];
   const fallback = String(file.name || 'drawing').replace(/\.(dwg|dxf)$/i, '') + (kind === 'dxf2dwg' ? '.dwg' : '.dxf');
-  return { blob, name: m ? m[1] : fallback, ms: Number(r.headers.get('X-Convert-Ms') || 0) };
+  return { blob, name: name || fallback, ms: Number(r.headers.get('X-Convert-Ms') || 0) };
 }
