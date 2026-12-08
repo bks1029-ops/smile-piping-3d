@@ -410,24 +410,28 @@ function noteAt(sh, occ, from, lines, h, opt) {
       const ax = from[0] + ux * dist;
       const ay = from[1] + uy * dist;
       const al = ux < -0.3 ? 'r' : (ux > 0.3 ? 'l' : 'c');
-      const boxes = txts.map((s, i) => textBox([ax, ay + i * gap], s, h, { al }));
+      // 위로 올리는 메모는 **위에서부터** 쌓아야 심볼을 덮지 않는다
+      const up = uy < -0.2;
+      const at = (i) => (up ? ay - (txts.length - 1 - i) * gap : ay + i * gap);
+      const boxes = txts.map((s, i) => textBox([ax, at(i)], s, h, { al }));
       if (boxes.some((b) => occ.hit(b))) continue;
       // 지시선이 다른 글자·치수선을 가로지르지 않는지도 본다
       let crossed = false;
+      const endY = up ? at(0) + h * 0.25 : at(txts.length - 1) - h * 0.25;
       for (let k = 1; k <= 4; k += 1) {
         const t = k / 5;
         const px = from[0] + (ax - from[0]) * t;
-        const py = from[1] + (ay - from[1]) * t;
+        const py = from[1] + (endY - from[1]) * t;
         if (occ.hit({ x0: px - 0.012, y0: py - 0.012, x1: px + 0.012, y1: py + 0.012, w: 0.024, h: 0.024 })) {
           crossed = true; break;
         }
       }
       if (crossed) continue;
-      const elbow = [ax - (al === 'l' ? 0.02 : al === 'r' ? -0.02 : 0), ay - h * 0.28];
+      const elbow = [ax - (al === 'l' ? 0.02 : al === 'r' ? -0.02 : 0), endY];
       sh.l(LAYERS.TEXT, from, elbow, { thin: true, dim: true, sel: o.sel });
       txts.forEach((s, i) => {
-        sh.t(LAYERS.TEXT, [ax, ay + i * gap], s, h, { al, sel: o.sel, dim: i > 0 || !!o.dim });
-        occ.add(textBox([ax, ay + i * gap], s, h, { al }));
+        sh.t(LAYERS.TEXT, [ax, at(i)], s, h, { al, sel: o.sel, dim: i > 0 || !!o.dim });
+        occ.add(textBox([ax, at(i)], s, h, { al }));
       });
       return true;
     }
@@ -1083,6 +1087,7 @@ export function buildPid(state, opt) {
   const placed = [];
   const lineRecs = [];
   let lineNo = 0;
+  let sysIdx = 0;
   const allSegs = [];
 
   // 분기 체인은 이미 놓일 라인(티)에서 시작하도록 방향을 맞춘다 — 흐름이 티에서 나가게
@@ -1132,7 +1137,12 @@ export function buildPid(state, opt) {
       // 분기·별도 라인 — 3D 시작점이 다른 라인 위(티)에 있으면 그 자리에서 바로 갈라진다
       anchorPt = projectOnDev(laid.slice(0, ci).flatMap((l) => l.segs), chain.pts[0]);
       if (anchorPt) du = [anchorPt[0] - lay.pts[0][0], anchorPt[1] - lay.pts[0][1]];
-      else du = pickLaneOffset(lay.segs, placed);
+      else {
+        // 따로 노는 계통(다른 라인과 안 이어짐) — 아래로 한 줄씩 내려 겹치지 않게
+        du = pickLaneOffset(lay.segs, placed);
+        du = [du[0], du[1] + sysIdx * 1.9];
+        sysIdx += 1;
+      }
     }
     lay.segs.forEach((s) => {
       s.a2 = [s.a2[0] + du[0], s.a2[1] + du[1]];
@@ -1164,11 +1174,11 @@ export function buildPid(state, opt) {
     const { pts, segs, tag } = r;
     // 라인 번호 — 시작점 위 여백에 작은 헥사곤 + 지시선
     const p0 = pts[0];
-    const hc = [p0[0] + 0.26, p0[1] + 0.44];
+    const hc = [p0[0] - 0.42, p0[1] + 0.34];
     const hex = [];
     for (let i = 0; i < 6; i += 1) {
       const a = Math.PI / 6 + (i * Math.PI) / 3;
-      hex.push([hc[0] + Math.cos(a) * 0.22, hc[1] + Math.sin(a) * 0.15]);
+      hex.push([hc[0] + Math.cos(a) * 0.19, hc[1] + Math.sin(a) * 0.13]);
     }
     sh.p(LAYERS.TEXT, hex, { closed: true, thin: true });
     putText(sh, occ, LAYERS.TEXT, [hc[0], hc[1] + 0.03], tag, PID_T.tag, { al: 'c' });
@@ -1400,7 +1410,8 @@ function pidFitting(sh, occ, e, p, sel, attach) {
       sh.a(lay, [c[0], c[1] - 0.24], 0.09, 180, 360, { sel });
     }
     const sub = `${typeLabel(t)}${bore ? ` ${bore}` : ''}`;
-    pidTag2(sh, occ, c, c[1] - W - 0.02, String(e.name || '').trim(), sub.slice(0, 16), sel);
+    const lift = (t === 'valve' || t === 'safety_valve') ? 0.30 : 0.02;   // 액추에이터(반원) 위로
+    pidTag2(sh, occ, c, c[1] - W - lift, String(e.name || '').trim(), sub.slice(0, 16), sel);
     return;
   }
   if (t === 'tee') {
