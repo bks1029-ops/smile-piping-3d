@@ -36,6 +36,15 @@
   이유를 보여 주고 다시 시도·DXF 안내로 넘어간다(앱은 멈추지 않는다). 서버 주소는 `localStorage` 로 바꿀 수 있고
   기본값은 `https://129-203-161-246.nip.io`.
   검증 `tools/verify-v102-dwg.py` **9/9 PASS**(모의 API 로 업로드·미리보기·참조도면·DWG 다운로드·서버 불통 안내).
+- **🌐 실제 서버 왕복 (`tools/verify-v102-server.py` 11/11 PASS)**: `https://129-203-161-246.nip.io`
+  · 샘플 평면도 DXF(형상 68: 폴리라인 18·선 20·원 8·글자 20·호 2) → **DWG AC1032** 13,833B 15ms
+  · 그 DWG → DXF **68/68 형상 그대로** · 한글(`T-101 탱크`) 유지 · CORS `*`
+  · 빈 파일 400 · 깨진 DWG 422 (LibreDWG 오류 메시지 그대로 전달)
+  · 한글 파일명은 RFC 5987 `filename*=UTF-8''…` 로 내려보내고 ASCII 대체 이름을 함께 준다(헤더는 latin-1 한계).
+- **🛰️ 라이브 확인(2026-12-08)**: `main` `0c55605` → `https://bks1029-ops.github.io/smile-piping-3d/` **200** · `?v=102`
+  · `js/twod.js`(textObb) · `js/dxf.js`(pipeDisplayName·LANE_PITCH) · `js/dwg.js` **200** · `download.html` v1.0.14 · APK **5,707,975 B** · `version.json`.
+  `tools/verify-v102-live.py` **17/17**(라이브에서 사용자 장면 2D·P&ID 글자 겹침 0 · DWG API /health ok) ·
+  `tools/verify-v102-dwg-live.py` **7/7**(라이브 화면에서 실제 `.dwg` → DXF 미리보기 66도형 → 참조 도면, 2D 도면 → `.dwg` AC1032).
 - **📦 v1.0.14 빌드**: `versionCode 15` · `versionName "1.0.14"` — 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`, v2 서명).
   APK **5,707,975 B**(5.44MB) · AAB **3,683,697 B**. APK `assets` 에 `?v=102`·`js/dwg.js`·`id="dwgFile"`·`pipeDisplayName`·`LANE_PITCH` 포함 확인.
   `downloads/easypipe-v1.0.14.apk` · `/workspace/downloads/이지배관-v1.0.14.apk`·`.aab`(MD5 `18c998d73e22ff561a6bae553764bd06`).

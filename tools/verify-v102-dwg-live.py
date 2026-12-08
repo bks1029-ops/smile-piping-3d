@@ -57,7 +57,7 @@ def main():
         shot = f'{ROOT}/preview-v102-dwg-live.png'
         page.screenshot(path=shot)
         page.evaluate("""() => { const btns = [...document.querySelectorAll('#modalActions button')];
-          const x = btns.find((b) => b.textContent.includes('참조 도면으로')); if (x) x.click(); }""")
+          const x = btns.find((b) => b.textContent.includes('참조 도면')); if (x) x.click(); }""")
         page.wait_for_timeout(1200)
         ref = page.evaluate("() => { const r = window.__app.state.dxfRef; return r ? r.prims.length : 0; }")
         check('참조 도면으로 깔림', ref > 10, f'도형 {ref}개')
