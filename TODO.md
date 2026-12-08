@@ -38,9 +38,9 @@
   · 조이스틱↔2D 바↔명령창 **겹침 0px** · 390px 가로 넘침 0 · DXF/DWG 버튼 4개 · DXF AC1024 내보내기 · 콘솔 오류 0
   회귀: DXF 참조(66도형)·DXF→배관 36개 정상 · `tools/verify-v102-dwg.py` **8/9**(참조 도면 버튼 문구가 예전 `참조 도면으로` → 지금 `📐 참조 도면` 으로 바뀐 검사 스크립트 문제, 앱 동작은 확인)
 - **📦 v1.0.15 빌드**: `versionCode 16` · `versionName "1.0.15"` — 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`).
-  APK **5,735,655 B**(5.47MB) · AAB **3,691,362 B**. APK `assets` 에 `?v=103`·`padTap`·`setView`·`noteAt`·`developPid`·`PLAN_VIEWS` 포함 확인.
-  `downloads/easypipe-v1.0.15.apk` · `/workspace/downloads/이지배관-v1.0.15.apk`·`.aab`(MD5 `9a4ac2b59132cae1572c82e0d6c6174c`).
-- **📲 download.html v1.0.15** · `version.json`(1.0.15 / versionCode 16 / webVersion v103 / 5,735,655B / MD5 일치).
+  APK **5,736,223 B**(5.47MB) · AAB **3,691,587 B**. APK `assets` 에 `?v=103`·`padTap`·`setView`·`noteAt`·`developPid`·`PLAN_VIEWS` 포함 확인.
+  `downloads/easypipe-v1.0.15.apk` · `/workspace/downloads/이지배관-v1.0.15.apk`·`.aab`(MD5 `228837e3a2d9ba8068a7645e11e1476d`).
+- **📲 download.html v1.0.15** · `version.json`(1.0.15 / versionCode 16 / webVersion v103 / 5,736,223B / MD5 일치).
 
 ## 완료 — v102 (2026-12-08) · v1.0.14 — 2D·P&ID 겹침 수정 + DWG 변환 서버
 사용자 캡처 2장(2026-12-08 07:50)으로 접수: 2D 평면에서 `PL-003 새 배관` 같은 자동 이름이 길게 찍혀
