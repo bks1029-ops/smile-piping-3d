@@ -201,7 +201,7 @@ def main():
           json.dumps({k: v[k] for k in ('versionName', 'versionCode', 'webVersion')}, ensure_ascii=False))
     try:
         st5, apk = get(f'{BASE}downloads/easypipe-v1.0.20.apk', timeout=120)
-        check('APK 200 · 5,753,247B', st5 == 200 and len(apk) == 5753247, f'{st5} · {len(apk)}B')
+        check('APK 200 · 5,753,423B', st5 == 200 and len(apk) == 5753423, f'{st5} · {len(apk)}B')
     except Exception as e:
         check('APK 200', False, str(e)[:120])
 
