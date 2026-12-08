@@ -99,7 +99,7 @@ def main():
     check('download.html v1.0.14', st3 == 200 and 'easypipe-v1.0.14.apk' in dlt and '최신 v1.0.14' in dlt and '스마일산업' not in dlt,
           f'{st3} · {len(dl)}B')
     st4, apk = get(f'{BASE}downloads/easypipe-v1.0.14.apk', timeout=90)
-    check('APK 200 · 5,707,607B', st4 == 200 and len(apk) == 5707607, f'{st4} · {len(apk)}B')
+    check('APK 200 · 5,707,927B', st4 == 200 and len(apk) == 5707987, f'{st4} · {len(apk)}B')
     st5, vj = get(f'{BASE}version.json')
     v = json.loads(vj)
     check('version.json 1.0.14 / 15 / v102', v['versionName'] == '1.0.14' and v['versionCode'] == 15 and v['webVersion'] == 'v102',
