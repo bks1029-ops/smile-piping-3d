@@ -13,7 +13,7 @@
 - **스냅** — `snapToPipe2D` 가 부속을 배관 끝으로 끌어가던 것을 수직 방향 스냅으로 한정.
 - **검증** — `tools/verify-v108.py` **4/4 PASS**(대조 장면 `_scene-2d-fit.js`: 평면 티·수직 분기 티·수평 엘보·수직 꺾임 엘보·45° 엘보·인라인 11종·6cm 틈).
   회귀 `verify-v107-yaw.py` **6/6** · `verify-v107-pid.py` **15/15**.
-- **빌드** — **v1.0.20 (versionCode 21)** APK 5,753,247B · AAB 3,697,209B · `/workspace/downloads/이지배관-v1.0.20.apk`·`.aab`.
+- **빌드** — **v1.0.20 (versionCode 21)** APK 5,753,423B · AAB 3,697,296B · `/workspace/downloads/이지배관-v1.0.20.apk`·`.aab`.
 
 ## 완료 — v107 (2026-12-08) · v1.0.19 — 2D 평면·P&ID 장비 자세를 3D와 일치(yaw·dir·roll)
 
