@@ -678,6 +678,8 @@ class App {
     const lx = this.makeLabel('X', '#ff8f8a'); lx.position.set(2.7, 0.22, 0); this.scene.add(lx);
     const ly = this.makeLabel('Y', '#8ff0a4'); ly.position.set(0, 2.7, 0); this.scene.add(ly);
     const lz = this.makeLabel('Z', '#8fb6ff'); lz.position.set(0, 0.22, 2.7); this.scene.add(lz);
+    // 축 글자(X·Y·Z)는 확대해도 화면에서 작은 크기로 유지한다 — 배관을 덮지 않게(v103)
+    this.axisLabels = [lx, ly, lz];
   }
 
   makeGridTexture(opts) {
@@ -711,6 +713,21 @@ class App {
 
   makeLabel(text, color) {
     return this.makeText(text, color, 1);
+  }
+
+  /** 축 글자(X·Y·Z)를 화면에서 늘 18px 정도로 — 확대해도 배관을 덮지 않는다 (v103) */
+  updateAxisLabelScale() {
+    const list = this.axisLabels;
+    if (!list || !list.length) return;
+    const h = (this.renderer && this.renderer.domElement && this.renderer.domElement.clientHeight) || 844;
+    const fov = ((this.camera && this.camera.fov) || 45) * Math.PI / 180;
+    const k = (2 * Math.tan(fov / 2)) / h;      // 거리 1m 당 화면 비율
+    list.forEach((sp) => {
+      const d = this.camera.position.distanceTo(sp.position);
+      const want = 18 * k * d;                  // 화면 18px
+      sp.scale.setScalar(Math.max(0.03, Math.min(0.9, want)));
+      sp.visible = d > 0.5;
+    });
   }
 
   makeText(text, color, scale) {
@@ -9351,6 +9368,7 @@ class App {
       this.updateCamAnim();
       this.controls.update();
       this.updateCmdMarker();   // 커서 위치·크기·링 방향·표시 규칙을 매 프레임 화면 기준으로 유지
+      this.updateAxisLabelScale();
       this.updateDims();
       // 정렬 배지는 카메라를 돌려도 그 3D 자리를 따라간다(v76).
       if (this.alignBadgeAt) this.placeAlignBadge();
