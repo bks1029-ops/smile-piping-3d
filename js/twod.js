@@ -5,11 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=102';
-import { parseCommand } from './cmd.js?v=102';
+import { makePipe } from './store.js?v=103';
+import { parseCommand } from './cmd.js?v=103';
 import {
   buildPlan, buildPid, pidAxis, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
-} from './dxf.js?v=102';
+  PLAN_VIEWS, projectPoint, normView,
+} from './dxf.js?v=103';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -72,9 +73,14 @@ export class TwoD {
   constructor(app) {
     this.app = app;
     this.mode = 'plan';                  // 'plan' | 'pid'
+    this.view = 'top';                   // plan 안의 투영 방향: 'top' | 'front' | 'side' (v103)
     this.canvas = null;
     this.dpr = 1;
-    this.cams = { plan: { cx: 0, cy: 0, scale: 55 }, pid: { cx: 0, cy: 0, scale: 55 } };
+    this.cams = {
+      top: { cx: 0, cy: 0, scale: 55 }, front: { cx: 0, cy: 0, scale: 55 },
+      side: { cx: 0, cy: 0, scale: 55 }, pid: { cx: 0, cy: 0, scale: 55 },
+    };
+    this.step = 1.0;                     // 2D 조이스틱 한 번 톡 = 이 길이(m)
     this.drawMode = false;               // ✏️ 그리기 / 🖐 이동
     this.ortho = true;                   // 직교 스냅
     this.snapOn = true;                  // 기존 배관 끝·장비·격자에 붙기
@@ -121,7 +127,16 @@ export class TwoD {
     return { w: Math.max(1, r.width), h: Math.max(1, r.height) };
   }
 
-  get cam() { return this.cams[this.mode]; }
+  /** 지금 보고 있는 뷰의 카메라 — 평면·정면·측면은 각자 확대 위치를 기억한다 */
+  get camKey() { return this.mode === 'pid' ? 'pid' : this.view; }
+
+  get cam() {
+    if (!this.cams[this.camKey]) this.cams[this.camKey] = { cx: 0, cy: 0, scale: 55 };
+    return this.cams[this.camKey];
+  }
+
+  /** 이 뷰에서 화면 밖(깊이)으로 놓는 좌표 — 정면은 Z, 측면은 X */
+  get depthDefault() { return this.depth || 0; }
 
   /** 도면이 보이는 실제 영역 — 왼쪽 도구 서랍·오른쪽 속성 창에 가리지 않게 그만큼 비켜 그린다. */
   usable() {
@@ -170,6 +185,17 @@ export class TwoD {
     this.schedule();
   }
 
+  /** 2D 평면 · 정면 · 측면 전환 (v103) */
+  setView(view) {
+    const v = normView(view);
+    if (this.view === v) return;
+    this.view = v;
+    this.anchor = null;
+    this.preview = null;
+    this.schedule();
+    this.app.updateTwoBar();
+  }
+
   schedule() {
     this.dirty = true;
     // 3D 화면이면 그리지 않는다 — 2D로 돌아올 때 한 번 그린다(배터리·CPU).
@@ -200,14 +226,20 @@ export class TwoD {
       if (this.axis === 'x') return { x: p.u, y: p.v, z: this.depth };
       return { x: this.depth, y: p.v, z: p.u };
     }
-    return { x: p.u, y: p.wy == null ? this.el : p.wy, z: p.v };
+    const out = this.view === 'top' ? this.el : this.depthDefault;
+    const wy = p.wy == null ? out : p.wy;
+    if (this.view === 'front') return { x: p.u, y: -p.v, z: wy };   // u = X, v = -Y
+    if (this.view === 'side') return { x: wy, y: -p.v, z: p.u };    // u = Z, v = -Y
+    return { x: p.u, y: wy, z: p.v };                               // u = X, v = Z
   }
 
-  /** 3D 월드 → 2D 모델 좌표 */
+  /** 3D 월드 → 2D 모델 좌표 (wy = 이 뷰의 화면 밖 좌표) */
   fromWorld(q, wy) {
     if (this.mode === 'pid') {
       return { u: this.axis === 'x' ? q.x : q.z, v: q.y };
     }
+    if (this.view === 'front') return { u: q.x, v: -q.y, wy: wy == null ? q.z : wy };
+    if (this.view === 'side') return { u: q.z, v: -q.y, wy: wy == null ? q.x : wy };
     return { u: q.x, v: q.z, wy: wy == null ? q.y : wy };
   }
 
@@ -222,7 +254,7 @@ export class TwoD {
       this.axis = pidAxis(st);
       sheet = buildPid(st, o);
     } else {
-      sheet = buildPlan(st, o);
+      sheet = buildPlan(st, { ...o, view: this.view });
     }
     // 참조 DXF 도면 — 뒤에 깔린다(변환 결과는 rev 가 바뀔 때만 다시 만든다)
     const ref = st.dxfRef;
@@ -270,7 +302,8 @@ export class TwoD {
     ctx.lineJoin = 'round';
 
     this.paintGrid(ctx, w, h, T, X, Y, S);
-    this.paintFloorPlan(ctx, T, S, X, Y);
+    if (this.mode !== 'pid' && this.view === 'top') this.paintFloorPlan(ctx, T, S, X, Y);
+    if (this.mode !== 'pid' && this.view !== 'top') this.paintFloorLine(ctx, T, X, Y, S);
 
     // ── 원시 도형 ──
     const used = [];
@@ -313,6 +346,22 @@ export class TwoD {
     const ox = Math.round(X(0)) + 0.5, oy = Math.round(Y(0)) + 0.5;
     ctx.beginPath(); ctx.moveTo(ox, 0); ctx.lineTo(ox, h); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, oy); ctx.lineTo(w, oy); ctx.stroke();
+    ctx.restore();
+  }
+
+  /** 정면·측면 — 바닥(EL 0) 기준선을 조금 진하게 그어 준다 */
+  paintFloorLine(ctx, T, X, Y, S) {
+    const { w } = this.size();
+    const y = Math.round(Y(0)) + 0.5;
+    ctx.save();
+    ctx.strokeStyle = T.axis;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    ctx.fillStyle = T.dim;
+    ctx.font = `500 9px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('FL 0', 6, y - 8);
     ctx.restore();
   }
 
@@ -388,8 +437,9 @@ export class TwoD {
       ctx.stroke();
     } else if (p.k === 't') {
       if (!p.s) return;
-      const px = Math.max(7, Math.min(22, (p.h || 0.16) * S));
-      ctx.font = `${p.layer === LAYERS.TEXT ? 600 : 500} ${px}px ${FONT}`;
+      // CAD 도면 비율 — 글자는 작고 단정하게(화면에서 6.5~11px).
+      const px = Math.max(6.5, Math.min(11, (p.h || 0.16) * S));
+      ctx.font = `${p.sel ? 700 : 500} ${px}px ${FONT}`;
       const wpx = ctx.measureText(p.s).width;
       const ang = ((p.rot || 0) * Math.PI) / 180;
       const q0 = PT(p.p);
@@ -801,13 +851,14 @@ export class TwoD {
     this.schedule();
   }
 
-  // ── 그리기 동작 ─────────────────────────────────────────────────────────
+  // ── 그리기 동작 ──────────────────────────────────────────────────────────
   commitSegment(a, b) {
     const app = this.app;
     const L = hyp(b.u - a.u, b.v - a.v);
     if (L < 0.04) return false;
-    const p0 = this.toWorld({ ...a, wy: a.wy == null ? this.el : a.wy });
-    const p1 = this.toWorld({ ...b, wy: b.wy == null ? (this.mode === 'plan' ? this.el : undefined) : b.wy });
+    const dflt = this.mode === 'plan' && this.view === 'top' ? this.el : this.depthDefault;
+    const p0 = this.toWorld({ ...a, wy: a.wy == null ? dflt : a.wy });
+    const p1 = this.toWorld({ ...b, wy: b.wy == null ? dflt : b.wy });
     const pipe = makePipe({
       bore: app.cmdBore,
       material: app.cmdMaterial,
@@ -817,8 +868,37 @@ export class TwoD {
     if (this.mode === 'plan') pipe.name = '배관';
     app.commitCmd([pipe], [], []);
     // 이어 그리기 — 끝점을 다음 시작점으로
-    this.anchor = { u: b.u, v: b.v, wy: this.mode === 'plan' ? p1.y : undefined };
+    const wy = this.view === 'top' ? p1.y : (this.view === 'front' ? p1.z : p1.x);
+    this.anchor = this.mode === 'pid' ? { u: b.u, v: b.v } : { u: b.u, v: b.v, wy };
     return true;
+  }
+
+  /** 2D 조이스틱 한 번 톡 — 지금 보는 뷰의 축 방향으로 한 구간을 긋는다 (v103) */
+  padTap(dirU, dirV) {
+    if (this.mode === 'pid') return false;
+    const step = Math.max(0.05, Number(this.step) || 1);
+    const a = this.anchor || this.defaultStart();
+    const b = { u: Math.round((a.u + dirU * step) * 1000) / 1000, v: Math.round((a.v + dirV * step) * 1000) / 1000, wy: a.wy };
+    const ok = this.commitSegment(a, b);
+    this.schedule();
+    return ok;
+  }
+
+  /** 이어 그릴 시작점 — 마지막 배관 끝, 없으면 화면 가운데 */
+  defaultStart() {
+    const pipes = (this.app.state.pipes || []);
+    for (let i = pipes.length - 1; i >= 0; i -= 1) {
+      const q = pipes[i].points || [];
+      const last = q[q.length - 1];
+      if (last && Number.isFinite(last.x)) {
+        const m = this.fromWorld(last, undefined);
+        return { u: m.u, v: m.v, wy: m.wy };
+      }
+    }
+    const V = this.usable();
+    const p = this.toModel(V.x0 + V.w / 2, V.y0 + V.h / 2);
+    const wy = this.view === 'top' ? this.el : this.depthDefault;
+    return { u: Math.round(p[0] * 10) / 10, v: Math.round(p[1] * 10) / 10, wy };
   }
 
   setDrawMode(on) {
@@ -831,7 +911,7 @@ export class TwoD {
   setEl(m) {
     this.el = Number(m) || 0;
     // 이어 그리는 중이면 시작점의 높이도 함께 옮긴다 — `el+2700` 다음에 그은 배관이 2,700에 서게.
-    if (this.anchor && this.mode === 'plan') this.anchor = { ...this.anchor, wy: this.el };
+    if (this.anchor && this.mode === 'plan' && this.view === 'top') this.anchor = { ...this.anchor, wy: this.el };
     this.app.updateTwoBar();
     this.app.toast(`높이 EL ${fmtSigned(this.el)}` + (this.mode === 'plan' ? ' — 이어 그리는 배관이 이 높이에 놀립니다' : ''), { timeout: 1600 });
     this.schedule();
@@ -1040,7 +1120,9 @@ export class TwoD {
     ctx.textAlign = 'left';
     ctx.fillText(company, tx + 8, ty + 11);
     ctx.font = `600 11px ${FONT}`;
-    ctx.fillText(`${app.state.name || '배관 도면'} · ${this.mode === 'pid' ? 'P&ID 계통도' : '2D 평면도'}`, tx + 8, ty + 35);
+    const viewLabel = this.mode === 'pid' ? 'P&ID 계통도'
+      : (this.view === 'front' ? '2D 정면도' : this.view === 'side' ? '2D 측면도' : '2D 평면도');
+    ctx.fillText(`${app.state.name || '배관 도면'} · ${viewLabel}`, tx + 8, ty + 35);
     const d = new Date();
     const ds = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
     ctx.font = `500 10px ${FONT}`;

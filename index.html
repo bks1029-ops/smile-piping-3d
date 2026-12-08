@@ -8,7 +8,7 @@
 <meta name="description" content="이지배관 — 현장 사진·도면으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 배관 레이아웃 앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./css/style.css?v=102">
+<link rel="stylesheet" href="./css/style.css?v=103">
 <!-- 인쇄 용지 방향은 인쇄 시점에 이 한 줄을 바꿔 정한다(v83) — @page는 클래스로 못 바꾼다. -->
 <style id="printPageStyle">@media print { @page { size: A4 landscape; margin: 12mm 13mm; } }</style>
 <script type="importmap">
@@ -80,6 +80,26 @@
         <span class="two-hint" id="twoHint">위에서 본 평면 · 높이는 EL 입력</span>
       </div>
       <div id="dimLayer" class="dim-layer" aria-hidden="true"></div>
+
+      <!-- 📐 2D 방향 조이스틱 + 보기 방향(평면·정면·측면) 전환 (v103) —
+           지금 보는 뷰의 축(←↑→↓)으로 손가락 톡톡으로 배관을 긋는다. 가운데 = 톡 한 번 길이(mm). -->
+      <div id="twoPad" class="two-pad" role="group" aria-label="2D 방향 조이스틱">
+        <div class="tp-head">
+          <span class="tp-views" id="twoViews" role="group" aria-label="2D 보기 방향">
+            <button type="button" class="tp-view active" data-view="top" aria-pressed="true" title="평면(TOP) — 위에서 본 도면 (X·Z)">평면</button>
+            <button type="button" class="tp-view" data-view="front" aria-pressed="false" title="정면(FRONT) — X·높이(EL)">정면</button>
+            <button type="button" class="tp-view" data-view="side" aria-pressed="false" title="측면(SIDE) — Z·높이(EL)">측면</button>
+          </span>
+          <button type="button" class="tp-undo" id="twoPadUndo" title="실행취소" aria-label="실행취소">↩</button>
+        </div>
+        <div class="tp-grid">
+          <button type="button" class="tp-btn tp-up" data-tpdir="0:-1" title="앞(화면 위)" aria-label="화면 위">↑</button>
+          <button type="button" class="tp-btn tp-left" data-tpdir="-1:0" title="왼쪽" aria-label="왼쪽">←</button>
+          <button type="button" class="tp-btn tp-len" id="twoPadLen" title="톡 한 번에 긋는 길이 — 누르면 500 → 1000 → 2000mm">1000</button>
+          <button type="button" class="tp-btn tp-right" data-tpdir="1:0" title="오른쪽" aria-label="오른쪽">→</button>
+          <button type="button" class="tp-btn tp-down" data-tpdir="0:1" title="뒤(화면 아래)" aria-label="화면 아래">↓</button>
+        </div>
+      </div>
 
       <!-- 손 그리기 안내 배지 · 미리보기 치수 -->
       <div id="handBadge" class="hand-badge" hidden>
@@ -458,6 +478,6 @@
 
 <!-- AI 사진 첨부 입력은 AI 분석 창 안에서 만든다(#aiPhotos, multiple) -->
 
-<script type="module" src="./js/main.js?v=102"></script>
+<script type="module" src="./js/main.js?v=103"></script>
 </body>
 </html>

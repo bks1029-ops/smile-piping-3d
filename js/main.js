@@ -20,17 +20,17 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=102';
-import { buildScene } from './builders.js?v=102';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=102';
-import { buildOBJ } from './obj.js?v=102';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=102';
-import { parseCommand, CMD_HELP } from './cmd.js?v=102';
-import { buildDimItems } from './dims.js?v=102';
-import { buildAiImageParts } from './zoom.js?v=102';
-import { TwoD } from './twod.js?v=102';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=102';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=102';
+} from './store.js?v=103';
+import { buildScene } from './builders.js?v=103';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=103';
+import { buildOBJ } from './obj.js?v=103';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=103';
+import { parseCommand, CMD_HELP } from './cmd.js?v=103';
+import { buildDimItems } from './dims.js?v=103';
+import { buildAiImageParts } from './zoom.js?v=103';
+import { TwoD } from './twod.js?v=103';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=103';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=103';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -9386,6 +9386,31 @@ class App {
       this.updateTwoBar();
     });
     on('#twoFit', 'click', () => this.twoD.fit());
+
+    // ── 2D 보기 방향(평면·정면·측면) + 방향 조이스틱 (v103) ──────────────
+    $$('#twoViews [data-view]').forEach((b) => b.addEventListener('click', () => {
+      this.twoD.setView(b.dataset.view);
+      requestAnimationFrame(() => this.twoD.fit());
+      const v = b.dataset.view;
+      this.toast(`📐 ${v === 'top' ? '평면(TOP) — 가로 X · 세로 Z' : v === 'front' ? '정면(FRONT) — 가로 X · 세로 높이(EL)' : '측면(SIDE) — 가로 Z · 세로 높이(EL)'}`, { timeout: 1800 });
+      this.updateTwoBar();
+    }));
+    $$('#twoPad [data-tpdir]').forEach((b) => b.addEventListener('click', () => {
+      const [du, dv] = b.dataset.tpdir.split(':').map(Number);
+      if (!this.twoD.padTap(du, dv)) {
+        this.toast('여기서는 그을 수 없습니다 — 화면을 한 번 톡 누르거나 배관 끝에서 다시 누르세요', { type: 'err', timeout: 1800 });
+      }
+    }));
+    on('#twoPadLen', 'click', () => {
+      const seq = [0.5, 1, 2, 3];
+      const cur = Math.max(0.05, this.twoD.step || 1);
+      const i = seq.findIndex((v) => Math.abs(v - cur) < 1e-6);
+      const next = seq[(i + 1) % seq.length] || 1;
+      this.twoD.step = next;
+      this.updateTwoBar();
+      this.toast(`방향 키 한 번 = ${Math.round(next * 1000)}mm`, { timeout: 1400 });
+    });
+    on('#twoPadUndo', 'click', () => this.undo());
     on('#twoDims', 'click', () => {
       this.twoD.showDims = !this.twoD.showDims;
       this.toast(this.twoD.showDims ? '📏 치수선 표시' : '치수선 숨김', { timeout: 1200 });
@@ -9490,18 +9515,19 @@ class App {
     if (bar) bar.hidden = m === '3d';
     if (this.twoD) {
       this.twoD.setMode(m === 'pid' ? 'pid' : 'plan');
-      // 2D 캔버스는 표시될 때만 크기를 잴 수 있다 — 보이게 된 다음 프레임에 맞춘다.
+      // 2도 캔버스는 표시될 때만 크기를 잴 수 있다 — 보이게 된 다음 프레임에 맞춘다.
       if (m === '3d') this.twoD.schedule();
-      else requestAnimationFrame(() => { this.twoD.fit(); });
+      else requestAnimationFrame(() => { this.twoD.fit(); this.positionTwoPad(); });
     }
     if (m !== '3d' && this.handMode) this.setHandMode(false, true);
     try { localStorage.setItem('smilePiping3D.mode', m); } catch (e) { /* ignore */ }
     this.updateTwoBar();
+    this.positionTwoPad();
     this.resize();
     if (!quiet) {
       this.toast(m === '3d' ? '🧊 3D 모드'
-        : (m === 'plan' ? '📐 2D 평면 — 끌어서 배관을 그리고, 높이는 EL로 맞춥니다'
-          : '📋 2D P&ID — 가로는 배관, 세로는 높이(EL)입니다'), { timeout: 2400 });
+        : (m === 'plan' ? '📐 2D — 위의 평면·정면·측면으로 방향을 바꾸고, 방향 키로 톡톡 그으세요'
+          : '📋 P&ID — 흐름 순서대로 편 계통도 · 세로는 높이(EL)입니다'), { timeout: 2400 });
     }
   }
 
@@ -9525,14 +9551,42 @@ class App {
     const d = $('#twoDims');
     if (d) { d.classList.toggle('active', two.showDims); d.setAttribute('aria-pressed', two.showDims ? 'true' : 'false'); }
     const hint = $('#twoHint');
-    if (hint) hint.textContent = this.mode === 'pid' ? '가로 = 배관 · 세로 = 높이(EL)' : '위에서 본 평면 · 높이는 EL 입력';
+    if (hint) {
+      hint.textContent = this.mode === 'pid'
+        ? '가로 = 진행 · 세로 = 높이(EL) · 흐름 순서'
+        : two.view === 'front' ? '정면 — 가로 X · 세로 높이(EL)'
+          : two.view === 'side' ? '측면 — 가로 Z · 세로 높이(EL)'
+            : '평면 — 가로 X · 세로 Z · 높이는 EL 입력';
+    }
+    $$('#twoViews [data-view]').forEach((b) => {
+      const on = b.dataset.view === two.view;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const lenBtn = $('#twoPadLen');
+    if (lenBtn) lenBtn.textContent = String(Math.round((two.step || 1) * 1000));
+    this.positionTwoPad();
+  }
+
+  /** 2D 조이스틱을 2D 도구 바 **바로 위**에 붙인다 — 겹침 0px (v103) */
+  positionTwoPad() {
+    const pad = $('#twoPad');
+    const bar = $('#twoBar');
+    if (!pad || !bar) return;
+    if (this.mode !== 'plan') { pad.style.bottom = ''; return; }
+    const host = pad.parentElement.getBoundingClientRect();
+    const br = bar.getBoundingClientRect();
+    if (!br.height) return;
+    const gap = Math.max(0, host.bottom - br.top) + 8;
+    pad.style.bottom = `${Math.round(gap)}px`;
   }
 
   // ── DXF · DWG 입출력 ─────────────────────────────────────────────────
   dxfExport(modeHint) {
     const mode = modeHint || (this.mode === 'pid' ? 'pid' : 'plan');
-    // 2D 화면의 `📏 치수` 상태를 그대로 따른다(2D 기본 켜짐).
-    const opt = { selId: null, dimAll: mode === 'pid' ? false : (this.twoD ? this.twoD.showDims : !!this.dimsAll) };
+    const view = this.twoD ? this.twoD.view : 'top';
+    // 2D 화면의 `📏 치수` 상태와 **보는 방향(평면·정면·측면)**을 그대로 따른다.
+    const opt = { selId: null, dimAll: mode === 'pid' ? false : (this.twoD ? this.twoD.showDims : !!this.dimsAll), view };
     const sheet = mode === 'pid' ? buildPid(this.state, opt) : buildPlan(this.state, opt);
     if (!sheet.prims.length) {
       this.toast('내보낼 도면이 없습니다 — 배관이나 장비를 먼저 그려 주세요', { type: 'err' });
@@ -9540,7 +9594,8 @@ class App {
     }
     const txt = toDXF(sheet.prims, { title: this.state.name });
     const base = String(this.state.name || '이지배관').replace(/[\\/:*?"<>|\s]+/g, '-');
-    const name = `${base}-${mode === 'pid' ? 'PANDID' : '2D평면'}.dxf`;
+    const tag = mode === 'pid' ? 'PANDID' : (view === 'front' ? '2D정면' : view === 'side' ? '2D측면' : '2D평면');
+    const name = `${base}-${tag}.dxf`;
     downloadText(name, txt, 'application/dxf');
     this.toast(`📤 DXF 내보냄 — ${name} (도형 ${sheet.prims.length}개 · AutoCAD·캐디안에서 바로 열립니다)`, { timeout: 3200 });
   }
@@ -9639,7 +9694,8 @@ class App {
   /** 2D 도면을 DXF로 만든 뒤 서버에서 DWG로 바꿔 내려받는다. */
   async dwgExport() {
     const mode = this.mode === 'pid' ? 'pid' : 'plan';
-    const opt = { selId: null, dimAll: mode === 'pid' ? false : (this.twoD ? this.twoD.showDims : !!this.dimsAll) };
+    const view = this.twoD ? this.twoD.view : 'top';
+    const opt = { selId: null, dimAll: mode === 'pid' ? false : (this.twoD ? this.twoD.showDims : !!this.dimsAll), view };
     const sheet = mode === 'pid' ? buildPid(this.state, opt) : buildPlan(this.state, opt);
     if (!sheet.prims.length) {
       this.toast('내보낼 도면이 없습니다 — 배관이나 장비를 먼저 그려 주세요', { type: 'err' });
@@ -9647,7 +9703,8 @@ class App {
     }
     const txt = toDXF(sheet.prims, { title: this.state.name });
     const base = String(this.state.name || '이지배관').replace(/[\\/:*?"<>|\s]+/g, '-');
-    const dxfName = `${base}-${mode === 'pid' ? 'PANDID' : '2D평면'}.dxf`;
+    const tag = mode === 'pid' ? 'PANDID' : (view === 'front' ? '2D정면' : view === 'side' ? '2D측면' : '2D평면');
+    const dxfName = `${base}-${tag}.dxf`;
     this.toast('📡 DXF를 서버에서 DWG로 변환하는 중…', { timeout: 2600 });
     try {
       const file = new File([txt], dxfName, { type: 'application/dxf' });
