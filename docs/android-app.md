@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `23` · versionName `1.0.22`** (2026-12-09) |
+| 최신 버전 | **versionCode `24` · versionName `1.0.23`** (2026-12-10) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.22.apk` · `downloads/easypipe-v1.0.22.aab` |
+| 결과물 | `downloads/easypipe-v1.0.23.apk` · `downloads/easypipe-v1.0.23.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -54,6 +54,8 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.23** | **24** | 2026-12-10 | 5,804,203 B | 2D **45° 엘보 벽선 X자 꼬임·수염** 수정 — 점별 단위 법선 오프셋(miter 4×rw 확대 제거) · 내접/역행/자기교차 시 miter 1점 · 접합면 벽점을 호 접선·유로 축에 맞춤 · 배관이 엘보를 관통하던 `trimPipeEndsToFaces` 수정(축 방향 최근접 면 하나) (웹 v112) |
+| **1.0.22** | **23** | 2026-12-09 | 5,798,083 B | P&ID 레듀샤 방향(큰 관→작은 관)·엘보 교차 꼭짓점 1점·수직관 직선성(axial) · 2D 좌·우대각 엘보 호(3D 호 투영·45° 포함) (웹 v111) |
 | **1.0.21** | **22** | 2026-12-09 | 5,785,611 B | ① 엘보 자동 붙이기가 중간 부속(레듀샤·니쁠·플랜지·밸브)을 밟고 넘어가던 버그(150A+150×100 레듀샤+↑500에서 레듀샤가 사라지고 Z-파이팅) ② P&ID 기호를 블로그 「배관·P&ID 기호 표」대로(레듀샤 동심 삼각형·게이트 ▷|◁·볼 ▷○◁·체크 ▷◀·버터플라이 |●|·플랜지 ||·캡 ⊐·계기 ○+PI/TI/FI) ③ 긴 배관 끝점을 탭해도 카메라가 배관 가운데로 튀지 않음 ④ 엘보 끝면에 붙인 레듀샤·밸브가 그 면의 방향으로 앉음 ⑤ ✂ 직관 절단 길이 직접 수정(물린 쪽 고정·안 물린 쪽으로) ⑥ 카메라 near 0.1→0.01(엘보 코앞 클리핑) ⑦ 2D·P&ID 엘보 이음(직관 관통·호 어긋남) ⑧ 대각 뷰 치수 숫자 누락 ⑨ 일직선 배관 총 기장 치수 1개 (웹 v110) |
 | **1.0.20** | **21** | 2026-12-08 | 5,753,423 B | 2D 평면 티·엘보·밸브를 배관 이중선으로 — 티 본관·분기지관 끊김 0(수직 분기는 라이저 원), 엘보 호 중심을 접합면 교점으로(중심선과 일치), 밸브·레듀샤·플랜지 틈 메우기 + 배관 끝 틈 12cm 자동 연결 (웹 v108) |
 | 1.0.19 | 20 | 2026-12-08 | 5,743,611 B | 2D 평면·P&ID 장비 자세를 3D와 같은 `equipBasis` 로 — 좌·우 회전(yaw)·dir·roll 반영(3D는 가로, P&ID는 세로로 그려지던 버그) · 대각 보기 펌프 부품 자리 (웹 v107) |

@@ -8,7 +8,7 @@
 import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
-} from './store.js?v=111';
+} from './store.js?v=112';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -725,6 +725,16 @@ function segDist2D(p, s0, s1) {
   return Math.hypot(p[0] - (s0[0] + dx * t), p[1] - (s0[1] + dy * t));
 }
 
+/** 두 선분이 (끝점이 아니라) 가운데에서 서로 교차하는가 — 벽선 자기 교차(꼬임) 검출용 (v1.0.23) */
+function segmentsCross2D(a0, a1, b0, b1) {
+  const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]);
+  const d1 = cr(b0, b1, a0), d2 = cr(b0, b1, a1);
+  const d3 = cr(a0, a1, b0), d4 = cr(a0, a1, b1);
+  const eps = 1e-12;
+  if (Math.abs(d1) <= eps || Math.abs(d2) <= eps || Math.abs(d3) <= eps || Math.abs(d4) <= eps) return false;
+  return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+}
+
 function trimPipeEndsToFaces(pts, faces, blockers, opt) {
   const o = opt || {};
   if (!faces || !faces.length || !pts || pts.length < 2) return pts;
@@ -743,13 +753,25 @@ function trimPipeEndsToFaces(pts, faces, blockers, opt) {
     //  — 엘보 면까지 끌어당기면 레듀샤를 뚫고 지나간다(사용자 2026-12-09 캡처).
     if (bSpans.some((sp) => segDist2D(q, sp[0], sp[1]) < 0.012)) return;
     let best = null;
+    // v1.0.23 (사용자 `34146`) — 가까운 면을 고를 때 **배관 축 방향 거리**를 기준으로 한다.
+    //  예전에는 '0.5mm 안이면 이미 그 면'으로 건너뛰고 다음으로 가까운 면을 찾아, 배관 끝이 제 접합면에
+    //  닿아 있는 45° 엘보에서 반대편 출구 면(투영상 방향이 비슷하다)으로 배관을 끌어당겼다 — 배관이 엘보를
+    //  관통하고 벽선이 X자로 엇갈렸다. 이제 제 면이 2mm 안이면 손대지 않고, 면이 여럿이면 축 방향으로
+    //  가장 가까운 면(앞이든 뒤든 = 늘이기·줄이기) 하나만 쓴다.
+    let onFace = false;
     faces.forEach((f) => {
-      const d = Math.hypot(f.p[0] - q[0], f.p[1] - q[1]);
-      if (d < 0.0005 || d > 0.15) return;                 // 이미 면에 있거나 너무 멀다
+      const fx = f.p[0] - q[0], fy = f.p[1] - q[1];
+      const d = Math.hypot(fx, fy);
+      // 2mm — 스토어가 접합면을 1mm 단위로 반올림해 배관 끝과 미세하게 어꺷나도 '이미 그 면'으로 본다
+      if (d < 0.002) { onFace = true; return; }
+      if (d > 0.15) return;                               // 너무 멀다
+      const along = fx * ux + fy * uy;                    // 배관 축 방향 거리(음수 = 배관이 면을 지나침)
+      const lat = Math.abs(fx * uy - fy * ux);            // 축에서 비껴난 거리
+      if (lat > 0.05) return;                             // 배관 축에서 너무 비껴난 면은 이 끝의 면이 아니다
       if (Math.abs(ux * f.a[0] + uy * f.a[1]) < 0.85) return;   // 배관이 뻗어 온 방향과 다른 면
       // 배관 끝과 엘보 면 **사이에 다른 부속**(레듀샤·니쁠·밸브·티…)이 끼어 있으면 자르지 않는다
       //  — 3D에서 레듀샤를 덮어 버리던 문제를 2D 도면에서 되풀이하지 않기 위해서.
-      const ul = [(f.p[0] - q[0]) / d, (f.p[1] - q[1]) / d];
+      const ul = [fx / d, fy / d];
       const blocked = bPts.some((b) => {
         const bx = b[0] - q[0], by = b[1] - q[1];
         const bd = Math.hypot(bx, by);
@@ -757,9 +779,9 @@ function trimPipeEndsToFaces(pts, faces, blockers, opt) {
         return (bx * ul[0] + by * ul[1]) / bd > 0.9;
       });
       if (blocked) return;
-      if (!best || d < best.d) best = { d, p: f.p };
+      if (!best || Math.abs(along) < Math.abs(best.along)) best = { d, p: f.p, along };
     });
-    if (!best) return;
+    if (onFace || !best) return;
     if (o.axial) {
       // v1.0.22 — P&ID 단선: 끝점을 **배관 방향으로만** 옮긴다(접합면이 놓인 축 방향 거리).
       //  옆으로 끌어당기면 마지막 짧은 구간만 비뚤어져 수직관이 지렁이처럼 꺾여 보인다(사용자 `34133`).
@@ -1441,31 +1463,101 @@ function planElbow(sh, e, c, view, od, sel) {
             // 호 양 끝은 접합면 자리 그대로 — 직관 벽선과 같은 점에서 시작한다
             if (Math.hypot(cPts[0][0] - p0[0], cPts[0][1] - p0[1]) < 0.006) cPts[0] = [p0[0], p0[1]];
             if (Math.hypot(cPts[cPts.length - 1][0] - p1[0], cPts[cPts.length - 1][1] - p1[1]) < 0.006) cPts[cPts.length - 1] = [p1[0], p1[1]];
+            // ── v1.0.23 (사용자 `34146`) — 45° 엘보 벽선 X자 꼬임·수염 ────────────────────
+            //  · 접합면 벽점(w0·w1)은 직관 벽선과 **같은 법선 규칙**(-dy,dx)으로 정확히 잡고, 유로 축
+            //    (f.axis)의 투영으로 방향만 맞춘다. 예전 fixEnd 는 arr 의(뒤집힌) 점과 거리를 비교해
+            //    좌/우를 골라, 호가 눌린 45° 에서 벽선 끝이 반대편에 붙어 엇갈렸다.
+            //  · 호 벽선은 점별 **단위 법선** ±rw. 예전 offsetPolyline 은 모서리 miter 를 최대 4×rw 까지
+            //    늘려, 눌린 45° 호에서 벽선이 배관 밖으로 삐져나온 수염이 됐다.
+            //  · 투영 반지름이 관 반지름 이하(내접)이거나, 벽선이 중심선 진행과 반대로 가거나, 스스로
+            //    교차하면 꼬인 점을 버리고 접합면 벽점 두 개를 잇는 **miter 1점**(없으면 직선)으로 마감한다.
+            const nPts = cPts.length;
+            const dirAt = (i) => {
+              const a = cPts[Math.max(0, i - 1)], b = cPts[Math.min(nPts - 1, i + 1)];
+              const dx = b[0] - a[0], dy = b[1] - a[1];
+              const l = Math.hypot(dx, dy) || 1;
+              return [dx / l, dy / l];
+            };
             const off = (sgn) => {
-              const arr = offsetPolyline(cPts, sgn * rw);
-              // 끝점은 접합면의 **유로 방향 수직**으로 정확히 — 샘플 마지막 구간의 법선 오차(4mm)를 없앨다
-              const fixEnd = (idx, f, other) => {
+              // 접합면 벽점 — offsetPolyline 과 같은 법선 규칙, 방향만 유로 축에 맞춘다
+              const face = (i, f) => {
+                let [tx, ty] = dirAt(i);
                 let ax = null;
-                try { ax = f.axis ? projectPoint(f.axis, view) : null; } catch (err) { ax = null; }
-                if (!ax) return;
-                const al = Math.hypot(ax[0], ax[1]);
-                if (al < 0.2) return;
-                const nx = -ax[1] / al, ny = ax[0] / al;
-                const c0 = cPts[idx];
-                const wA = [c0[0] + nx * sgn * rw, c0[1] + ny * sgn * rw];
-                const wB = [c0[0] - nx * sgn * rw, c0[1] - ny * sgn * rw];
-                const cur = arr[idx];
-                if (!cur) return;
-                arr[idx] = Math.hypot(wA[0] - cur[0], wA[1] - cur[1]) <= Math.hypot(wB[0] - cur[0], wB[1] - cur[1]) ? wA : wB;
-                void other;
+                try { ax = f && f.axis ? projectPoint(f.axis, view) : null; } catch (err) { ax = null; }
+                if (ax) {
+                  const al = Math.hypot(ax[0], ax[1]);
+                  if (al > 0.2) {
+                    const ux = ax[0] / al, uy = ax[1] / al;
+                    if (ux * tx + uy * ty < 0) { tx = -ux; ty = -uy; } else { tx = ux; ty = uy; }
+                  }
+                }
+                const c0 = cPts[i];
+                return [c0[0] - ty * sgn * rw, c0[1] + tx * sgn * rw];
               };
-              fixEnd(0, f0, 1);
-              fixEnd(arr.length - 1, f1, arr.length - 2);
-              return arr;
+              const w0 = face(0, f0);
+              const w1 = face(nPts - 1, f1);
+              // 꼬임 대신 꼭짓점 1점 — 두 접합면 벽점에서 각 다리 벽선 방향으로 연장한 교차점
+              const miter = () => {
+                const d0 = dirAt(0);                                  // 시작 접합면 → 엘보 안쪽
+                const e1 = dirAt(nPts - 1);
+                const d1 = [-e1[0], -e1[1]];                          // 끝 접합면 → 엘보 안쪽
+                const den = d0[0] * d1[1] - d0[1] * d1[0];
+                if (Math.abs(den) < 1e-3) return [w0, w1];
+                const bx = w1[0] - w0[0], by = w1[1] - w0[1];
+                const tt = (bx * d1[1] - by * d1[0]) / den;
+                const uu = (bx * d0[1] - by * d0[0]) / den;
+                if (!(tt > 0 && uu > 0) || tt > rw * 10 || uu > rw * 10) return [w0, w1];
+                return [w0, [w0[0] + d0[0] * tt, w0[1] + d0[1] * tt], w1];
+              };
+              // 이 오프셋이 호 중심(qp) 쪽(안쪽 벽)인가 — 호 중간점의 법선 방향으로 판단
+              let inward = false;
+              {
+                const mid = Math.min(nPts - 1, Math.max(0, Math.floor(nPts / 2)));
+                const [tx, ty] = dirAt(mid);
+                const vx = qp[0] - cPts[mid][0], vy = qp[1] - cPts[mid][1];
+                inward = ((-ty) * vx + tx * vy) * sgn > 0;
+              }
+              // 내접 — 투영 반지름이 관 반지름 이하라 안쪽 벽선이 반드시 뒤집힌다
+              if (inward && minR <= rw * 1.02) return miter();
+              const raw = [];
+              for (let i = 0; i < nPts; i += 1) {
+                const [tx, ty] = dirAt(i);
+                raw.push([cPts[i][0] - ty * sgn * rw, cPts[i][1] + tx * sgn * rw]);
+              }
+              raw[0] = w0;
+              raw[nPts - 1] = w1;
+              // 역행 점 제거 — 벽선 선분이 중심선 진행과 반대로 가면 꼬인 것(반전점)
+              const keep = [raw[0]];
+              for (let i = 1; i < nPts - 1; i += 1) {
+                const pv = keep[keep.length - 1];
+                const dx = raw[i][0] - pv[0], dy = raw[i][1] - pv[1];
+                const dl = Math.hypot(dx, dy);
+                if (dl < 1e-6) continue;
+                const [cx, cy] = dirAt(i);
+                if ((dx * cx + dy * cy) / dl <= 0.05) continue;
+                keep.push(raw[i]);
+              }
+              keep.push(raw[nPts - 1]);
+              // 끝 구간도 앞으로 가는가 · 스스로 교차하지 않는가
+              let ok = keep.length >= 2;
+              if (ok) {
+                const a = keep[keep.length - 2], b = keep[keep.length - 1];
+                const dx = b[0] - a[0], dy = b[1] - a[1];
+                const dl = Math.hypot(dx, dy);
+                const [cx, cy] = dirAt(nPts - 1);
+                ok = dl > 1e-6 && (dx * cx + dy * cy) / dl > 0.05;
+              }
+              for (let i = 1; ok && i < keep.length; i += 1) {
+                for (let j = i + 2; j < keep.length; j += 1) {
+                  if (i === 1 && j === keep.length - 1) continue;
+                  if (segmentsCross2D(keep[i - 1], keep[i], keep[j - 1], keep[j])) { ok = false; break; }
+                }
+              }
+              return ok ? keep : miter();
             };
             sh.p(LAYERS.PIPE_C, cPts, { dash: [0.22, 0.14], sel });
             sh.p(LAYERS.PIPE, off(1), { sel });
-            if (minR > rw * 1.05) sh.p(LAYERS.PIPE, off(-1), { sel });
+            sh.p(LAYERS.PIPE, off(-1), { sel });
             return;
           }
         }

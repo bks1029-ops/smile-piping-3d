@@ -20,17 +20,17 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=111';
-import { buildScene } from './builders.js?v=111';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=111';
-import { buildOBJ } from './obj.js?v=111';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=111';
-import { parseCommand, CMD_HELP } from './cmd.js?v=111';
-import { buildDimItems } from './dims.js?v=111';
-import { buildAiImageParts } from './zoom.js?v=111';
-import { TwoD } from './twod.js?v=111';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=111';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=111';
+} from './store.js?v=112';
+import { buildScene } from './builders.js?v=112';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=112';
+import { buildOBJ } from './obj.js?v=112';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=112';
+import { parseCommand, CMD_HELP } from './cmd.js?v=112';
+import { buildDimItems } from './dims.js?v=112';
+import { buildAiImageParts } from './zoom.js?v=112';
+import { TwoD } from './twod.js?v=112';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=112';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=112';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
