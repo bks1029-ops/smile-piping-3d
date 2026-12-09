@@ -20,17 +20,17 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=108';
-import { buildScene } from './builders.js?v=108';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=108';
-import { buildOBJ } from './obj.js?v=108';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=108';
-import { parseCommand, CMD_HELP } from './cmd.js?v=108';
-import { buildDimItems } from './dims.js?v=108';
-import { buildAiImageParts } from './zoom.js?v=108';
-import { TwoD } from './twod.js?v=108';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=108';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=108';
+} from './store.js?v=109';
+import { buildScene } from './builders.js?v=109';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=109';
+import { buildOBJ } from './obj.js?v=109';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=109';
+import { parseCommand, CMD_HELP } from './cmd.js?v=109';
+import { buildDimItems } from './dims.js?v=109';
+import { buildAiImageParts } from './zoom.js?v=109';
+import { TwoD } from './twod.js?v=109';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=109';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=109';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -1086,6 +1086,9 @@ class App {
     const sy = cRect.top + (-proj.y * 0.5 + 0.5) * cRect.height;
     const want = (top + bottom) / 2;
     const bandMidOk = Math.abs(sy - want) < bandH * 0.18;
+    // 이미 시트 위 3D 영역 한가운데에 또렷하게 보이면 카메라를 건드리지 않는다 (v1.0.21)
+    //  — 긴 배관의 끝점을 탭했을 때 화면이 배관 가운데로 튀지 않게.
+    const inBand = sy > top + 24 && sy < bottom - 24;
     // ① 표적을 대상으로 옮긴다 — 보는 방향(각도)은 그대로.
     const off = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
     const dir = off.clone().normalize();
@@ -1102,6 +1105,7 @@ class App {
     const sizePx = (2 * radius / (2 * dist0 * tanHalf)) * cRect.height;
     let dist = dist0;
     if (sizePx < 120) dist = Math.min(dist0, Math.max(1.2, radius * 4.2));
+    if (inBand && sizePx >= 90) return;               // 이미 잘 보인다 — 카메라를 옮기지 않는다
     if (bandMidOk && dist === dist0) return;          // 이미 시야 안에 또렷하게 보인다 — 그대로
     const t1 = center.clone();
     const p1 = center.clone().addScaledVector(dir, dist);
@@ -2429,7 +2433,7 @@ class App {
       : '이어진 것이 더 없습니다 — 고른 것 하나만 선택돼 있습니다');
   }
 
-  select(kind, id) {
+  select(kind, id, tapAt) {
     this.selection = { kind, id };
     this.multiSel = [];
     this.multiMode = false;
@@ -2438,12 +2442,28 @@ class App {
     // 속성 창이 열리면 명령창 키보드는 내린다 — 모바일에서 키보드가 3D 시야를 가리지 않게.
     this.blurCmdInput();
     this.refreshHighlight();
+    // ── 이어 그릴 자리를 먼저 잡는다 (v1.0.21) ─────────────────────────────
+    //  예전에는 속성 창을 먼저 그렸다 — 그 안의 카메라 맞춤(focusSelectedInView)이
+    //  아직 옮기기 전 커서를 보고 '배관 가운데'를 기준으로 잡아, 긴 배관의 끝점을 탭하면
+    //  화면이 배관 한가운데로 튀었다(사용자 2026-12-09 "다시 끝점으로 옮겨가야 하는 번거로움").
+    //  이제 커서를 먼저 끝점에 잡은 뒤 창을 그린다 → 카메라도 그 끝점을 기준으로 본다.
+    const spec = this.getSelectedSpec();
+    if (spec) {
+      // 3D에서 탭한 자리에 가까운 **그 끝**을 이어 그릴 자리로 — 반대쪽 끝으로 잡히지 않게.
+      if (Array.isArray(spec.points) && spec.points.length >= 2 && tapAt
+        && Number.isFinite(tapAt.x)) {
+        const p0 = spec.points[0];
+        const p1 = spec.points[spec.points.length - 1];
+        const d0 = Math.hypot(p0.x - tapAt.x, p0.y - tapAt.y, p0.z - tapAt.z);
+        const d1 = Math.hypot(p1.x - tapAt.x, p1.y - tapAt.y, p1.z - tapAt.z);
+        this.pipeEndPrefs = this.pipeEndPrefs || {};
+        this.pipeEndPrefs[spec.id] = d0 <= d1 ? 'start' : 'end';
+      }
+      this.aimAt(spec);
+    }
     this.renderProps();
     this.renderLists();
     this.refreshDims();      // 이 배관의 치수 라벨만 바로 보이게
-    // 선택한 부속·배관의 출구로 주황색 커서를 옆기고 그 방향으로 다음 명령을 이어 쓴다.
-    const spec = this.getSelectedSpec();
-    if (spec) this.aimAt(spec);
     if (window.innerWidth <= 860) this.setDrawerOpen(false);
     // 3D 탭으로 연 창이면(창이 이미 열려 있던 경우 포함) 뒤따르는 고스트 클릭을 잠근다.
     if (this.fromCanvasTap) this.guardPropsFromGhostTap();
@@ -3379,20 +3399,8 @@ class App {
   // 부속의 접합면 목록 — 티는 세 포트, 엘보는 두 다리 끝면, 나머지는 equipPorts(플랜지 면·노즐).
   equipPortsOf(spec) {
     if (!spec || !spec.type) return [];
-    const out = equipPorts(spec).map((n) => ({ tip: n.tip, axis: n.axis, label: n.label || '' }));
-    if (spec.type === 'elbow' || spec.type === 'elbow45') {
-      const b = equipBasis(spec);
-      const dims = elbowDims(spec.type, spec.bore || spec.bore1);
-      [0, 1].forEach((i) => {
-        const ax = { x: b[i], y: b[3 + i], z: b[6 + i] };
-        out.push({
-          tip: { x: r3(spec.x + ax.x * dims.face), y: r3(Math.max(0, spec.y + ax.y * dims.face)), z: r3(spec.z + ax.z * dims.face) },
-          axis: ax,
-          label: i === 0 ? '입구' : '출구',
-        });
-      });
-    }
-    return out;
+    // v1.0.21 — 엘보 면도 equipPorts가 준다(예전에는 여기서 따로 붙였는데 이제 중복이다).
+    return equipPorts(spec).map((n) => ({ tip: n.tip, axis: n.axis, label: n.label || '' }));
   }
 
   showAlignGuides(x, z, snap) {
@@ -5013,6 +5021,9 @@ class App {
     const PX_TIE = 8;
     let best = null;
     this.state.equipment.forEach((e) => {
+      // 엘보 — 끝면을 '노즐'로 집으면 몸통을 눌러도 설정창(회전)이 안 열린다. 엘보는 예전처럼
+      //  몸통 탭 = 엘보 선택(aimAt이 출구로 커서를 놓는다) 그대로 둔다 (v1.0.21).
+      if (e.type === 'elbow' || e.type === 'elbow45') return;
       // 노즐이 있는 장비는 노즐 끝, 티는 직진 양끝 + 분기 끝 — 둘 다 같은 방식으로 집는다.
       const list = equipPorts(e);
       if (!list.length) return;
@@ -6474,7 +6485,67 @@ class App {
     const fa = this.fittingAt(a, dir);
     const fb = this.fittingAt(b, dir);
     const center = cut + (fa ? fa.std : 0) + (fb ? fb.std : 0);
-    return { index: i, cut, center, fa, fb, bore: (pipe && pipe.bore) || '100A' };
+    return { index: i, cut, center, fa, fb, dir, bore: (pipe && pipe.bore) || '100A' };
+  }
+
+  // ✂️ 직관 절단 길이 직접 수정 (v1.0.21)
+  //  · 사용자(2026-12-09): "양쪽에 물린것이 없으면 어느방향으로 길어져도 상관없는데 한곳이라도
+  //    물려있으면 안물려있는 쪽으로 길어져야돼"
+  //  · 물린 쪽 점은 그대로 두고 **안 물린 쪽 끝**으로만 줄고 는다(그래야 엘보·티에 물린
+  //    면이 떨어지거나 파고들지 않는다). 둘 다 안 물렸으면 끝점(b) 쪽으로.
+  //  · 절단 길이 ↔ 중심선 길이: 입력값 + 양 끝 부속값(티 C·레듀샤 H/2·엘보 face) = 새 중심선.
+  setSegCut(pipe, i, mmValue) {
+    const pts = pipe && pipe.points;
+    if (!Array.isArray(pts) || i < 1 || i >= pts.length) return null;
+    const cur = this.segCutInfo(pipe, i);
+    if (!cur || !cur.dir) return null;
+    const wantMm = Number(mmValue);
+    if (!Number.isFinite(wantMm)) return null;
+    const want = Math.max(10, wantMm) / 1000;                     // 최소 10mm
+    const fa = cur.fa ? cur.fa.std : 0;
+    const fb = cur.fb ? cur.fb.std : 0;
+    const newCenter = Math.max(0.01, want + fa + fb);
+    const delta = newCenter - cur.center;
+    if (Math.abs(delta) < 1e-6) return null;
+    const startAttached = i === 1 ? this.pipeEndAttached(pipe, 'start') : true;
+    const endAttached = i === pts.length - 1 ? this.pipeEndAttached(pipe, 'end') : true;
+    // 물린 쪽을 고정하고 **안 물린 쪽**으로만 늘린다.
+    //  · 시작만 물림 → 끝(b) 이동 · 끝만 물림 → 시작(a) 이동
+    //  · 둘 다 열림·둘 다 물림 → 끝(b) 이동 (사용자 지시 2026-12-09)
+    const growEnd = !(!startAttached && endAttached);
+    const d = cur.dir;
+    // 커서가 이 배관의 끝에 서 있었는지 — 옮기기 전에 확인한다
+    const cursorAtEnd = this.cmdOnPipeEnd(pipe, this.cmdCursor);
+    this.pushUndo('배관 길이 수정');
+    if (growEnd) {
+      // 끝점(b)과 그 뒤 점들을 진행 방향으로 — 물린 쪽(a)은 그대로
+      for (let j = i; j < pts.length; j += 1) {
+        pts[j] = { x: r3(pts[j].x + d.x * delta), y: Math.max(0, r3(pts[j].y + d.y * delta)), z: r3(pts[j].z + d.z * delta) };
+      }
+    } else {
+      // 시작점(a)과 그 앞 점들을 반대 방향으로 — 물린 쪽(b)은 그대로
+      for (let j = 0; j <= i - 1; j += 1) {
+        pts[j] = { x: r3(pts[j].x - d.x * delta), y: Math.max(0, r3(pts[j].y - d.y * delta)), z: r3(pts[j].z - d.z * delta) };
+      }
+    }
+    const movedEnd = growEnd ? pts[pts.length - 1] : pts[0];
+    if (cursorAtEnd) this.setCmdCursor({ x: movedEnd.x, y: movedEnd.y, z: movedEnd.z }, this.cmdMarked);
+    this.refreshScene();
+    this.renderProps();
+    this.updatePipeSummary();
+    const s2 = this.segCutInfo(pipe, i);
+    const mm = (v) => Math.round(v * 1000).toLocaleString();
+    const bothTip = (startAttached && endAttached) ? ' — 양쪽 다 물려 있어 물린 면이 떨어질 수 있습니다' : '';
+    this.toast(`✂ ${i}번 구간 직관 ${mm(s2.cut)}mm — ${growEnd ? '끝(b)' : '시작(a)'} 쪽으로 바꿨습니다${bothTip}`);
+    return s2;
+  }
+
+  // 커서가 이 배관의 끝점에 서 있는가 (길이 수정으로 끝이 움직이면 커서도 따라가야 한다)
+  cmdOnPipeEnd(pipe, c) {
+    if (!c || !pipe || !Array.isArray(pipe.points) || !pipe.points.length) return false;
+    const pts = pipe.points;
+    const ends = [pts[0], pts[pts.length - 1]];
+    return ends.some((q) => q && Math.hypot(c.x - q.x, c.y - q.y, c.z - q.z) < 0.05);
   }
 
   // 배관 한 개의 절단 길이 합계 — 직관 합계와 중심선 합계.
@@ -6517,7 +6588,12 @@ class App {
         : [s.fa, s.fb].filter(Boolean).map((f) => `${f.label} ${mmx(f.std)}`).join(' + ');
       rows.push(`        <div class="cut-row">
           <span class="cut-idx">${i}</span>
-          <b class="cut-val">✂ ${mm(s.cut).toLocaleString()}mm</b>
+          <label class="cut-field" title="직관 절단 길이를 직접 고칩니다 — 한쪽이라도 부속에 물려 있으면 안 물린 끝으로만 늘고 줍어듭니다">
+            <span class="cut-tick">✂</span>
+            <input type="number" inputmode="decimal" class="cut-in" data-cutseg="${i}"
+              value="${Math.round(s.cut * 1000)}" step="10" min="10" aria-label="${i}번 구간 직관 절단 길이(mm)">
+            <span class="cut-mm">mm</span>
+          </label>
           <span class="cut-sub">중심선 ${mm(s.center).toLocaleString()}mm${fits ? ` · ${fits}` : ''}</span>
         </div>`);
     }
@@ -8175,6 +8251,47 @@ class App {
       .filter((e) => e && (e.type === 'elbow' || e.type === 'elbow45'));
     if (!els.length) return;
     const ends = pipeEnds();
+    // ── v1.0.21 — 엘보가 **다른 부속을 밟고 넘어가지** 않게 한다 ──────────────
+    //  레듀샤·니쁠·밸브·플랜지 같은 부속 뒤에 엘보를 붙이면, 엘보 면 너머에 있는
+    //  **배관 끝**을 엘보 면까지 끌어와 그 사이 부속을 통째로 덮어 버렸다.
+    //  (사용자 2026-12-09: `150a 왼쪽 1000` → `150x100 레듀샤` → 조이스틱 ↑ `500`
+    //   에서 레듀샤가 사라지고 150A 배관 끝이 엘보와 겹쳐 Z-파이팅 톱니가 생겼다)
+    const nonElbow = this.state.equipment
+      .concat((equips || []).filter((x) => x && !this.state.equipment.includes(x)))
+      .filter((x) => x && x.type !== 'elbow' && x.type !== 'elbow45');
+    const faceOwner = [];          // { p: 접합면 좌표, e: 그 면의 부속 }
+    nonElbow.forEach((x) => {
+      let fs = [];
+      try { fs = equipConnectFaces(x) || []; } catch (err) { fs = []; }
+      fs.forEach((g) => { if (g && g.tip) faceOwner.push({ p: g.tip, e: x }); });
+    });
+    const distTo = (p, q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+    // 이 자리에 이미 **다른 부속의 접합면**이 앉아 있는가
+    const faceTaken = (p, self) => faceOwner.some((o) => o.e !== self && distTo(o.p, p) < 0.006);
+    // 배관 끝(또는 엘보 면) 에서 엘보 면(또는 배관 끝) 사이에 부속 몸통이 끼어 있는가
+    const partBetween = (a, b, self) => {
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+      const L = Math.hypot(dx, dy, dz);
+      if (L < 1e-6) return false;
+      const u = { x: dx / L, y: dy / L, z: dz / L };
+      const owners = [];
+      faceOwner.forEach((o) => { if (o.e !== self && !owners.includes(o.e)) owners.push(o.e); });
+      return owners.some((e2) => {
+        const f2 = faceOwner.filter((o) => o.e === e2).map((o) => o.p);
+        if (f2.length < 2) return false;                       // 접합면이 하나뿐인 부속은 몸통 폭을 모른다
+        const ss = f2.map((p) => (p.x - a.x) * u.x + (p.y - a.y) * u.y + (p.z - a.z) * u.z)
+          .sort((m, n) => m - n);
+        if (ss[0] <= 0.005 || ss[1] >= L - 0.005) return false; // 두 면이 모두 사잇구간 안쪽일 때만
+        // 축에서 멀리 비켜 난 부속은 그 사이를 지나가는 것이 아니다
+        return f2.some((p) => {
+          const t = (p.x - a.x) * u.x + (p.y - a.y) * u.y + (p.z - a.z) * u.z;
+          const lx = p.x - a.x - u.x * t;
+          const ly = p.y - a.y - u.y * t;
+          const lz = p.z - a.z - u.z * t;
+          return Math.hypot(lx, ly, lz) < 0.08;
+        });
+      });
+    };
     els.forEach((e) => {
       const bore = BORES[e.bore] ? e.bore : '100A';
       const dims = elbowDims(e.type, bore);
@@ -8201,6 +8318,11 @@ class App {
         const pts = best.en.pipe.points;
         const other = pts[best.en.i === 0 ? 1 : pts.length - 2];
         if (!other || Math.hypot(f.tip.x - other.x, f.tip.y - other.y, f.tip.z - other.z) < 0.02) return;
+        // ── 다른 부속을 건너뛰어 앉히지 않는다 (v1.0.21) ────────────────────
+        //  ① 엘보 면 자리에 이미 다른 부속의 면이 있다 ② 그 부속이 배관 끝과 엘보 면 사이에
+        //  끼어 있다 — 둘 중 하나면 배관 끝을 옮기지 않는다(사이에 낀 부속을 덮어 버린다).
+        if (faceTaken(f.tip, e)) return;
+        if (partBetween(q, f.tip, e)) return;
         pts[best.en.i] = { x: r3(f.tip.x), y: Math.max(0, r3(f.tip.y)), z: r3(f.tip.z) };
       });
     });
@@ -9289,7 +9411,7 @@ class App {
         this.select('equipment', fl.id);
         return;
       }
-      this.select(firstHit.kind, firstHit.id);
+      this.select(firstHit.kind, firstHit.id, firstHit.point);
       return;
     }
     // 작은 밸브·피팅은 정확한 광선이 빗나가기 쉬우므로 화면 32px 안에서 가장 가까운 것을 고른다.
@@ -11588,6 +11710,20 @@ class App {
           this.toast(fi.text);
         }
       }
+    });
+    // ✂ 직관 절단 길이 입력 — 다 쓰고 Enter·포커스 이동(change)했을 때 한 번에 반영한다.
+    //  (input마다 반영하면 속성 창이 다시 그려져 커서 자리를 잃는다)
+    body.addEventListener('change', (ev) => {
+      const t = ev.target;
+      if (!t || !t.dataset || !t.dataset.cutseg) return;
+      const spec = this.getSelectedSpec();
+      if (!spec) return;
+      this.setSegCut(spec, Number(t.dataset.cutseg), t.value);
+    });
+    body.addEventListener('keydown', (ev) => {
+      const t = ev.target;
+      if (!t || !t.dataset || !t.dataset.cutseg) return;
+      if (ev.key === 'Enter') { ev.preventDefault(); t.blur(); }
     });
     body.addEventListener('click', (ev) => {
       const btn = ev.target.closest('[data-act]');

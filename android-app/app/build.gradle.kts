@@ -23,8 +23,8 @@ android {
         minSdk = 26
         // Play 스토어: 2026-08-31 부터 신규 앱은 API 36(Android 16) 이상이어야 제출된다.
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.0.20"
+        versionCode = 22
+        versionName = "1.0.21"
     }
 
     signingConfigs {

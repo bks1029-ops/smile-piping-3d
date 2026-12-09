@@ -170,9 +170,9 @@ import os as _os
 _apk = _os.path.join(ROOT, 'downloads', APK_NAME)
 check(f'[file] downloads/{APK_NAME} 존재', _os.path.isfile(_apk),
       f'{_os.path.getsize(_apk) if _os.path.isfile(_apk) else 0} bytes')
-check('[file] APK 크기 5.4MB 표기와 일치(±0.1MB)',
-      _os.path.isfile(_apk) and abs(_os.path.getsize(_apk) / (1024 * 1024) - 5.4) < 0.1,
-      f"{(_os.path.getsize(_apk) / (1024 * 1024)) if _os.path.isfile(_apk) else 0:.2f}MB")
+check('[file] APK 크기 = version.json apkBytes',
+      _os.path.isfile(_apk) and _os.path.getsize(_apk) == _ver_json.get('apkBytes'),
+      f"{_os.path.getsize(_apk) if _os.path.isfile(_apk) else 0} vs {_ver_json.get('apkBytes')}")
 
 functools.partial(Quiet, Handler)
 socketserver.TCPServer.allow_reuse_address = True

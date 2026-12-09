@@ -8,7 +8,7 @@
 import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
-} from './store.js?v=108';
+} from './store.js?v=109';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -1390,18 +1390,18 @@ function bridgeFitting(sh, e, c, A, ext, view, sel) {
  *  · 12cm 안에서, 배관이 뻗어 온 방향과 같은 쪽에 있는 접합면/노즐만 잇는다(엉뚱한 선 금지).
  */
 function pidCloseGaps(sh, lines, eqs, view, selId) {
-  const targets = [];
-  const push = (tip) => {
+  const targets = [];          // { p: 투영 좌표, e: 그 면의 부속(장비는 null) }
+  const push = (tip, e) => {
     if (!tip) return;
     const p = projectPoint(tip, view);
-    if (Number.isFinite(p[0]) && Number.isFinite(p[1])) targets.push(p);
+    if (Number.isFinite(p[0]) && Number.isFinite(p[1])) targets.push({ p, e: e || null });
   };
   eqs.forEach((e) => {
     if (!e) return;
     if (isFittingType(e.type)) {
-      try { (equipConnectFaces(e) || []).forEach((f) => push(f && f.tip)); } catch (err) { /* 무시 */ }
+      try { (equipConnectFaces(e) || []).forEach((f) => push(f && f.tip, e)); } catch (err) { /* 무시 */ }
     } else {
-      try { (equipNozzles(e) || []).forEach((n) => push(n && (n.tip || n.p))); } catch (err) { /* 무시 */ }
+      try { (equipNozzles(e) || []).forEach((n) => push(n && (n.tip || n.p), e)); } catch (err) { /* 무시 */ }
     }
   });
   if (!targets.length) return;
@@ -1416,8 +1416,16 @@ function pidCloseGaps(sh, lines, eqs, view, selId) {
       const L = Math.hypot(dx, dy);
       if (L < 0.02) return;
       const ux = dx / L, uy = dy / L;
+      // 배관 끝이 이미 어떤 부속의 면에 앉아 있으면, 그 부속의 **다른 면**으로는 잇지 않는다
+      //  (레듀샤·밸브 폭만큼 선이 기호를 가로질러 관통하던 원인 — 사용자 2026-12-09)
+      const mated = new Set();
+      targets.forEach((o) => {
+        if (o.e && Math.hypot(o.p[0] - q[0], o.p[1] - q[1]) <= 0.006) mated.add(o.e);
+      });
       let best = null;
-      targets.forEach((t) => {
+      targets.forEach((o) => {
+        const t = o.p;
+        if (o.e && mated.has(o.e)) return;
         const d = Math.hypot(t[0] - q[0], t[1] - q[1]);
         if (d < 0.004 || d > 0.12) return;
         const dot = ((t[0] - q[0]) * ux + (t[1] - q[1]) * uy) / d;  // 배관이 뻗어 온 방향
@@ -1664,8 +1672,198 @@ function pidFittingSym(sh, occ, e, sel, segs2d, view) {
     }
     return;
   }
-  // 밸브·레듀샤·플랜지·니쁠·계기 — 평면도의 표준 심볼 그대로(글자 없음) + 접합면까지 틈 메우기
-  planFitting(sh, occ, e, sel, v, segs2d, { bridge: true });
+  // 밸브·레듀샤·플랜지·니쁠·계기 — P&ID 표준 기호(블로그 배관·P&ID 표) + 접합면까지 틈 메우기
+  pidFittingStd(sh, e, sel, v, segs2d);
+}
+
+// ── P&ID 표준 부속 기호 (v1.0.21) ───────────────────────────────────────────
+// 사용자 지시(2026-12-09): P&ID 기호를 블로그 「배관 · P&ID 기호 표」대로.
+//   · 레듀샤 = **동심 삼각형** (큰 쪽 수직선 → 작은 쪽 꼭짓점, 안쪽에 배관 선 관통 없음)
+//   · 게이트 ▷|◁ · 볼 ▷○◁ · 체크 ▷◀(한쪽 채움) · 버터플라이 |●| · Y 스트레이너 = 보우타이 + Y가지
+//   · 플랜지 || · 니쁠·유니온 | | | · 캡 ⊐ · 계기 ○ + PI/TI/FI
+// 2D 평면·정면·측면의 도형(planFitting)은 v108 그대로 두고 **P&ID에서만** 이 기호를 쓴다.
+function pidFittingStd(sh, e, sel, view, segs2d) {
+  const v = view;
+  const t = e.type;
+  let A = fittingAxis2D(e, v);
+  let c = projectPoint(e, v);
+  // 배관 중심선 위로 **수직 방향으로만** 올린다 (v108 규칙 그대로)
+  if (!INSTR_FAM.has(t) && fittingInPlane(e, v) && segs2d && segs2d.length) {
+    const sn = snapToPipe2D(c, A, segs2d);
+    if (sn) {
+      const dx = sn.c[0] - c[0], dy = sn.c[1] - c[1];
+      const s0 = dx * A[0] + dy * A[1];
+      c = [sn.c[0] - A[0] * s0, sn.c[1] - A[1] * s0];
+      A = sn.a;
+    }
+  }
+  const az = [-A[1], A[0]];
+  const at = (a, b) => [c[0] + A[0] * a + az[0] * b, c[1] + A[1] * a + az[1] * b];
+  const along = (p) => (p[0] - c[0]) * A[0] + (p[1] - c[1]) * A[1];
+  const latOf = (p) => Math.abs((p[0] - c[0]) * A[1] - (p[1] - c[1]) * A[0]);
+  const pipeL = (a, b) => sh.l(LAYERS.PIPE, a, b, { sel });
+  const fitL = (a, b, o) => sh.l(LAYERS.FITTING, a, b, Object.assign({ sel }, o || {}));
+  const fitP = (pts, o) => sh.p(LAYERS.FITTING, pts, Object.assign({ closed: true, sel }, o || {}));
+
+  // ── 접합면 — 유로 축과 나란히 놓인 앞뒤 두 면 ────────────────────────────
+  let fs = [];
+  try { fs = equipConnectFaces(e) || []; } catch (err) { fs = []; }
+  const faces = fs.filter((f) => f && f.tip).map((f) => ({ nid: f.nid, p: projectPoint(f.tip, v) }))
+    .filter((f) => Number.isFinite(f.p[0]) && latOf(f.p) < 0.08);
+  let fA = null, fB = null;
+  faces.forEach((f) => {
+    const s = along(f.p);
+    if (s < -0.002) { if (!fA || s < along(fA.p)) fA = f; }
+    else if (s > 0.002) { if (!fB || s > along(fB.p)) fB = f; }
+  });
+  const halfW = (fA && fB) ? Math.abs(along(fB.p) - along(fA.p)) / 2 : Math.max(0.05, (e.w || 0.2) / 2);
+  // 기호 반길이 — 접합면 사이보다 길게 그리지 않는다(밸브가 배관을 덮지 않게)
+  const L = Math.min(Math.max(halfW, 0.045), 0.115);
+  const bore = e.bore || e.bore1 || '100A';
+  const od = odOf(bore);
+  // 기호 반높이 — 배관 외경을 따르되 도면에서 읽히는 크기로 묶는다
+  const W = Math.min(Math.max(Math.min((e.d || od) / 2, od * 0.62), 0.028), 0.062);
+
+  // 접합면 ↔ 기호 가장자리의 빈틈만 배관 선으로 잇는다 (기호 내부는 비운다)
+  const bridge = (ext) => {
+    [fA, fB].forEach((f) => {
+      if (!f) return;
+      const s = along(f.p);
+      if (Math.abs(s) <= ext + 0.006) return;
+      pipeL(at(Math.sign(s) * ext, 0), f.p);
+    });
+  };
+  const circlePts = (cc, r, n) => {
+    const out = [];
+    const k = n || 20;
+    for (let i = 0; i < k; i += 1) {
+      const a = (i / k) * Math.PI * 2;
+      out.push([cc[0] + Math.cos(a) * r, cc[1] + Math.sin(a) * r]);
+    }
+    return out;
+  };
+
+  // ── 레듀샤 — 동심 삼각형 ──────────────────────────────────────────────
+  //  큰 쪽(faceA = bore1, buildReducer 로컬 −X)에 수직선, 작은 쪽(faceB) 접합면 꼭짓점으로 모은다.
+  if (t === 'reducer') {
+    const b1 = BORES[e.bore1] ? e.bore1 : bore;
+    const nidA = (fA && fA.nid) || '', nidB = (fB && fB.nid) || '';
+    const big = nidA === 'faceA' ? fA : (nidB === 'faceA' ? fB : fA);
+    const small = big === fA ? fB : fA;
+    if (!big && !small) return;
+    const rB = Math.min(Math.max(odOf(b1) / 2, 0.024), Math.min(0.075, Math.max(0.03, halfW * 1.1)));
+    const sBig = big ? along(big.p) : -Math.max(0.03, halfW);
+    const sSmall = small ? along(small.p) : Math.max(0.03, halfW);
+    if (Math.abs(sSmall - sBig) < 0.004) return;
+    fitL(at(sBig, -rB), at(sBig, rB));                       // 큰 쪽 수직선(목)
+    fitL(at(sBig, -rB), at(sSmall, 0));                      // 위 → 꼭짓점
+    fitL(at(sBig, rB), at(sSmall, 0));                       // 아래 → 꼭짓점
+    return;
+  }
+
+  // ── 밸브류 ──────────────────────────────────────────────────────────
+  if (t === 'valve' || t === 'ball' || t === 'check' || t === 'bfly' || t === 'yvalve') {
+    if (t === 'bfly') {
+      // 블로그의 |●| — 배관을 가운데 수직선까지 잇고, 찬 원(워퍼)을 얹는다
+      bridge(Math.max(W * 0.42, 0.015));
+      fitL(at(0, -W), at(0, W));
+      sh.f(LAYERS.FITTING, circlePts(c, W * 0.42, 16), { sel });
+      return;
+    }
+    bridge(L);
+    // 보우타이 ▷◁ — 두 삼각형, 내부는 비운다
+    fitP([at(-L, -W), at(-L, W), at(0, 0)]);
+    fitP([at(L, -W), at(L, W), at(0, 0)]);
+    if (t === 'valve') fitL(at(0, -W), at(0, W));                  // 게이트 ▷|◁
+    if (t === 'ball') sh.c(LAYERS.FITTING, c, W * 0.42, { thin: true, sel });   // 볼 ▷○◁
+    if (t === 'check') sh.f(LAYERS.FITTING, [at(-L, -W), at(-L, W), at(0, 0)], { sel });  // ▷◀ — 들어오는 쪽 찬 삼각형
+    if (t === 'yvalve') {
+      // Y 스트레이너 — 보우타이 + 45° 가지 + 메시 3줄
+      const b0 = at(L * 0.05, 0);
+      const b1 = at(-L * 0.75, -W * 2.1);
+      fitL(b0, b1);
+      for (let i = 1; i <= 3; i += 1) {
+        const k = i / 4;
+        const q = [b0[0] + (b1[0] - b0[0]) * k, b0[1] + (b1[1] - b0[1]) * k];
+        fitL([q[0] + A[0] * W * 0.38, q[1] + A[1] * W * 0.38],
+          [q[0] - A[0] * W * 0.38, q[1] - A[1] * W * 0.38], { thin: true });
+      }
+    }
+    return;
+  }
+
+  // ── 안전·감압밸브 — 보우타이 + 스프링(지그재그) ────────────────────────
+  if (t === 'safety_valve') {
+    bridge(L);
+    fitP([at(-L, -W), at(-L, W), at(0, 0)]);
+    fitP([at(L, -W), at(L, W), at(0, 0)]);
+    const zig = [at(0, W * 1.05)];
+    for (let i = 0; i <= 6; i += 1) {
+      zig.push(at((i % 2 ? 1 : -1) * W * 0.42, W * 1.05 + (i + 1) * W * 0.42));
+    }
+    sh.p(LAYERS.FITTING, zig, { sel });
+    return;
+  }
+
+  // ── 플랜지 · 니쁠 · 유니온 — 결합방식 기호 ─────────────────────────────
+  if (t === 'flange' || t === 'nipple' || t === 'union') {
+    const H = Math.max(W, 0.04);
+    const ticks = [];
+    if (fA) ticks.push(along(fA.p));
+    if (fB) ticks.push(along(fB.p));
+    if (!ticks.length) ticks.push(-halfW, halfW);
+    ticks.forEach((s) => fitL(at(s, -H), at(s, H)));      // || — 양쪽 접합면 링
+    if (t === 'union') fitL(at(0, -H * 1.05), at(0, H * 1.05));   // 유니온 — 가운데 링 하나 더
+    // 부속 몸통은 배관의 연속 — 두 링 사이를 가는 선으로 잇는다
+    if (ticks.length >= 2) {
+      const s0 = Math.min(...ticks), s1 = Math.max(...ticks);
+      if (s1 - s0 > 0.004) pipeL(at(s0, 0), at(s1, 0));
+    }
+    return;
+  }
+
+  // ── 캡 — 나사박음식 캡/플러그 ⊐ (막힌 끝에서 배관 쪽으로 열린 괄호) ──────
+  if (t === 'cap') {
+    const H = Math.max(W, od / 2, 0.03);
+    const sIn = fA ? along(fA.p) : -halfW;
+    const sEnd = fB ? along(fB.p) : halfW;
+    const sg = (sEnd === sIn) ? 1 : Math.sign(sEnd - sIn);
+    const leg = Math.min(Math.abs(sEnd - sIn) * 0.7, Math.max(0.024, H * 0.85));
+    fitL(at(sEnd, -H), at(sEnd, H));                      // 막힌 끝
+    fitL(at(sEnd, -H), at(sEnd - sg * leg, -H));          // 위 다리
+    fitL(at(sEnd, H), at(sEnd - sg * leg, H));            // 아래 다리
+    // 입구(배관 쪽)에서 막힌 끝까지 — 배관 끝과 캡이 끊겨 보이지 않게 잇는다
+    if (fA) pipeL(at(sIn, 0), at(sEnd, 0));
+    return;
+  }
+
+  // ── 플렉시블 조인트 — 주름(지그재그) ──────────────────────────────────
+  if (t === 'bellows') {
+    bridge(L);
+    const zig = [];
+    const n = 8;
+    for (let i = 0; i <= n; i += 1) {
+      const a = -L + (2 * L * i) / n;
+      const b = (i === 0 || i === n) ? 0 : (i % 2 ? 1 : -1) * W * 0.9;   // 양 끝은 축에 붙인다
+      zig.push(at(a, b));
+    }
+    sh.p(LAYERS.FITTING, zig, { sel });
+    return;
+  }
+
+  // ── 계기 — ○ 안에 PI / TI / FI ─────────────────────────────────────
+  if (INSTR_FAM.has(t)) {
+    const rI = Math.min(Math.max(od * 0.5, 0.042), 0.062);
+    const tag = t === 'gauge' ? 'PI' : t === 'thermometer' ? 'TI' : 'FI';
+    if (t === 'flow') bridge(rI);                        // 유량계는 배관 사이에 앉는다
+    sh.c(LAYERS.FITTING, c, rI, { sel });
+    sh.t(LAYERS.TEXT, [c[0], c[1] + rI * 0.42], tag, Math.min(0.11, rI * 1.05), { sel, al: 'c' });
+    return;
+  }
+
+  // 그 밖의 부속 — 작은 원(예전과 같은 표시)
+  bridge(L);
+  sh.c(LAYERS.FITTING, c, Math.max(0.03, W), { sel });
 }
 
 // ── DXF 내보내기 (ASCII · R2010 / AC1024) ───────────────────────────────────

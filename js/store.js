@@ -2218,6 +2218,12 @@ export function equipPorts(spec) {
   //  connectionAnchor가 니쁠 윗면을 못 보고 10cm 아래 캡 꼭대기를 기준점으로 잡아
   //  부속을 캡까지 끌어내렸다(2026-12-06 사용자 캡처 — "니쁠 위 티가 캡으로 내려앉음").
   if (FACE_PORT_TYPES.has(spec.type)) return facePorts(spec);
+  // 엘보 — 두 다리 끝면(입구·출구)이 그대로 접속구다 (v1.0.21).
+  //  이 면이 빠져 있어서 엘보 **출구 면**에 레듀샤·밸브를 붙이면 붙는 자리(port)를 못 찾고
+  //  이전 진행 방향(inlineDirAtCursor)으로 놓여 엘보 옆으로 누웠다 —
+  //  "레듀샤가 방향을 못잡아"(사용자 2026-12-09: 수직 아래 엘보 출구에 붙인 레듀샤가 수평으로).
+  //  equipConnectFaces가 legA(입구)·legB(출구)의 tip·axis·bore·label을 그대로 준다.
+  if (spec.type === 'elbow' || spec.type === 'elbow45') return equipConnectFaces(spec);
   // 안전·감압밸브 — 아래 입구 + 옆 토출 두 접합면(v94). 3D에서 옆 플랜지를 톡 누으도
   // 그 자리에서 이어 그린다.
   if (spec.type === 'safety_valve') return equipConnectFaces(spec);
