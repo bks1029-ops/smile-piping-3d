@@ -20,17 +20,17 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=109';
-import { buildScene } from './builders.js?v=109';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=109';
-import { buildOBJ } from './obj.js?v=109';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=109';
-import { parseCommand, CMD_HELP } from './cmd.js?v=109';
-import { buildDimItems } from './dims.js?v=109';
-import { buildAiImageParts } from './zoom.js?v=109';
-import { TwoD } from './twod.js?v=109';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=109';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=109';
+} from './store.js?v=110';
+import { buildScene } from './builders.js?v=110';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=110';
+import { buildOBJ } from './obj.js?v=110';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=110';
+import { parseCommand, CMD_HELP } from './cmd.js?v=110';
+import { buildDimItems } from './dims.js?v=110';
+import { buildAiImageParts } from './zoom.js?v=110';
+import { TwoD } from './twod.js?v=110';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=110';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=110';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -609,7 +609,10 @@ class App {
     // v75 — 멀리서 볼 때 도면이 너무 빨리 어둡게 묻히지 않게 안개 거리를 넓혔다(30~62 → 70~140).
     this.scene.fog = new THREE.Fog(0x0d1014, 70, 140);
 
-    this.camera = new THREE.PerspectiveCamera(48, 1, 0.1, 400);
+    // v1.0.21 — near 0.1 → 0.01(m). 카메라가 엘보·배관 **바로 앞 10cm 안쪽**을 지날 때
+    //  near 평면에 앞면이 잘려 반달처럼 속이 뚫려 보였다(사용자 2026-12-09 "이거 왜 끊어져 보여?").
+    //  far 가 400이라 24-bit 깊이 정밀도도 널널해 가까이 붙어도 z-파이팅이 없다.
+    this.camera = new THREE.PerspectiveCamera(48, 1, 0.01, 400);
     this.camera.position.set(12, 9.5, 13);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);

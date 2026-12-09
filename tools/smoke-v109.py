@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright
 
 PORT = 8845
 ROOT = '/workspace/projects/smile-piping-3d'
-VER = sys.argv[1] if len(sys.argv) > 1 else '109'
+VER = sys.argv[1] if len(sys.argv) > 1 else '110'
 OUT = f'/workspace/shots-v{VER}'
 SCENE_BIG = open(os.path.join(ROOT, 'tools', '_scene-big.js')).read()
 SCENE_SYM = open(os.path.join(ROOT, 'tools', '_scene-pid-sym.js')).read()

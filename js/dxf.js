@@ -8,7 +8,7 @@
 import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
-} from './store.js?v=109';
+} from './store.js?v=110';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -471,12 +471,37 @@ function dimLine(sh, occ, a, b, opt) {
     p = [b2[0] + ux * (tw / 2 + 0.06) + n[0] * h * outside,
       b2[1] + uy * (tw / 2 + 0.06) + n[1] * h * outside];
   }
-  putText(sh, occ, LAYERS.DIM, p, txt, h, { al: 'c', rot, sel: o.sel });
-  // 치수선 자리도 글자 금지 구역으로 — 다른 라벨이 치수선을 가로지르지 않게
-  occ.add({
-    x0: Math.min(a2[0], b2[0]) - 0.012, y0: Math.min(a2[1], b2[1]) - 0.012,
-    x1: Math.max(a2[0], b2[0]) + 0.012, y1: Math.max(a2[1], b2[1]) + 0.012, w: 0, h: 0,
+  // v1.0.21 — 치수 숫자는 어느 뷰에서도 **반드시** 그린다. 겹치면 법선(n) 방향으로
+  //  조금씩 비켜 보고, 그래도 자리가 없으면 원래 자리에 그대로 쓴다(치수선만 남고 숫자가
+  //  빠지는 일이 없게 — 사용자 `34126`).
+  const wrote = putText(sh, occ, LAYERS.DIM, p, txt, h, {
+    al: 'c', rot, sel: o.sel,
+    cands: [
+      [0, 0],
+      [n[0] * h * 1.1, n[1] * h * 1.1], [-n[0] * h * 1.1, -n[1] * h * 1.1],
+      [n[0] * h * 2.0, n[1] * h * 2.0], [-n[0] * h * 2.0, -n[1] * h * 2.0],
+      [ux * tw * 0.6, uy * tw * 0.6], [-ux * tw * 0.6, -uy * tw * 0.6],
+    ],
   });
+  if (!wrote) sh.t(LAYERS.DIM, p, txt, h, { al: 'c', rot, sel: o.sel });
+  // 치수선 자리도 글자 금지 구역으로 — 다른 라벨이 치수선을 가로지르지 않게
+  //  · v1.0.21 — 대각(좌·우대각) 뷰의 치수선은 축 정렬 사각형(AABB)이 화면을 넓게 덮어
+  //    뒤에 그리는 다른 치수의 숫자가 통째로 생략됐다(사용자 `34126`).
+  //    대각선이면 선을 따라 작은 상자만 찍는다.
+  const diagonal = Math.abs(ux) > 0.1 && Math.abs(uy) > 0.1;
+  if (diagonal) {
+    const nSeg = Math.max(1, Math.ceil(L / 0.25));
+    for (let i = 1; i < nSeg; i += 1) {
+      const t = i / nSeg;
+      const q = [a2[0] + (b2[0] - a2[0]) * t, a2[1] + (b2[1] - a2[1]) * t];
+      occ.add({ x0: q[0] - 0.016, y0: q[1] - 0.016, x1: q[0] + 0.016, y1: q[1] + 0.016, w: 0.032, h: 0.032 });
+    }
+  } else {
+    occ.add({
+      x0: Math.min(a2[0], b2[0]) - 0.012, y0: Math.min(a2[1], b2[1]) - 0.012,
+      x1: Math.max(a2[0], b2[0]) + 0.012, y1: Math.max(a2[1], b2[1]) + 0.012, w: 0, h: 0,
+    });
+  }
 }
 
 /**
@@ -621,11 +646,27 @@ export function buildPlan(state, opt) {
       });
     } catch (err) { /* 무시 */ }
   });
+  // v1.0.21 — 엘보 접합면(2D) — 배관 끝을 여기에 맞춰 자른다
+  const facesEl = elbowFaces2D(eqs, view);
+  const blockers2D = fittingFaces2D(eqs, view);
   lines.forEach((ln, idx) => {
     const sel = ln.pipe.id === o.selId;
-    planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, gapTargets);
-    sh.item({ kind: 'pipe', id: ln.pipe.id, pts: ln.pts });
+    const drawn = planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, gapTargets, facesEl, blockers2D);
+    sh.item({ kind: 'pipe', id: ln.pipe.id, pts: drawn || ln.pts });
   });
+
+  // ④′ 치수선 — 일직선으로 이어진 배관(같은 배관의 연속 구간·다른 배관의 맞대기)은
+  //   **총 기장 1개**만 (사용자 2026-12-09: "두개합쳐서 일직선이면 총 기장만 나와야지").
+  if (o.dimAll || o.selId) {
+    pipeDimRuns(lines, eqs, view).forEach((r) => {
+      const sel = !!o.selId && r.pids.includes(o.selId);
+      if (!(o.dimAll || sel)) return;
+      if (r.L < 0.75) return;                  // 짧은 스텁까지 치수 = 도면이 숫자로 덮인다
+      const others = allSegs.filter((sg) => Math.hypot(sg[0][0] - r.a[0], sg[0][1] - r.a[1]) > 0.002
+        || Math.hypot(sg[1][0] - r.b[0], sg[1][1] - r.b[1]) > 0.002);
+      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt(r.L * 1000) });
+    });
+  }
 
   return { prims: sh.prims, items: sh.items, bounds: sh.bounds(), mode: 'plan', view };
 }
@@ -659,9 +700,116 @@ function planCloseGaps(sh, pts, rw, targets, sel) {
   });
 }
 
-function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets) {
+/**
+ * v1.0.21 — 배관 끝을 엘보 접합면으로 정확히 자르거나 맞춘다(2D 그리기용).
+ *  · 배관 끝이 엘보 **속으로 들어가 있거나**(직관이 엘보를 뚫고 지나감) 몇 cm 떨어져 있으면,
+ *    배관 방향과 같은 쪽에 있는 엘보 접합면(`f.tip`)으로 끝점을 옮긴다.
+ *    → 배관 이중선·중심선이 엘보 호 끝점과 정확히 만난다(사용자 `34116`·`34118`).
+ *  · 모델(점 좌표)은 건드리지 않는다 — 도면에 그리는 자리만 다듬는다.
+ * @param pts    투영된 배관 점 목록
+ * @param faces  [{ p:[x,y], a:[ux,uy] }] 엘보 접합면과 그 면의 법선(2D)
+ */
+function segDist2D(p, s0, s1) {
+  const dx = s1[0] - s0[0], dy = s1[1] - s0[1];
+  const L2 = dx * dx + dy * dy;
+  let t = L2 > 1e-12 ? ((p[0] - s0[0]) * dx + (p[1] - s0[1]) * dy) / L2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - (s0[0] + dx * t), p[1] - (s0[1] + dy * t));
+}
+
+function trimPipeEndsToFaces(pts, faces, blockers) {
+  if (!faces || !faces.length || !pts || pts.length < 2) return pts;
+  const bPts = (blockers && blockers.pts) || [];
+  const bSpans = (blockers && blockers.spans) || [];
+  const out = pts.map((q) => [q[0], q[1]]);
+  const ends = [[0, 1], [out.length - 1, out.length - 2]];
+  ends.forEach(([i, j]) => {
+    const q = out[i], r = out[j];
+    if (!q || !r) return;
+    const dx = q[0] - r[0], dy = q[1] - r[1];
+    const L = Math.hypot(dx, dy);
+    if (L < 0.02) return;
+    const ux = dx / L, uy = dy / L;
+    // 배관 끝이 **다른 부속 몸통 안**(레듀샤·밸브 등 두 접합면 사이)에 있으면 그대로 둔다
+    //  — 엘보 면까지 끌어당기면 레듀샤를 뚫고 지나간다(사용자 2026-12-09 캡처).
+    if (bSpans.some((sp) => segDist2D(q, sp[0], sp[1]) < 0.012)) return;
+    let best = null;
+    faces.forEach((f) => {
+      const d = Math.hypot(f.p[0] - q[0], f.p[1] - q[1]);
+      if (d < 0.0005 || d > 0.15) return;                 // 이미 면에 있거나 너무 멀다
+      if (Math.abs(ux * f.a[0] + uy * f.a[1]) < 0.85) return;   // 배관이 뻗어 온 방향과 다른 면
+      // 배관 끝과 엘보 면 **사이에 다른 부속**(레듀샤·니쁠·밸브·티…)이 끼어 있으면 자르지 않는다
+      //  — 3D에서 레듀샤를 덮어 버리던 문제를 2D 도면에서 되풀이하지 않기 위해서.
+      const ul = [(f.p[0] - q[0]) / d, (f.p[1] - q[1]) / d];
+      const blocked = bPts.some((b) => {
+        const bx = b[0] - q[0], by = b[1] - q[1];
+        const bd = Math.hypot(bx, by);
+        if (bd < 0.003 || bd >= d - 0.003) return false;
+        return (bx * ul[0] + by * ul[1]) / bd > 0.9;
+      });
+      if (blocked) return;
+      if (!best || d < best.d) best = { d, p: f.p };
+    });
+    if (!best) return;
+    // 면 자리로 — 방향은 그대로라 직선이 꽤이지 않는다
+    out[i] = [best.p[0], best.p[1]];
+  });
+  return out;
+}
+
+/**
+ * 엘보가 아닌 부속(레듀샤·니쁠·밸브·플랜지·티…)의 접합면을 2D 로 — 배관 끝 자르기를 막는 자리.
+ *  · pts   : 접합면 점들 (배관 끝과 엘보 면 **사이**에 끼었는지 본다)
+ *  · spans : 같은 부속의 두 접합면을 잇는 선 (배관 끝이 **부속 몸통 안**에 있는지 본다)
+ */
+function fittingFaces2D(eqs, view) {
+  const pts = [];
+  const spans = [];
+  (eqs || []).forEach((e) => {
+    if (!e || !isFittingType(e.type) || e.type === 'elbow' || e.type === 'elbow45') return;
+    let faces = [];
+    try { faces = equipConnectFaces(e) || []; } catch (err) { faces = []; }
+    const ps = [];
+    faces.forEach((f) => {
+      if (!f || !f.tip) return;
+      const p = projectPoint(f.tip, view);
+      if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return;
+      pts.push(p);
+      ps.push(p);
+    });
+    for (let i = 0; i < ps.length; i += 1) {
+      for (let j = i + 1; j < ps.length; j += 1) {
+        if (Math.hypot(ps[i][0] - ps[j][0], ps[i][1] - ps[j][1]) > 0.004) spans.push([ps[i], ps[j]]);
+      }
+    }
+  });
+  return { pts, spans };
+}
+
+/** 엘보·45° 엘보의 접합면을 2D 투영 + 면의 법선으로 모은다 */
+function elbowFaces2D(eqs, view) {
+  const out = [];
+  (eqs || []).forEach((e) => {
+    if (!e || (e.type !== 'elbow' && e.type !== 'elbow45')) return;
+    let faces = [];
+    try { faces = equipConnectFaces(e) || []; } catch (err) { faces = []; }
+    faces.forEach((f) => {
+      if (!f || !f.tip) return;
+      const p = projectPoint(f.tip, view);
+      const a = f.axis ? projectPoint(f.axis, view) : null;
+      if (!a) return;
+      const al = Math.hypot(a[0], a[1]);
+      if (al < 0.2) return;                  // 이 보기에서 축이 화면 밖(수직) — 기준이 될 수 없다
+      if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) return;
+      out.push({ p, a: [a[0] / al, a[1] / al] });
+    });
+  });
+  return out;
+}
+
+function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets, facesEl, blockers2D) {
   const { pipe, pts3, pts } = ln;
-  if (pts3.length < 2) return;
+  if (pts3.length < 2) return null;
   const od = odOf(pipe.bore);
   const r = od / 2;
   const segLen = [];
@@ -686,13 +834,15 @@ function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets) {
     const d = outOfPlane(pts3[0], pts3[pts3.length - 1], view);
     // v104 — 글자로 도면을 덮지 않는다: 라이저는 원 표시만, 깊이 거리는 표시하지 않는다
     if (sel && d && tag) putText(sh, occ, LAYERS.TEXT, [c[0] + r + 0.08, c[1] - 0.05], tag, T_SMALL, { sel });
-    return;
+    return pts;
   }
 
   // ② 중심선(가는 파선) + 외경 이중선
-  sh.p(LAYERS.PIPE_C, pts, { dash: [0.22, 0.14], sel });
-  sh.p(layerW, offsetPolyline(pts, r), { sel });
-  sh.p(layerW, offsetPolyline(pts, -r), { sel });
+  // v1.0.21 — 엘보에 물린 끝은 접합면 자리로 정확히 자른다(관통·엇갈림 방지)
+  const drawn = trimPipeEndsToFaces(pts, facesEl, blockers2D);
+  sh.p(LAYERS.PIPE_C, drawn, { dash: [0.22, 0.14], sel });
+  sh.p(layerW, offsetPolyline(drawn, r), { sel });
+  sh.p(layerW, offsetPolyline(drawn, -r), { sel });
 
   // ③ 화면 밖(깊이)으로만 가는 구간 — 라이저 원(평면) 또는 끊김 표시
   for (let i = 0; i < segLen.length; i += 1) {
@@ -709,21 +859,12 @@ function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets) {
     }
   }
 
-  // ④ 치수선(mm) — 도면에 남는 글자는 **바깥 길이 치수** 뿐이다
-  const wantDim = o.dimAll || sel;
-  if (wantDim) {
-    for (let i = 0; i < segLen.length; i += 1) {
-      const L = segLen[i];
-      if (L < 0.75) continue;               // 짧은 스텁까지 치수 = 도면이 숫자로 덮인다
-      const a = pts[i], b = pts[i + 1];
-      const others = allSegs.filter((s) => !(s[0] === a && s[1] === b));
-      dimLine(sh, occ, a, b, { others, sel, text: fmtInt(L * 1000) });
-    }
-  }
+  // ④ 치수선(mm) — 일직선으로 이어진 배관은 **총 기장 1개**로 합쳐 buildPlan 에서 그린다(v1.0.21)
 
   // ⑤ 이름표 없음 — 도면에는 기호와 길이 치수만 남긴다(v104)
   // ⑥ v108 — 배관 끝이 접합면·노즐에서 살짝 떨어진 틈을 **이중선으로** 메운다
-  planCloseGaps(sh, pts, r, targets, sel);
+  planCloseGaps(sh, drawn, r, targets, sel);
+  return drawn;
 }
 
 // 장비(탱크·펌프·열교환기 등) — 평면은 발자국, 정면·측면은 입면(세로 = 높이)
@@ -1155,7 +1296,9 @@ function planElbow(sh, e, c, view, od, sel) {
         const alpha = -cc * beta;
         q3 = {
           x: f0.tip.x + u0.x * alpha + u1.x * beta,
-          y: Math.max(0, f0.tip.y + u0.y * alpha + u1.y * beta),
+          // v1.0.21 — y 를 0 으로 클램프하지 않는다: 바닥 가까이서 아래로 꺾인 엘보의
+          //  호 중심이 0 으로 찌그러지며 정면·측면에서 호가 배관과 어긋났다(사용자 `34118`).
+          y: f0.tip.y + u0.y * alpha + u1.y * beta,
           z: f0.tip.z + u0.z * alpha + u1.z * beta,
         };
       }
@@ -1385,6 +1528,90 @@ function bridgeFitting(sh, e, c, A, ext, view, sel) {
 }
 
 /**
+ * v1.0.21 — 길이 치수는 **일직선으로 이어진 배관을 하나로 합쳐 총 기장 1개**로 뽑는다.
+ *  사용자(2026-12-09): "배관을 두개합쳐서 일직선이면 총 기장만 나와야지 이어붙인곳 치수가 나오면 안돼"
+ *  · 합치는 조건: 방향차 1° 이내 · 같은 관경 · 그 이음매에 부속(엘보·티·레듀셔·밸브·플랜지 등)이나
+ *    다른 배관의 분기가 없다.
+ *  · 합치는 두 경우: ① 한 배관 폴리라인의 연속 구간 ② 서로 다른 두 배관의 끝점(3cm 이내) 맞대기
+ * @returns [{ a, b, u, L, bore, pids }]
+ */
+function pipeDimRuns(lines, eqs, view) {
+  const TOL = 0.03;
+  const ANG = 1 * Math.PI / 180;
+  const sameDir = (u, v) => Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) < ANG;
+  // 부속·노즐의 접합면 자리 — 여기서는 이어 붙이지 않는다
+  const blocks = [];
+  (eqs || []).forEach((e) => {
+    if (!e) return;
+    let list = [];
+    try { list = isFittingType(e.type) ? (equipConnectFaces(e) || []) : (equipNozzles(e) || []); } catch (err) { list = []; }
+    list.forEach((f) => {
+      const t = f && (f.tip || f.p);
+      if (!t) return;
+      const p = projectPoint(t, view);
+      if (Number.isFinite(p[0]) && Number.isFinite(p[1])) blocks.push(p);
+    });
+  });
+  const nearBlock = (p) => blocks.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= TOL);
+  const thirdAt = (p, ids) => (lines || []).some((ln) => {
+    if (ids.includes(ln.pipe.id)) return false;
+    return ln.pts.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= TOL);
+  });
+
+  // ── ① 배관 하나 안에서 연속 일직선 합치기
+  const runs = [];
+  (lines || []).forEach((ln) => {
+    const pts = ln.pts || [];
+    let cur = null;
+    for (let i = 1; i < pts.length; i += 1) {
+      const a = pts[i - 1], b = pts[i];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 0.02) { cur = null; continue; }
+      const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+      if (cur) {
+        const joint = cur.b;
+        const broken = nearBlock(joint) || thirdAt(joint, [ln.pipe.id]);
+        if (sameDir(cur.u, u) && !broken) {
+          cur.b = b;
+          cur.L = Math.hypot(cur.b[0] - cur.a[0], cur.b[1] - cur.a[1]);
+          continue;
+        }
+        runs.push(cur);
+      }
+      cur = { a, b, u, L, bore: ln.pipe.bore, pids: [ln.pipe.id] };
+    }
+    if (cur) runs.push(cur);
+  });
+
+  // ── ② 서로 다른 배관이 일직선으로 맞대어 있으면 합치기
+  let go = true;
+  while (go) {
+    go = false;
+    outer: for (let i = 0; i < runs.length; i += 1) {
+      for (let j = 0; j < runs.length; j += 1) {
+        if (i === j) continue;
+        const A = runs[i], B = runs[j];
+        if (A.bore !== B.bore) continue;
+        if (Math.hypot(A.b[0] - B.a[0], A.b[1] - B.a[1]) > TOL) continue;
+        if (!sameDir(A.u, B.u)) continue;
+        if (nearBlock(A.b)) continue;                       // 밸브·플랜지·티 등이 끼어 있으면 그대로
+        if (thirdAt(A.b, A.pids.concat(B.pids))) continue;  // 세 번째 배관이 분기
+        const merged = {
+          a: A.a, b: B.b, u: A.u, bore: A.bore,
+          L: Math.hypot(B.b[0] - A.a[0], B.b[1] - A.a[1]),
+          pids: A.pids.concat(B.pids),
+        };
+        runs[i] = merged;
+        runs.splice(j, 1);
+        go = true;
+        break outer;
+      }
+    }
+  }
+  return runs;
+}
+
+/**
  * 배관 끝이 접합면·노즐에서 살짝 떨어진 경우 그 틈을 잇는다 (v106).
  *  · AI 배치·손으로 옮긴 배관은 끝점이 접합면에서 몇 cm 어긋나기 쉽다 — 단선에서는 바로 끊김.
  *  · 12cm 안에서, 배관이 뻗어 온 방향과 같은 쪽에 있는 접합면/노즐만 잇는다(엉뚱한 선 금지).
@@ -1494,6 +1721,9 @@ export function buildPid(state, opt) {
   });
 
   // ── ① 배관 — 단선(1줄) ─────────────────────────────────────────────────
+  // v1.0.21 — 엘보 접합면(2D) — 배관 끝을 여기에 맞춰 자른다(엘보 관통 방지)
+  const facesEl = elbowFaces2D(eqs, view);
+  const blockers2D = fittingFaces2D(eqs, view);
   lines.forEach((ln) => {
     const sel = ln.sel;
     if (!ln.pts.length) return;
@@ -1505,16 +1735,18 @@ export function buildPid(state, opt) {
       sh.item({ kind: 'pipe', id: ln.pipe.id, pts: [c0] });
       return;
     }
-    sh.p(LAYERS.PIPE, ln.pts, { sel });
+    // v1.0.21 — 엘보에 물린 끝은 접합면 자리로 자른다(P&ID도 관통·엇갈림 없이)
+    const drawnP = trimPipeEndsToFaces(ln.pts, facesEl, blockers2D);
+    sh.p(LAYERS.PIPE, drawnP, { sel });
     for (let i = 1; i < ln.pts.length; i += 1) {
       const a = ln.pts[i - 1], b = ln.pts[i];
-      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.05) segs2d.push([a, b]);
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.05) segs2d.push([drawnP[i - 1], drawnP[i]]);
       else if (view !== 'top') breakMark(sh, a, sel);        // 화면 밖(깊이)으로 꺾이는 구간
       else if (Math.abs(ln.q3[i].y - ln.q3[i - 1].y) > 0.05) {
         sh.c(LAYERS.PIPE, a, PID_LINE, { thin: true, sel });  // 위·아래로 선 라이저
       }
     }
-    sh.item({ kind: 'pipe', id: ln.pipe.id, pts: ln.pts });
+    sh.item({ kind: 'pipe', id: ln.pipe.id, pts: drawnP });
   });
 
   // ── ② 장비 · 부속 기호 ─────────────────────────────────────────────────
@@ -1547,17 +1779,15 @@ export function buildPid(state, opt) {
   pidCloseGaps(sh, lines, eqs, view, o.selId);
 
   // ── ④ 바깥 길이 치수 — 2D 평면과 같은 CAD 스타일 ─────────────────────────
+  //  v1.0.21 — 일직선으로 이어진 배관은 **총 기장 1개**로 합쳐 그린다(계획과 같은 규칙).
   if (o.dimAll || o.selId) {
-    lines.forEach((ln) => {
-      if (ln.planLen < 0.02) return;
-      if (!(o.dimAll || ln.sel)) return;
-      for (let i = 1; i < ln.pts.length; i += 1) {
-        const a = ln.pts[i - 1], b = ln.pts[i];
-        const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        if (L < 0.75) continue;                 // 짧은 스텁까지 치수 = 도면이 숫자로 덮인다
-        const others = allSegs.filter((s) => !(s[0] === a && s[1] === b));
-        dimLine(sh, occ, a, b, { others, sel: ln.sel, text: fmtInt(L * 1000) });
-      }
+    pipeDimRuns(lines, eqs, view).forEach((r) => {
+      const sel = !!o.selId && r.pids.includes(o.selId);
+      if (!(o.dimAll || sel)) return;
+      if (r.L < 0.75) return;
+      const others = allSegs.filter((sg) => Math.hypot(sg[0][0] - r.a[0], sg[0][1] - r.a[1]) > 0.002
+        || Math.hypot(sg[1][0] - r.b[0], sg[1][1] - r.b[1]) > 0.002);
+      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt(r.L * 1000) });
     });
   }
 
