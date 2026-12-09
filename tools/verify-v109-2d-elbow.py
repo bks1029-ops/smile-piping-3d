@@ -210,9 +210,12 @@ def main():
         page.evaluate(BUILD, 'overshoot')
         mp = page.evaluate(MEASURE, 'pid')
         print('pid', json.dumps(mp, ensure_ascii=False))
-        check('⑤ P&ID — 관통 없음 · 접합면에서 선이 이어진다',
-              mp[0]['nearCorner'] >= mp[0]['face'] * 0.85 and all(x < 0.02 for x in mp[0]['endsHit']),
-              f"endsHit {mp[0]['endsHit']} · 코너까지 {mp[0]['nearCorner']}")
+        # v1.0.22 — P&ID는 단선이므로 배관이 엘보 접합면이 아니라 **두 중심선의 교차 꼭짓점**에서 만난다.
+        #  (사용자 `34133`: 접합면·엘보 중심을 따로 그려 삼각형·마름모 선이 생기고 수직관이 꺾여 보였다.)
+        #  → 배관 끝은 꼭짓점(면에서 face 만큼 바깥) 에서 멈추고, 그 너머(엘보 속)로 파고들지 않는다.
+        check('⑤ P&ID — 관통 없음 · 두 배관이 꼭짓점에서 만난다(v1.0.22)',
+              mp[0]['nearCorner'] <= 0.004 and max(mp[0]['endsHit']) <= mp[0]['face'] * 2.0,
+              f"endsHit {mp[0]['endsHit']} · 코너까지 {mp[0]['nearCorner']} (face {mp[0]['face']})")
         page.evaluate("() => { const a=window.__app; a.setMode('pid', true); a.twoD.showDims=false; a.twoD.fit(); a.toast('', {timeout:1}); }")
         page.wait_for_timeout(600)
         page.screenshot(path=f'{OUT}/88-pid-overshoot.png')

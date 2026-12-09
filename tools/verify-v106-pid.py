@@ -257,7 +257,10 @@ def main():
             let L = 0;
             for (let i = 1; i < want.length; i += 1) L += Math.hypot(want[i][0] - want[i - 1][0], want[i][1] - want[i - 1][1]);
             if (L < 0.02) return { skip: true };
-            const hit = polys.some((pl) => pl.pts.length === want.length && pl.pts.every((q, i) => near(q, want[i])));
+            // v1.0.22 — P&ID는 엘보 자리에서 배관 끝을 **중심선 교차 꼭짓점**으로 늘인다(엘보 반경만큼).
+            const hit = polys.some((pl) => pl.pts.length === want.length
+              && pl.pts.every((q, i) => near(q, want[i]) || (i === 0 || i === want.length - 1)
+                && Math.hypot(q[0] - want[i][0], q[1] - want[i][1]) <= 0.2));
             return { hit };
           });
           const texts = pid.prims.filter((p) => p.k === 't');
