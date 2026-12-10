@@ -1,7 +1,11 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims } from './store.js?v=112';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims } from './store.js?v=113';
 
+// 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
+//  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
+//    평면 밖으로 삐져나와 접합부 테두리가 톱니처럼 지글지글 깨져 보인다(2026-12-10 `34165`).
+const PIPE_SEG = 28;
 const geoCache = new Map();
 const matCache = new Map();
 
@@ -226,6 +230,41 @@ function socketBoss(parent, pos, axis, r, bodyMat, beadMat, opt) {
 }
 
 const isForged = (spec) => !!spec && spec.conn === 'forged';
+
+// ── 용접형 부속 접합면 경계선 (v113) ────────────────────────────────────────
+// 맞대기 용접 부속(엘보·티·레듀샤·캡)이 서로 바로 맞붙으면 같은 은색이라 경계 없이 한 덩어리로
+// 보였다(2026-12-10 사용자 캡처 `34165` — 엘보+티, 티+레듀샤가 붙은 자리).
+//  · v68에서 튀어나오는 용접 링·비드를 없앤 뒤 **끝면 구분선까지** 같이 사라진 것이 원인이다.
+//  · 그래서 이번엔 돌출되는 두꺼운 링·보스가 아니라, **끝면 바로 안쪽**에 앉는 얇은 어두운 홈 띠만
+//    두른다 — 이웃 부속·배관과 맞닿아도 두 부속 사이에 또렷한 경계선이 보인다.
+//  · 반지름 = r × 1.0035 (0.1~0.3mm만 크다) — 튀어나온 링처럼 보이지 않고 z-fighting도 없다.
+//  · 폭 1.5~2.5mm(관경 비례) · 띠는 접합면 **안쪽**으로만 그린다 — 끝면 밖 돌출 0mm.
+const WELD_SEAM_MAT = new THREE.MeshStandardMaterial({
+  color: '#3b4249', roughness: 0.55, metalness: 0.65, side: THREE.DoubleSide,
+  // 몸통·배관 표면과 겨우 0.1mm 차이라 비스듬히 보면 depth가 엉켜 지글지글해진다 —
+  // 깊이를 살짝 앞당겨(polygonOffset) 띠가 항상 이기게 한다.
+  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+});
+function weldSeam(parent, pos, axis, r, opt) {
+  const o = opt || {};
+  const rr = Math.max(0.004, Number(r) || 0.02);
+  const w = Math.max(0.0015, Math.min(0.0025, Number(o.width) || rr * 0.055));
+  const ax = new THREE.Vector3(Number(axis[0]) || 0, Number(axis[1]) || 0, Number(axis[2]) || 0);
+  if (ax.lengthSq() < 1e-9) ax.set(1, 0, 0);
+  ax.normalize();
+  // 뚜껑 없는 띠(openEnded) — 끝면의 원판이 이웃 부속 끝면과 같은 평면에서 z-fighting하는 것을 막는다.
+  // (뚜껑을 두면 그 원판이 바로 맞닿은 부속·배관의 끝면과 정확히 같은 자리에 깔려 지글지글 깨진다.)
+  const geo = G(`seam|${rr.toFixed(4)}|${w.toFixed(4)}`, () => new THREE.CylinderGeometry(rr * 1.0035, rr * 1.0035, w, 32, 1, true));
+  const mesh = new THREE.Mesh(geo, WELD_SEAM_MAT);
+  mesh.position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0)
+    .addScaledVector(ax, -w / 2);          // 띠의 바깥 모서리가 접합면(pos)에 딱 닿는다
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), ax);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.userData.weldSeam = { r: +rr.toFixed(4), w: +w.toFixed(4) };   // 검증용
+  parent.add(mesh);
+  return mesh;
+}
 
 // ── 스팀/배관 헤더 (가로 원통 분배기 + 볼트 플랜지 + 새들 지지 프레임) ────────
 // 현장 사진(2026-11-22)처럼 가로로 누운 원통에 위·아래로 수직 배관이 꽂히는 설비.
@@ -1174,14 +1213,18 @@ function buildElbow(spec) {
   g.add(arc);
 
   // 양단 직관 스텁 — 접합면까지 (배관은 이 면에서 끝난다)
-  addTube(g, [R, 0, 0], [R + Ls, 0, 0], r, bodyMat, 22);
-  addTube(g, [0, R, 0], [0, R + Ls, 0], r, bodyMat, 22);
+  addTube(g, [R, 0, 0], [R + Ls, 0, 0], r, bodyMat, PIPE_SEG);
+  addTube(g, [0, R, 0], [0, R + Ls, 0], r, bodyMat, PIPE_SEG);
 
   // 접합면 — 용접 부위에는 아무 링·비드를 두르지 않는다(사용자: "용접표시 다 없어도 돼").
   //  · 단조형만 소켓 보스를 그린다 — 그것이 소켓웰드·나사 이음의 모습이다.
   if (isForged(spec)) {
     socketBoss(g, [R + Ls, 0, 0], [1, 0, 0], r, bodyMat, beadMat);
     socketBoss(g, [0, R + Ls, 0], [0, 1, 0], r, bodyMat, beadMat);
+  } else {
+    // 용접형 — 두 다리 끝면 바로 안쪽의 얇은 경계선 (v113). 이웃 티·배관과 붙어도 구분된다.
+    weldSeam(g, [R + Ls, 0, 0], [1, 0, 0], r);
+    weldSeam(g, [0, R + Ls, 0], [0, 1, 0], r);
   }
 
   return g;
@@ -1246,8 +1289,13 @@ function buildTee(spec) {
 
   add(g, cyl(r1, L, 28), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2); // 주배관 (1차)
   // 분기 목 — 단조는 주물 크라운이 살짝 불룩하고, 용접형은 기존 그대로
-  add(g, sphere(forged ? Math.max(r1, r2) * 1.06 : r1 * 1.1, 20), bodyMat, 0, 0, 0);
-  addTube(g, [0, 0, 0], end, r2, bodyMat, forged ? 26 : 22);   // 분기관 (2차) — 이경이면 실제 외경으로
+  //  · v113 — 크라운 구가 본관 끝면(±L/2) 밖으로 삐져나오면, 바로 맞붙은 배관·부속 표면과
+  //    스치며 지글지글 깨졌다(2026-12-10 `34165`의 티·배관 맞댐 자리). 본관 축으로는 끝면 안에
+  //    들어가도록만 눌러 두고, 위·앞·뒤 불룩함은 그대로 둔다.
+  const crownR = forged ? Math.max(r1, r2) * 1.06 : r1 * 1.1;
+  const crown = add(g, sphere(crownR, 20), bodyMat, 0, 0, 0);
+  crown.scale.x = Math.min(1, (L / 2 - 0.0015) / crownR);
+  addTube(g, [0, 0, 0], end, r2, bodyMat, PIPE_SEG);   // 분기관 (2차) — 이경이면 실제 외경으로
   if (forged) {
     // 단조형(ASME B16.11) — **주배관 양끝(-L/2·+L/2)과 분기 끝(end) 3방향에만** 관경에 비례한
     // 두꺼운 소켓 칼라. 4번째 다리·십자 모양은 없다(칼라는 모두 접합면 안쪽에 앉는다).
@@ -1262,6 +1310,10 @@ function buildTee(spec) {
         [end[0], end[1], end[2]], r2 * 1.4, bodyMat, 24);
     }
     // (용접 비드·보강 링은 v68에서 모두 제거 — 사용자: "용접표시 다 없어도 돼")
+    // v113 — 다만 세 끝면 바로 안쪽에는 얇은 어두운 경계선을 둘러, 티+티·티+레듀샤가 맞붙어도 구분된다.
+    weldSeam(g, [-L / 2, 0, 0], [-1, 0, 0], r1);
+    weldSeam(g, [L / 2, 0, 0], [1, 0, 0], r1);
+    weldSeam(g, end, B, r2);
   }
 
   g.scale.set(s, s, s);
@@ -1291,6 +1343,10 @@ function buildReducer(spec) {
     // 단조형 — 소켓웰드·나사식은 양 끝에 육각 소켓 부스가 있어야 한다(플랜지 판 없음).
     socketBoss(g, [-L / 2, 0, 0], [-1, 0, 0], r1, bodyMat, beadMat, { collar: 1.24, hex: 1.34, neck: 1.06 });
     socketBoss(g, [L / 2, 0, 0], [1, 0, 0], r2, bodyMat, beadMat, { collar: 1.3, hex: 1.42, neck: 1.08 });
+  } else {
+    // 용접형 — 곰 혼 양 끝면 바로 안쪽의 얇은 경계선 (v113)
+    weldSeam(g, [-L / 2, 0, 0], [-1, 0, 0], r1);
+    weldSeam(g, [L / 2, 0, 0], [1, 0, 0], r2);
   }
 
   // 곰 혼 끝면이 그대로 접합면이다 — 따로 칼라·링을 더하지 않는다.
@@ -1318,7 +1374,7 @@ function buildNipple(spec) {
   const thL = Math.min(0.030, L * 0.30);                   // 나사산 길이 30mm
 
   // ① 몸통 — 매끈한 원통. 중앙 육각 너트 없음.
-  add(g, cyl(r * 0.97, L, 26), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2);
+  add(g, cyl(r * 0.97, L, PIPE_SEG), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2);
 
   // ② 수나사 끝 — 나사산 골(얇은 링)을 4.5mm 간격으로 롤링해 그린다.
   const ends = thread === 'one' ? [1] : [-1, 1];
@@ -1362,12 +1418,16 @@ function buildElbow45(spec) {
   arc.receiveShadow = true;
   g.add(arc);
 
-  addTube(g, [T, 0, 0], [T + Ls, 0, 0], r, bodyMat, 22);
-  addTube(g, [T * u[0], T * u[1], 0], [(T + Ls) * u[0], (T + Ls) * u[1], 0], r, bodyMat, 22);
+  addTube(g, [T, 0, 0], [T + Ls, 0, 0], r, bodyMat, PIPE_SEG);
+  addTube(g, [T * u[0], T * u[1], 0], [(T + Ls) * u[0], (T + Ls) * u[1], 0], r, bodyMat, PIPE_SEG);
 
   if (isForged(spec)) {
     socketBoss(g, [T + Ls, 0, 0], [1, 0, 0], r, bodyMat, beadMat);
     socketBoss(g, [(T + Ls) * u[0], (T + Ls) * u[1], 0], [u[0], u[1], 0], r, bodyMat, beadMat);
+  } else {
+    // 용접형 — 두 다리 끝면 바로 안쪽의 얇은 경계선 (v113)
+    weldSeam(g, [T + Ls, 0, 0], [1, 0, 0], r);
+    weldSeam(g, [(T + Ls) * u[0], (T + Ls) * u[1], 0], [u[0], u[1], 0], r);
   }
   // 용접 부위에는 링·비드를 두르지 않는다 — 두 다리 끝면이 그대로 접합면이다.
   return g;
@@ -1394,7 +1454,7 @@ function buildCap(spec) {
   const skirt = Math.max(0.004, E - hd);
 
   // ① 직관 스커트 — 입구 끝면에서 돔 어깨까지, 배관과 같은 외경
-  add(g, cyl(r, skirt, 32), bodyMat, x0 + skirt / 2, 0, 0, 0, 0, Math.PI / 2);
+  add(g, cyl(r, skirt, PIPE_SEG), bodyMat, x0 + skirt / 2, 0, 0, 0, 0, Math.PI / 2);
   // ② 돔 경판 — 반지름 r 구를 축 방향으로 hd/r 만큼 눌러 꼭대기 = +E/2
   const dome = add(g, sphere(r, 30), bodyMat, x0 + skirt, 0, 0);
   dome.scale.set(hd / r, 1, 1);
@@ -1410,6 +1470,9 @@ function buildCap(spec) {
     add(g, cyl(r * 1.16, Math.max(0.003, Lc * 0.22), 30), bodyMat, x0 + Lc * 0.11, 0, 0, 0, 0, Math.PI / 2);
     const seam = add(g, torus(r * 1.09, Math.max(0.0012, r * 0.03)), beadMat, x0 + Lc, 0, 0);
     seam.rotation.y = Math.PI / 2;
+  } else {
+    // 용접형 — 입구 끝면 바로 안쪽의 얇은 경계선 (v113)
+    weldSeam(g, [x0, 0, 0], [-1, 0, 0], r);
   }
   // 형상은 로컬 m 그대로 — spec.w/spec.h가 표준값(applyCapSize)이라 배율을 따로 주지 않는다.
   return g;
@@ -1688,7 +1751,7 @@ export function buildPipe(spec, equipments, pipes) {
 
   const pts = (spec.points || []).map((p) => new THREE.Vector3(p.x, p.y, p.z));
   const up = new THREE.Vector3(0, 1, 0);
-  const unit = G(`ucyl|${r.toFixed(4)}`, () => new THREE.CylinderGeometry(r, r, 1, 18));
+  const unit = G(`ucyl|${r.toFixed(4)}`, () => new THREE.CylinderGeometry(r, r, 1, PIPE_SEG));
   const forged = isForged(spec);
 
   const joints = equipments || [];

@@ -6,7 +6,7 @@ import {
   BORES, BORE_KEYS, MATERIALS, EQUIP_TYPES, EQUIP_CATEGORIES, typesByCategory, makeEquipment, makePipe,
   emptyState, normalizeState, pipeLength, fittingNaturalWidth, elbowDims, dirBasis,
   teeDims, reducerDims,
-  CONN_MODES, CONN_TYPES, connOf, isBoreSized, applyBoreSize, SIZE_REF_BORE,
+  CONN_MODES, CONN_TYPES, connOf, isBoreSized, applyBoreSize, SIZE_REF_BORE, boreOd, boreScale,
   aiResultToScene, aiTypeOf, isVerticalCapable, AXIS_LABELS, attachGaugeToPipe,
   equipNozzles, nozzlesOf, nozzleBore, setNozzle, nozzleDirsOf, NOZZLE_LABELS, NOZZLE_SIZES, NOZZLE_NONE,
   hxNozzlesOf, hxBody, hxNozzleLabel, setHxNozzle, addHxNozzle, removeHxNozzle, applyHxPreset,
@@ -20,17 +20,17 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=112';
-import { buildScene } from './builders.js?v=112';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=112';
-import { buildOBJ } from './obj.js?v=112';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=112';
-import { parseCommand, CMD_HELP } from './cmd.js?v=112';
-import { buildDimItems } from './dims.js?v=112';
-import { buildAiImageParts } from './zoom.js?v=112';
-import { TwoD } from './twod.js?v=112';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=112';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=112';
+} from './store.js?v=113';
+import { buildScene } from './builders.js?v=113';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=113';
+import { buildOBJ } from './obj.js?v=113';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=113';
+import { parseCommand, CMD_HELP } from './cmd.js?v=113';
+import { buildDimItems } from './dims.js?v=113';
+import { buildAiImageParts } from './zoom.js?v=113';
+import { TwoD } from './twod.js?v=113';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=113';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=113';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -2363,20 +2363,28 @@ class App {
   linkAllConnected() {
     const seeds = this.selectedSpecs();
     if (!seeds.length) { this.toast('먼저 하나 고르세요.', { type: 'err' }); return; }
-    const TOL = 0.2;   // 접합면 0mm가 이상적이지만, 손으로 그린 배관은 몇 cm 틈이 있다
-    // 접합점(장비는 노즐·접합면 끝 + 몸통 중심, 배관은 모든 점)과 배관 몸통 선분
+    // 접합 판정 — v113에서 정밀화했다.
+    //  · 예전 TOL 0.2(200mm)는 **모든 점↔배관 몸통**까지 허용해, 200mm 안으로 스처 지나가는
+    //    별개 계통까지 '연결'로 잡았다(2026-12-10 사용자 캡처 `34158` — 옆 배관까지 49개 선택).
+    //  · 이제 ① 끝점(접합면·노즐 끝·배관 끝)끼리 70mm ② 끝점이 다른 배관 **몸통**에 닿는
+    //    T 분기·정말 접속한 자리 50mm ③ 장비 몸통 중심은 50mm만 인정한다.
+    //    배관 몸통 끼리 스처 지나가는 것(X자 교차)·중간점은 연결이 아니다.
+    const TOL_PT = 0.07;
+    const TOL_SEG = 0.05;
+    const TOL_BODY = 0.05;
+    // 끝점(접합면·노즐 끝·배관 끝) · 몸통 기준점(장비 중심) · 배관 몸통 선분
     const node = (spec) => {
       if (Array.isArray(spec.points)) {
         const pts = spec.points.map((p) => ({ x: p.x, y: p.y, z: p.z }));
         const segs = [];
         for (let i = 1; i < pts.length; i += 1) segs.push([pts[i - 1], pts[i]]);
-        return { pts, segs };
+        return { joints: pts.length > 1 ? [pts[0], pts[pts.length - 1]] : pts, bodies: [], segs };
       }
-      const pts = [];
-      equipPorts(spec).forEach((n) => pts.push({ x: n.tip.x, y: n.tip.y, z: n.tip.z }));
-      equipConnectFaces(spec).forEach((f) => pts.push({ x: f.tip.x, y: f.tip.y, z: f.tip.z }));
-      pts.push({ x: Number(spec.x) || 0, y: Number(spec.y) || 0, z: Number(spec.z) || 0 });
-      return { pts, segs: [] };
+      const joints = [];
+      equipPorts(spec).forEach((n) => joints.push({ x: n.tip.x, y: n.tip.y, z: n.tip.z }));
+      equipConnectFaces(spec).forEach((f) => joints.push({ x: f.tip.x, y: f.tip.y, z: f.tip.z }));
+      const bodies = [{ x: Number(spec.x) || 0, y: Number(spec.y) || 0, z: Number(spec.z) || 0 }];
+      return { joints, bodies, segs: [] };
     };
     const segDist = (a, b, p) => {
       const vx = b.x - a.x;
@@ -2387,14 +2395,20 @@ class App {
       t = Math.max(0, Math.min(1, t));
       return Math.hypot(p.x - (a.x + vx * t), p.y - (a.y + vy * t), p.z - (a.z + vz * t));
     };
-    // 두 대상이 붙어 있는가 — 점↔점, 점↔선분(둘 다 방향)
+    // 두 대상이 붙어 있는가 — 끝점↔끝점, 끝점↔배관 몸통, 장비 몸통↔끝점 (모두 방향 무관)
     const touch = (A, B) => {
-      for (const a of A.pts) {
-        for (const b of B.pts) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= TOL) return true;
-        for (const [s0, s1] of B.segs) if (segDist(s0, s1, a) <= TOL) return true;
+      for (const a of A.joints) {
+        for (const b of B.joints) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= TOL_PT) return true;
+        for (const [s0, s1] of B.segs) if (segDist(s0, s1, a) <= TOL_SEG) return true;
       }
-      for (const b of B.pts) {
-        for (const [s0, s1] of A.segs) if (segDist(s0, s1, b) <= TOL) return true;
+      for (const b of B.joints) {
+        for (const [s0, s1] of A.segs) if (segDist(s0, s1, b) <= TOL_SEG) return true;
+      }
+      for (const a of A.bodies) {
+        for (const b of B.joints) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= TOL_BODY) return true;
+      }
+      for (const b of B.bodies) {
+        for (const a of A.joints) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= TOL_BODY) return true;
       }
       return false;
     };
@@ -6367,14 +6381,22 @@ class App {
   //  · p = 접합면 중심, axis = 그 면에서 배관이 나가는 방향, bore = 그 면의 관경
   //  플랜지에 배관 없이 바로 엘보·티·레듀샤를 용접하는 경우에도 이 면에 정확히 맞춘다.
   portNearCursor(radius) {
+    const all = this.portsNearCursor(radius);
+    return all.length ? all[0] : null;
+  }
+
+  // 커서 근처 접합면 **전부** — 가까운 순서 (v113).
+  //  · 장비 노즐·접합면 → 플랜지 양면 → 배관 양끝 순으로 모으고 거리순으로 정렬한다.
+  //  · 부속을 놓을 때 가장 가까운 면이 이미 배관으로 막혀 있으면 다음 면을 쓸 수 있다.
+  portsNearCursor(radius) {
     const r = radius || 0.3;
     const cur = this.cmdCursor;
-    let best = null;
+    const out = [];
     const take = (p, axis, bore, label, extra) => {
       if (!p || !axis) return;
       const d = Math.hypot(p.x - cur.x, p.y - cur.y, p.z - cur.z);
-      if (d > r || (best && d >= best.d)) return;
-      best = { p: { x: p.x, y: p.y, z: p.z }, axis: { ...axis }, bore: bore || null, d, label, ...(extra || {}) };
+      if (d > r) return;
+      out.push({ p: { x: p.x, y: p.y, z: p.z }, axis: { ...axis }, bore: bore || null, d, label, ...(extra || {}) });
     };
     this.state.equipment.forEach((e) => {
       // 노즐의 연결 타입(플랜지/소켓)도 함께 넘긴다 — 소켓 노즐에 붙이면 단조 부속으로 단다(v94).
@@ -6410,7 +6432,45 @@ class App {
       const l2 = Math.hypot(u2.x, u2.y, u2.z) || 1;
       take(y, { x: u2.x / l2, y: u2.y / l2, z: u2.z / l2 }, pipe.bore, `${pipe.name} 끝`);
     });
-    return best;
+    // 가까운 순 (같은 거리면 장비·플랜지가 배관 끝보다 먼저 — 예전 순서 그대로)
+    return out.map((c, i) => ({ c, i })).sort((p, q) => (p.c.d - q.c.d) || (p.i - q.i)).map((x) => x.c);
+  }
+
+  // 접합면(p)에서 u 방향으로 부속이 놓일 자리가 **이미 있는 배관 몸통**과 겹치는가 (v113).
+  //  · 배관 중심선 선분의 **안쪽**을 지나가면 겹친다. 배관 끝 너머로 나가는 배치는 통과 —
+  //    그래야 배관 끝에 부속을 이어 붙이는 정상 배치가 막히지 않는다.
+  fittingHitsPipe(p, u, len, rFit) {
+    const R = Math.max(0.008, Number(rFit) || 0.03);
+    const L = Math.max(0.01, Number(len) || 0.03);
+    const pipes = this.state.pipes || [];
+    if (!pipes.length) return false;
+    const N = Math.max(4, Math.min(14, Math.round(L / 0.02)));
+    for (let i = 1; i <= N; i += 1) {
+      const t = (i / N) * L;
+      const sx = p.x + u.x * t;
+      const sy = p.y + u.y * t;
+      const sz = p.z + u.z * t;
+      for (const pipe of pipes) {
+        const pts = pipe.points || [];
+        const rp = (boreOd(pipe.bore) / 2) + R * 0.6;
+        for (let j = 1; j < pts.length; j += 1) {
+          const a = pts[j - 1];
+          const b = pts[j];
+          const vx = b.x - a.x;
+          const vy = b.y - a.y;
+          const vz = b.z - a.z;
+          const L2 = vx * vx + vy * vy + vz * vz;
+          if (L2 < 1e-9) continue;
+          const tt = ((sx - a.x) * vx + (sy - a.y) * vy + (sz - a.z) * vz) / L2;
+          if (tt <= 0.02 || tt >= 0.98) continue;              // 배관 몸통 안쪽만
+          const qx = a.x + vx * tt;
+          const qy = a.y + vy * tt;
+          const qz = a.z + vz * tt;
+          if (Math.hypot(sx - qx, sy - qy, sz - qz) <= rp) return true;
+        }
+      }
+    }
+    return false;
   }
 
   // ── ✂️ 직관 절단 길이 (v84) ──────────────────────────────────────────
@@ -6647,20 +6707,39 @@ class App {
   addFittingAtCursor(type) {
     const t = EQUIP_TYPES[type];
     const cur = { ...this.cmdCursor };
-    // 커서가 접합면(플랜지 면·노즐 끝·배관 끝) 위에 있으면 그 면에 정확히 앉히고,
-    // 진행 방향도 그 면의 축을 따른다 — 용접으로 바로 붙는 경우까지 빈틈없이.
-    const port = this.portNearCursor(0.3);
+    const elbow = type === 'elbow' || type === 'elbow45';
+    // 조이스틱에서 골라 둔 방향(← → 앞 뒤) — 인라인 부속도 이 방향으로 놓는다 (v113).
+    // (예전에는 엘보만 padDirV()를 읽고, 레듀샤·티·밸브류·니쁠·캡은 마지막 진행 방향을 썼다.)
+    const pick = this.padDirV();
+    // 커서 근처 접합면 후보 — 가까운 순서로 보고, **부속이 놓일 자리가 배관으로 막힌 면은 건너뛴다**.
+    //  · 예전에는 가장 가까운 면 하나만 봤다 — 게이트밸브 왼쪽 짧은 배관 몸통에 커서를 두고
+    //    레듀샤를 놓으면 더 가까운 '밸브 왼쪽 접합면'이 잡혀 배관 속으로 파고들었다
+    //    (2026-12-10 사용자 캡처 `34155`, 조이스틱 ←도 무시됐다).
+    const cands = this.portsNearCursor(0.3);
+    const boreGuess = (cands[0] && cands[0].bore) || this.inheritedBore();
+    const wGuess = Math.max(0.03, (Number(t && t.w) || 0.12) * (boreScale(boreGuess) || 1));
+    const lenGuess = elbow ? Math.max(0.05, elbowDims(type, boreGuess).face) : wGuess;
+    const rGuess = boreOd(boreGuess) / 2;
+    let port = null;
+    if (cands.length) {
+      const free = cands.filter((c) => !this.fittingHitsPipe(c.p, c.axis, lenGuess, rGuess));
+      const pool = free.length ? free : cands;
+      const align = (c) => (pick ? pick.x * c.axis.x + pick.y * c.axis.y + pick.z * c.axis.z : 0);
+      port = (pick && pool.find((c) => align(c) >= 0.3)) || pool[0];
+    }
     if (port) {
       cur.x = port.p.x;
       cur.y = port.p.y;
       cur.z = port.p.z;
     }
-    const d = port ? { x: port.axis.x, y: port.axis.y, z: port.axis.z } : this.inlineDirAtCursor();
+    // 진행 방향 — 접합면이 있으면 그 면에서 배관이 나가는 바깥 방향(파이프 속으로 들어가지 않는다).
+    //  · 접합면이 없을 때만 조이스틱 방향(있다면)을 그대로 쓴다.
+    const d = port ? { x: port.axis.x, y: port.axis.y, z: port.axis.z }
+      : (pick || this.inlineDirAtCursor());
     // 관경 — 붙는 접합면(배관 끝·플랜지 면·노즐 끝)의 관경을 그대로 물려받는다.
     // (예전에는 명령창 관경을 썼기 때문에, 80A 배관 끝에 100A 플랜지가 붙는 일이 있었다 — 2026-11-25 `31563` 캡처)
     const portBore = port && port.bore && BORES[port.bore] ? port.bore : null;
     const bore = portBore || this.inheritedBore();
-    const elbow = type === 'elbow' || type === 'elbow45';
     const same = this.state.equipment.filter((e) => e.type === type).length;
     // 소켓(니쁠) 노즐에 붙이면 이 부속도 **단조(소켓/나사)** 형으로 단다 (v94) —
     // 플랜지 원판 없이 소켓 보스만. 이어 그리는 배관도 같은 방식을 물려받는다.
@@ -6681,7 +6760,6 @@ class App {
       // 진입 방향(d)은 접합면의 진행 축 — 조이스틱으로 고른 방향은 **출구**로 쓴다.
       // (예전에는 조이스틱 ←을 무시하고 수직관이면 언제나 +X로 꺾어, 플랜지 위 엘보가
       //  엉뚱한 쪽으로 나갔다 — 2026-11-25 `31552` 캡처)
-      const pick = this.padDirV();
       const dot = pick ? pick.x * d.x + pick.y * d.y + pick.z * d.z : 0;
       // 고른 방향이 진입 축과 나란하면(같거나 반대) 꺾임이 없으므로 그 쪽으로 90° 돌린다(v91).
       // (예전처럼 늘 위로 새우면 "← 누르고 엘보"가 왼쪽으로 꺾이지 않았다.)
@@ -6760,7 +6838,11 @@ class App {
     // v92 — 붙인 부속의 출구가 화면 밖이면 카메라가 따라간다.
     this.followCursorIntoView();
     const flipNote = spec.type === 'yvalve' && spec.yflip ? ' · 흡입(IN) 계통이라 Y가지를 펌프 쪽으로 돌렸습니다' : '';
-    this.toast(`${t.label}을(를) 배관 끝에 이어 붙였습니다 · 커서 (${fmt(tip.x)}, ${fmt(tip.y)}, ${fmt(tip.z)})m${flipNote}`);
+    // 조이스틱을 배관 속(반대 방향)으로 눌렀을 때는 접합면 바깥으로 놓았다 — 이유를 알려 준다(v113).
+    const padNote = port && pick
+      && (pick.x * port.axis.x + pick.y * port.axis.y + pick.z * port.axis.z) < -0.3
+      ? ' · 배관 속으로 들어가지 않게 접합면 바깥으로 놓았습니다' : '';
+    this.toast(`${t.label}을(를) 배관 끝에 이어 붙였습니다 · 커서 (${fmt(tip.x)}, ${fmt(tip.y)}, ${fmt(tip.z)})m${flipNote}${padNote}`);
   }
 
   deleteSelected() {
