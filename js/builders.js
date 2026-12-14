@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims } from './store.js?v=113';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims } from './store.js?v=114';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -1199,6 +1199,8 @@ function round4(v) {
 // 곡관은 꼭짓점 안쪽을 도는 원호(중심 (R,R)) — 예전처럼 바깥으로 불룩한 고리(배관을 뚫는) 모양이 아니다.
 function buildElbow(spec) {
   const g = new THREE.Group();
+  const bend0 = elbowBendOf(spec);
+  if (Math.abs(bend0 - 90) > 0.05) return buildElbowAny(spec);   // 임의 각도(v114)
   const dims = elbowDims('elbow', spec.bore || spec.bore1);
   const { r, R, Ls } = dims;
   const bodyMat = MAT(spec.color, 0.4, 0.8);
@@ -1403,6 +1405,7 @@ function buildNipple(spec) {
 // 꼭짓점(0,0,0), 다리는 +X 와 (−0.707, +0.707). 곡관 중심은 (T, R).
 function buildElbow45(spec) {
   const g = new THREE.Group();
+  if (Math.abs(elbowBendOf(spec) - 45) > 0.05) return buildElbowAny(spec);   // 임의 각도(v114)
   const dims = elbowDims('elbow45', spec.bore || spec.bore1);
   const { r, R, T, Ls } = dims;
   const bodyMat = MAT(spec.color, 0.4, 0.8);
@@ -1430,6 +1433,44 @@ function buildElbow45(spec) {
     weldSeam(g, [(T + Ls) * u[0], (T + Ls) * u[1], 0], [u[0], u[1], 0], r);
   }
   // 용접 부위에는 링·비드를 두르지 않는다 — 두 다리 끝면이 그대로 접합면이다.
+  return g;
+}
+
+// ── 임의 각도 엘보 (v114) — 자동 조준·각도 직접 입력으로 생긴 90°·45° 밖의 곡관 ─────
+// 사용자 제보 `#42961`: "엘보가 45도로만 돌아가니까 다른각도일때는 연결이 안된다"
+//  · 곡률 반경 R은 표준 LR 그대로 두고, 접합면 거리만 face = R·tan(bend/2).
+//    (90°: face = R → 표 값 그대로 · 45°: R·tan22.5 = 표의 B 그대로)
+//  · 로컬 +X = 입구 다리, 다리 B는 꺾임 각도만큼 돈 방향  a2 = (−cosθ, +sinθ).
+//    → equipBasis(elbowBasis(inDir,outDir))와 같은 방향이라 접합면·배관이 정확히 맞는다.
+function buildElbowAny(spec) {
+  const bend = elbowBendOf(spec);
+  const g = new THREE.Group();
+  const dims = elbowDims(spec.type, spec.bore || spec.bore1, bend);
+  const { r, R, Ls, face: F } = dims;
+  const bodyMat = MAT(spec.color, 0.4, 0.8);
+  const beadMat = MAT(shade(spec.color, 0.82), 0.5, 0.7);
+  const th = bend * Math.PI / 180;
+  const arc = new THREE.Mesh(
+    G(`elbowany|${R.toFixed(4)}|${r.toFixed(4)}|${bend.toFixed(1)}`,
+      () => new THREE.TorusGeometry(R, r, 14, 30, th)), bodyMat);
+  arc.rotation.z = -Math.PI / 2 - th;      // −90°−θ ~ −90° 호 — 꼭짓점을 도는 곡관
+  arc.position.set(F, R, 0);
+  arc.castShadow = true;
+  arc.receiveShadow = true;
+  g.add(arc);
+
+  const a2 = [-Math.cos(th), Math.sin(th)];
+  addTube(g, [F, 0, 0], [F + Ls, 0, 0], r, bodyMat, PIPE_SEG);
+  addTube(g, [F * a2[0], F * a2[1], 0], [(F + Ls) * a2[0], (F + Ls) * a2[1], 0], r, bodyMat, PIPE_SEG);
+
+  if (isForged(spec)) {
+    socketBoss(g, [F + Ls, 0, 0], [1, 0, 0], r, bodyMat, beadMat);
+    socketBoss(g, [(F + Ls) * a2[0], (F + Ls) * a2[1], 0], [a2[0], a2[1], 0], r, bodyMat, beadMat);
+  } else {
+    weldSeam(g, [F + Ls, 0, 0], [1, 0, 0], r);
+    weldSeam(g, [(F + Ls) * a2[0], (F + Ls) * a2[1], 0], [a2[0], a2[1], 0], r);
+  }
+  g.userData.elbowBend = +bend.toFixed(1);   // 검증용
   return g;
 }
 
@@ -1745,8 +1786,13 @@ export function buildPipe(spec, equipments, pipes) {
   const m = MATERIALS[spec.material] || MATERIALS.carbon;
   const bore = BORES[spec.bore] || BORES['100A'];
   const r = bore.od / 2 + (m.jacket || 0);
-  // 사진에서 읽은 관 색(적색 방청관·은색 아연도)이 있으면 재질색 대신 입힌다.
-  const mat = MAT(spec.color || m.color, m.roughness, m.metalness);
+  // 사진에서 읽은 관 색(적색 방청관·은색 아연도)이나 사용자가 고른 라인 색이 있으면 재질색 대신 입힌다.
+  // v114 — 고른 색은 **도장한 관**처럼 보이게: 금속 반사를 줄이고 거칠기를 올린다.
+  //  (금속값 그대로 두면 하이라이트가 세로로 타는 네온관처럼 보였다)
+  const painted = !!spec.color;
+  const mat = painted
+    ? MAT(spec.color, 0.86, 0.02)
+    : MAT(m.color, m.roughness, m.metalness);
   const flangeMat = MAT('#6a737b', 0.55, 0.7);
 
   const pts = (spec.points || []).map((p) => new THREE.Vector3(p.x, p.y, p.z));

@@ -38,6 +38,24 @@ import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
+import com.android.billingclient.api.AcknowledgePurchaseParams
+import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.BillingClientStateListener
+import com.android.billingclient.api.BillingFlowParams
+import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.PendingPurchasesParams
+import com.android.billingclient.api.ProductDetails
+import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.PurchasesUpdatedListener
+import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryPurchasesParams
+import com.google.android.gms.ads.AdError
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.FullScreenContentCallback
+import com.google.android.gms.ads.LoadAdError
+import com.google.android.gms.ads.MobileAds
+import com.google.android.gms.ads.rewarded.RewardedAd
+import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -51,6 +69,8 @@ import java.io.FileOutputStream
  * · 인쇄: 웹의 window.print() 를 PrintManager 인쇄/PDF 저장 창으로 연결한다.
  * · 저장: PNG·JSON·Fusion(.py/.obj) 내려받기를 기기 Downloads 폴더에 저장하고 공유 시트로 넘긴다.
  * · 마이크: 음성 명령(RECORD_AUDIO) 권한을 요청·허용한다.
+ * · 수익화(v1.0.25): AdMob 보상형 광고(광고 보고 30분 무료 이용) + Google Play Billing
+ *   광고 제거 월정액(월 4,900원, `easypipe_ad_free_monthly`).
  */
 class MainActivity : AppCompatActivity() {
 
@@ -62,6 +82,46 @@ class MainActivity : AppCompatActivity() {
     private var audioRequest: PermissionRequest? = null
     private var pendingSave: PendingSave? = null
     private var pendingVoiceAfterPermission = false
+
+    // ── 광고·구독 (v1.0.25) ─────────────────────────────────────────────
+    /** 광고 제거 구독 상태 — 마지막으로 확인한 값을 저장해 두고, 시작할 때 Play 에 다시 물어본다. */
+    private var subscribed = false
+    /** 보상형 광고를 보고 열린 무료 이용 만료 시각(ms). 0 이면 무료 이용 없음. */
+    private var adFreeUntil = 0L
+    private var rewardedAd: RewardedAd? = null
+    private var rewardedLoading = false
+    private var rewardCallbackId: String? = null
+    private var purchaseCallbackId: String? = null
+    private var billingClient: BillingClient? = null
+    private var billingReady = false
+
+    private val adsPrefs by lazy { getSharedPreferences(PREFS_ADS, Context.MODE_PRIVATE) }
+
+    private val purchasesUpdatedListener = PurchasesUpdatedListener { result, purchases ->
+        val callbackId = purchaseCallbackId
+        purchaseCallbackId = null
+        when (result.responseCode) {
+            BillingClient.BillingResponseCode.OK -> {
+                val purchase = purchases?.firstOrNull { it.products.contains(SUBS_PRODUCT_ID) }
+                when {
+                    purchase == null -> replyPurchase(callbackId, false, "구독 상품 정보를 받지 못했습니다. 잠시 후 다시 시도해 주세요.")
+                    purchase.purchaseState == Purchase.PurchaseState.PURCHASED -> {
+                        acknowledgeIfNeeded(purchase)
+                        setSubscribed(true)
+                        replyPurchase(callbackId, true, "광고 제거 구독이 시작되었습니다.")
+                    }
+                    else -> replyPurchase(callbackId, false, "결제가 승인 대기 중입니다. 승인되면 광고 없이 쓸 수 있습니다.")
+                }
+            }
+            BillingClient.BillingResponseCode.USER_CANCELED ->
+                replyPurchase(callbackId, false, "결제를 취소했습니다.")
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
+                refreshSubscription()
+                replyPurchase(callbackId, true, "이미 광고 제거 구독 중입니다.")
+            }
+            else -> replyPurchase(callbackId, false, "결제를 마치지 못했습니다. 잠시 후 다시 시도해 주세요.(${result.responseCode})")
+        }
+    }
 
     private data class PendingSave(val name: String, val mime: String, val bytes: ByteArray)
 
@@ -122,6 +182,12 @@ class MainActivity : AppCompatActivity() {
         setupInsets()
         setupWebView()
         webView.loadUrl(ENTRY_URL)
+
+        // 저장해 둔 구독·무료 이용 상태를 먼저 읽고, Play 에 실제 구독이 있는지 다시 확인한다.
+        subscribed = adsPrefs.getBoolean(KEY_SUBSCRIBED, false)
+        adFreeUntil = adsPrefs.getLong(KEY_AD_FREE_UNTIL, 0L)
+        initAds()
+        initBilling()
 
         // 휴대폰 뒤로가기 — 웹앱의 창 닫기(popstate)를 먼저 쓰고, 더 갈 곳이 없으면 앱을 닫는다.
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -356,6 +422,47 @@ class MainActivity : AppCompatActivity() {
         fun toast(message: String?) {
             if (!message.isNullOrBlank()) runOnUiThread { showToast(message) }
         }
+
+        // ── 광고·구독 (v1.0.25) — 웹 게이트(js/monetize.js)가 부른다 ──
+        /** 구독·무료 이용 상태를 JSON 한 줄로 돌려준다(동기 호출). */
+        @JavascriptInterface
+        fun getAdsState(): String = adsStateJson()
+
+        /** 보상형 광고를 띄운다. 끝까지 보면 onReward(id, true), 아니면 onReward(id, false, 이유). */
+        @JavascriptInterface
+        fun showRewarded(callbackId: String?) {
+            if (callbackId.isNullOrBlank()) return
+            runOnUiThread { showRewardedInternal(callbackId) }
+        }
+
+        /** 광고 제거 월정액 결제 창을 연다. 결과는 onPurchase(id, 성공, 안내문). */
+        @JavascriptInterface
+        fun purchaseAdFree(callbackId: String?) {
+            if (callbackId.isNullOrBlank()) return
+            runOnUiThread { startSubscriptionPurchase(callbackId) }
+        }
+
+        /** 구독 복원 — Play 계정의 구독 내역을 다시 확인한다. onRestore(id, 성공, 안내문). */
+        @JavascriptInterface
+        fun restorePurchase(callbackId: String?) {
+            if (callbackId.isNullOrBlank()) return
+            runOnUiThread { restoreSubscription(callbackId) }
+        }
+
+        /** Play 스토어 구독 관리 화면을 연다(해지·결제수단 변경). */
+        @JavascriptInterface
+        fun manageSubscription() {
+            runOnUiThread {
+                try {
+                    val url = "https://play.google.com/store/account/subscriptions" +
+                        "?sku=" + SUBS_PRODUCT_ID + "&package=" + packageName
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (e: Exception) {
+                    Log.w(TAG, "구독 관리 화면을 열지 못했습니다", e)
+                    showToast("Play 스토어를 열지 못했습니다")
+                }
+            }
+        }
     }
 
     /** 웹앱의 window.print() 와 내려받기(a[download])를 네이티브로 넘기는 얇은 JS 조각. */
@@ -518,6 +625,228 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ── 광고 (AdMob 보상형) ──────────────────────────────────────
+    /** 광고를 보고 열리는 무료 이용 시간 — 한 번의 작업 세션(여러 장 인쇄·저장)를 덮는다. */
+    private fun initAds() {
+        MobileAds.initialize(this) { loadRewarded() }
+    }
+
+    private fun rewardedUnitId(): String =
+        if (BuildConfig.DEBUG) ADMOB_TEST_REWARDED_UNIT else ADMOB_REWARDED_UNIT
+
+    private fun loadRewarded() {
+        if (rewardedAd != null || rewardedLoading) return
+        rewardedLoading = true
+        RewardedAd.load(
+            this,
+            rewardedUnitId(),
+            AdRequest.Builder().build(),
+            object : RewardedAdLoadCallback() {
+                override fun onAdLoaded(ad: RewardedAd) {
+                    rewardedLoading = false
+                    rewardedAd = ad
+                }
+
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    rewardedLoading = false
+                    rewardedAd = null
+                    Log.w(TAG, "보상형 광고를 불러오지 못했습니다: ${error.code} ${error.message}")
+                    // 광고 재고·네트워크가 잠시 비었을 수 있다 — 30초 뒤 한 번 더 준비한다.
+                    if (!isFinishing && !isDestroyed) container.postDelayed({ loadRewarded() }, 30_000L)
+                }
+            }
+        )
+    }
+
+    private fun showRewardedInternal(callbackId: String) {
+        val ad = rewardedAd
+        if (ad == null) {
+            loadRewarded()
+            replyReward(callbackId, false, "지금은 광고가 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.")
+            return
+        }
+        rewardCallbackId = callbackId
+        var earned = false
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                rewardedAd = null
+                loadRewarded()
+                if (!earned) {
+                    replyReward(callbackId, false, "광고를 끝까지 보지 않아 무료 이용이 열리지 않았습니다.")
+                }
+            }
+
+            override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                rewardedAd = null
+                loadRewarded()
+                replyReward(callbackId, false, "광고를 띄우지 못했습니다. 잠시 후 다시 시도해 주세요.")
+            }
+        }
+        ad.show(this) {
+            // 보상 획득 — 이 시점부터 30분 동안 인쇄·저장·공유가 광고 없이 열린다.
+            earned = true
+            adFreeUntil = System.currentTimeMillis() + FREE_PASS_MS
+            adsPrefs.edit().putLong(KEY_AD_FREE_UNTIL, adFreeUntil).apply()
+            replyReward(callbackId, true, "광고 시청 완료 — 30분 동안 광고 없이 이용할 수 있습니다.")
+        }
+    }
+
+    private fun replyReward(callbackId: String?, ok: Boolean, message: String) {
+        if (callbackId == null) return
+        if (rewardCallbackId == callbackId) rewardCallbackId = null
+        callJs("onReward", callbackId, ok, message)
+    }
+
+    // ── 구독 (Google Play Billing) ───────────────────────────────
+    private fun initBilling() {
+        val client = BillingClient.newBuilder(this)
+            .setListener(purchasesUpdatedListener)
+            .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+            .build()
+        billingClient = client
+        client.startConnection(object : BillingClientStateListener {
+            override fun onBillingSetupFinished(result: BillingResult) {
+                billingReady = result.responseCode == BillingClient.BillingResponseCode.OK
+                if (billingReady) refreshSubscription()
+                else Log.w(TAG, "Play 결제 연결 실패: ${result.responseCode} ${result.debugMessage}")
+            }
+
+            override fun onBillingServiceDisconnected() {
+                billingReady = false
+            }
+        })
+    }
+
+    /** Play 계정의 구독 상태를 다시 확인해 저장한다. */
+    private fun refreshSubscription(onDone: ((Boolean) -> Unit)? = null) {
+        val client = billingClient
+        if (client == null || !billingReady) {
+            onDone?.invoke(subscribed)
+            return
+        }
+        val params = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.SUBS)
+            .build()
+        client.queryPurchasesAsync(params) { result, purchases ->
+            val active = result.responseCode == BillingClient.BillingResponseCode.OK && purchases.any {
+                it.products.contains(SUBS_PRODUCT_ID) && it.purchaseState == Purchase.PurchaseState.PURCHASED
+            }
+            purchases.forEach { acknowledgeIfNeeded(it) }
+            setSubscribed(active)
+            onDone?.invoke(active)
+        }
+    }
+
+    private fun setSubscribed(value: Boolean) {
+        subscribed = value
+        adsPrefs.edit().putBoolean(KEY_SUBSCRIBED, value).apply()
+    }
+
+    /** 정기결제는 3일 안에 확인(acknowledge)해야 자동 갱신이 이어진다. */
+    private fun acknowledgeIfNeeded(purchase: Purchase) {
+        if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED || purchase.isAcknowledged) return
+        val params = AcknowledgePurchaseParams.newBuilder()
+            .setPurchaseToken(purchase.purchaseToken)
+            .build()
+        billingClient?.acknowledgePurchase(params) { result ->
+            if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                Log.w(TAG, "구독 확인 실패: ${result.responseCode} ${result.debugMessage}")
+            }
+        }
+    }
+
+    private fun startSubscriptionPurchase(callbackId: String) {
+        val client = billingClient
+        if (client == null || !billingReady) {
+            initBilling()
+            replyPurchase(callbackId, false, "Google Play 결제에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+            return
+        }
+        purchaseCallbackId = callbackId
+        val product = QueryProductDetailsParams.Product.newBuilder()
+            .setProductId(SUBS_PRODUCT_ID)
+            .setProductType(BillingClient.ProductType.SUBS)
+            .build()
+        val params = QueryProductDetailsParams.newBuilder().setProductList(listOf(product)).build()
+        client.queryProductDetailsAsync(params) { result, details ->
+            val productDetails: ProductDetails? =
+                if (result.responseCode == BillingClient.BillingResponseCode.OK)
+                    details.firstOrNull { it.productId == SUBS_PRODUCT_ID }
+                else null
+            val offer = productDetails?.subscriptionOfferDetails?.firstOrNull()
+            if (productDetails == null || offer == null) {
+                purchaseCallbackId = null
+                replyPurchase(
+                    callbackId, false,
+                    "구독 상품을 찾지 못했습니다. Play Console에 상품이 등록되고 앱이 게시된 뒤 사용할 수 있습니다."
+                )
+                return@queryProductDetailsAsync
+            }
+            val flowParams = BillingFlowParams.newBuilder()
+                .setProductDetailsParamsList(
+                    listOf(
+                        BillingFlowParams.ProductDetailsParams.newBuilder()
+                            .setProductDetails(productDetails)
+                            .setOfferToken(offer.offerToken)
+                            .build()
+                    )
+                )
+                .build()
+            runOnUiThread {
+                val launched = client.launchBillingFlow(this, flowParams)
+                if (launched.responseCode != BillingClient.BillingResponseCode.OK) {
+                    purchaseCallbackId = null
+                    replyPurchase(callbackId, false, "결제 창을 열지 못했습니다. 잠시 후 다시 시도해 주세요.")
+                }
+            }
+        }
+    }
+
+    private fun restoreSubscription(callbackId: String) {
+        if (billingClient == null || !billingReady) {
+            initBilling()
+            replyRestore(callbackId, false, "Google Play에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+            return
+        }
+        refreshSubscription { active ->
+            replyRestore(
+                callbackId, active,
+                if (active) "광고 제거 구독을 확인했습니다."
+                else "이 계정에는 광고 제거 구독 내역이 없습니다."
+            )
+        }
+    }
+
+    private fun replyPurchase(callbackId: String?, ok: Boolean, message: String) {
+        if (callbackId == null) return
+        if (purchaseCallbackId == callbackId) purchaseCallbackId = null
+        callJs("onPurchase", callbackId, ok, message)
+    }
+
+    private fun replyRestore(callbackId: String?, ok: Boolean, message: String) {
+        if (callbackId == null) return
+        callJs("onRestore", callbackId, ok, message)
+    }
+
+    /** 웹의 window.EasyPipeAds.on* 콜백을 부른다. */
+    private fun callJs(fn: String, callbackId: String, ok: Boolean, message: String) {
+        val js = "(function(){try{var A=window.EasyPipeAds;" +
+            "if(A&&typeof A.$fn==='function')A.$fn(" + JSONObject.quote(callbackId) + "," + ok +
+            "," + JSONObject.quote(message) + ");}catch(e){}})()"
+        webView.post { webView.evaluateJavascript(js, null) }
+    }
+
+    /** 웹 게이트가 읽는 상태 JSON — 구독 여부·무료 이용 만료 시각·가격·테스트 모드. */
+    private fun adsStateJson(): String = JSONObject().apply {
+        put("native", true)
+        put("subscribed", subscribed)
+        put("adFreeUntil", adFreeUntil)
+        put("priceLabel", PRICE_LABEL)
+        put("productId", SUBS_PRODUCT_ID)
+        put("testMode", BuildConfig.DEBUG)
+        put("adReady", rewardedAd != null)
+    }.toString()
+
     // ── 도우미 ───────────────────────────────────────────────────
     private fun hasPermission(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
@@ -551,8 +880,15 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Play 결제는 앱 밖(스토어)에서 끝날 수 있다 — 돌아왔을 때 구독 상태를 다시 본다.
+        if (billingReady) refreshSubscription()
+    }
+
     override fun onDestroy() {
         try {
+            billingClient?.endConnection()
             container.removeView(webView)
             webView.destroy()
         } catch (e: Exception) {
@@ -566,5 +902,19 @@ class MainActivity : AppCompatActivity() {
         private const val ENTRY_URL = "https://appassets.androidplatform.net/assets/index.html"
         private const val BRIDGE_NAME = "EasyPipe"
         private const val MAX_PICK_IMAGES = 10
+
+        // ── 수익화 (v1.0.25) ──
+        /** 이지배관 AdMob 보상형 광고 단위 — `이지배관_보상형_출력무료` (pub-9123903300166101). */
+        const val ADMOB_REWARDED_UNIT = "ca-app-pub-9123903300166101/3970598117"
+        /** Google 공식 테스트 보상형 단위 — debug 빌드에서만 쓴다(무효 트래픽 방지). */
+        const val ADMOB_TEST_REWARDED_UNIT = "ca-app-pub-3940256099942544/5224354917"
+        /** 광고 제거 월정액 상품 ID — Play Console 에 같은 ID로 구독 상품을 만들어야 한다. */
+        const val SUBS_PRODUCT_ID = "easypipe_ad_free_monthly"
+        const val PRICE_LABEL = "월 4,900원"
+        private const val PREFS_ADS = "easypipe_ads"
+        private const val KEY_SUBSCRIBED = "subscribed"
+        private const val KEY_AD_FREE_UNTIL = "ad_free_until"
+        /** 보상형 광고 1편으로 열리는 무료 이용 시간 — 30분. */
+        private const val FREE_PASS_MS = 30 * 60 * 1000L
     }
 }

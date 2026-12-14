@@ -9,6 +9,8 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- v1.0.25: 광고 제거 월정액(Google Play Billing) -->
+    <uses-permission android:name="com.android.vending.BILLING" />
 
     <application
         android:allowBackup="true"
@@ -30,8 +32,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 내려받은 .py/.obj 를 카카오톡·메일로 공유할 때 -->
-        <provider
+        <!-- 내려받은 .py/.obj 를 카카오톡·메일로 공유할 때 -->        <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
             android:exported="false"
@@ -40,5 +41,10 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- v1.0.25: AdMob 앱 ID (debug=Google 테스트 앱 ID, release=이지배관 실제 앱 ID — build.gradle.kts placeholder) -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
     </application>
 </manifest>

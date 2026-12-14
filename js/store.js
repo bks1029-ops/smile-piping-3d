@@ -384,15 +384,34 @@ export const REDUCER_H = {
 // T   : 꼭짓점에서 곡관 접점까지 거리 = 중심~끝(face)
 // Ls  : 접점에서 접합면까지 직관 스텁 — 실제 LR 엘보는 0
 // face: 꼭짓점 → 접합면 거리 = T + Ls  (배관을 이만큼 당겨 엘보를 앉힌다)
-export function elbowDims(type, bore) {
+//
+// v114 — **임의 각도 엘보**. 사용자 제보 `#42961`("엘보가 45도로만 돌아가니까 다른각도일때는
+// 연결이 안된다")로, 꺾임 각도(bend)에 따라 치수를 내는 세 번째 인자를 받는다.
+//  · 곡률 반경 R은 그대로 두고(90° 표 = LR 반지름), 접합면 거리만 face = R·tan(bend/2).
+//    90°는 tan45 = 1 → face = R(표 값 그대로) · 45°는 R·tan22.5 = 표의 B 그대로다.
+//  · 표준 각도(90·45)는 예전과 **똑같은 값**을 돌려준다(반올림도 건너뛴다).
+export function elbowDims(type, bore, bendDeg) {
   const b = bore || '100A';
   const od = boreOd(b);
   const r = od / 2;
   const is45 = type === 'elbow45';
+  const stdBend = is45 ? 45 : 90;
+  const bend = Math.max(4, Math.min(176, Number.isFinite(Number(bendDeg)) ? Number(bendDeg) : stdBend));
   const F = is45 ? (ELBOW45_FACE[b] || 0.0635) : (ELBOW_FACE[b] || 0.1524);
   const R = is45 ? round3(F / Math.tan(Math.PI / 8)) : F;
   const Ls = 0;
-  return { od, r, R, Ls, T: F, face: F };
+  const face = Math.abs(bend - stdBend) < 0.05 ? F : round3(R * Math.tan(bend * Math.PI / 360));
+  return { od, r, R, Ls, bend, T: face, face };
+}
+
+// 엘보의 꺾임 각도(도) — 표준 엘보는 타입이 정한다(90°·45°).
+//  · 자동 조준·각도 조정으로 임의 각도가 된 엘보만 spec.bend 에 그 각도를 적어 둔다.
+//  · (예전 도면·기본 엘보는 inDir·outDir 이 90°·135° 로 벌어져 있고, 여기서 타입 기본값을 쓴다)
+export function elbowBendOf(spec) {
+  const def = spec && spec.type === 'elbow45' ? 45 : 90;
+  const b = num(spec && spec.bend, 0);
+  if (b > 3 && b < 177) return Math.round(b * 10) / 10;
+  return def;
 }
 
 // 티 치수 — 본관 C(중심~직진 끝) · 분기 M(중심~분기 끝). builders·ports·배관 이어그리기가 같은 값을 쓴다.
@@ -2020,7 +2039,8 @@ export function equipConnectFaces(spec) {
   //  45° : 두 다리가 135° → 출구 다리는 로컬 X·Y 사이 대각선(-0.707, +0.707) 위에 있다.
   //        (예전엔 90°처럼 Y축 위에 잡아, 포트 자리에 붙인 배관이 엘보 메쉬와 어긋났다 — 2026-11-26)
   if (spec.type === 'elbow' || spec.type === 'elbow45') {
-    const dims = elbowDims(spec.type, spec.bore || '100A');
+    const bend = elbowBendOf(spec);
+    const dims = elbowDims(spec.type, spec.bore || '100A', bend);
     const b = equipBasis(spec);
     const col = (i) => ({ x: b[i], y: b[3 + i], z: b[6 + i] });
     const cx = col(0);
@@ -2032,21 +2052,18 @@ export function equipConnectFaces(spec) {
     });
     // 관경도 함께 넘긴다 — 엘보를 고르면 그 면의 관경으로 이어 그린다(v94).
     const eBore = BORES[spec.bore] ? spec.bore : (BORES[spec.bore1] ? spec.bore1 : SIZE_REF_BORE);
-    if (spec.type === 'elbow45') {
-      const ux = -Math.SQRT1_2;
-      const uy = Math.SQRT1_2;
-      const axB = { x: cx.x * ux + cy.x * uy, y: cx.y * ux + cy.y * uy, z: cx.z * ux + cy.z * uy };
-      const l = Math.hypot(axB.x, axB.y, axB.z) || 1;
-      const uB = { x: round3(axB.x / l), y: round3(axB.y / l), z: round3(axB.z / l) };
-      return [
-        { nid: 'legA', tip: tipAt(cx), axis: cx, bore: eBore, label: '입구' },
-        { nid: 'legB', tip: tipAt(uB), axis: uB, bore: eBore, label: '출구' },
-      ];
-    }
-    return [cx, cy].map((ax, i) => ({
-      nid: i === 0 ? 'legA' : 'legB', tip: tipAt(ax), axis: ax, bore: eBore,
-      label: i === 0 ? '입구' : '출구',
-    }));
+    // 다리 B의 로컬 방향 — 입구(로컬 X)에서 꺾임 각도(bend)만큼 돈 방향 (v114: 임의 각도).
+    //  90°: (0, 1) → 로컬 +Y · 45°: (−0.707, +0.707) · 임의: (−cosθ, sinθ)
+    const th = bend * Math.PI / 180;
+    const ux = -Math.cos(th);
+    const uy = Math.sin(th);
+    const axB = { x: cx.x * ux + cy.x * uy, y: cx.y * ux + cy.y * uy, z: cx.z * ux + cy.z * uy };
+    const l = Math.hypot(axB.x, axB.y, axB.z) || 1;
+    const uB = { x: round3(axB.x / l), y: round3(axB.y / l), z: round3(axB.z / l) };
+    return [
+      { nid: 'legA', tip: tipAt(cx), axis: cx, bore: eBore, label: '입구' },
+      { nid: 'legB', tip: tipAt(uB), axis: uB, bore: eBore, label: '출구' },
+    ];
   }
   // 안전·감압밸브 — 아래 입구 플랜지 + 옆 토출 플랜지 두 접합면 (v94).
   //  · 상단 스프링 커버·테스트 레버는 배관 포트가 아니다.
@@ -3200,6 +3217,8 @@ export function emptyState() {
     name: '이지배관 도면',
     equipment: [],
     pipes: [],
+    // 📝 도면 위 메모 말풍선 (v114) — 배관·장비에 붙는 spec.memo 와 별개로, 원하는 자리에 놓는 글.
+    notes: [],
     floorPlan: {
       src: null, aspect: 1, visible: true, opacity: 0.55,
       width: 12, rot: 0, x: 0, z: 0,
@@ -3336,7 +3355,14 @@ export function normalizeState(raw) {
         const i1 = vec(e.inDir);
         const i2 = vec(e.outDir);
         if (i1 && i2) { item.inDir = i1; item.outDir = i2; }
+        // 임의 각도 엘보(v114) — 다시 열어도 그 꺾임 각도 그대로 세운다.
+        if (num(e.bend, 0) > 3 && num(e.bend, 0) < 177) item.bend = Math.round(num(e.bend, 0) * 10) / 10;
+        const bd = elbowBendOf(item);
+        const d2 = elbowDims(type, item.bore, bd);
+        item.w = d2.face;
       }
+      // 📝 메모 (v114) — 배관·부속에 달아 둔 글을 저장·불러오기에서 잃지 않는다.
+      if (typeof e.memo === 'string' && e.memo.trim()) item.memo = e.memo.slice(0, 160);
       s.equipment.push(item);
     });
   }
@@ -3356,6 +3382,7 @@ export function normalizeState(raw) {
         conn: legacyConn ? (p.conn === 'forged' ? 'forged' : 'none') : pipeConnOf(p.conn),
         points: p.points.map((pt) => ({ x: num(pt.x, 0), y: Math.max(0, num(pt.y, 0)), z: num(pt.z, 0) })),
         ...(toHexColor(p.color) ? { color: toHexColor(p.color) } : {}),
+        ...(typeof p.memo === 'string' && p.memo.trim() ? { memo: p.memo.slice(0, 160) } : {}),
       });
     });
   }
@@ -3371,6 +3398,19 @@ export function normalizeState(raw) {
       if (e.type === 'bellows') applyBoreSize(e);
     }
   });
+
+  // 📝 독립 메모(도면 위 말풍선) — 좌표·내용을 그대로 살린다.
+  if (Array.isArray(raw.notes)) {
+    raw.notes.forEach((n) => {
+      if (!n || typeof n.text !== 'string' || !n.text.trim()) return;
+      if (s.notes.length >= 60) return;
+      s.notes.push({
+        id: n.id || uid('n'),
+        text: n.text.slice(0, 200),
+        x: num(n.x, 0), y: Math.max(0, num(n.y, 0)), z: num(n.z, 0),
+      });
+    });
+  }
 
   const f = raw.floorPlan || {};
   s.floorPlan = {

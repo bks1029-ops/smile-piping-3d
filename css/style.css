@@ -96,6 +96,7 @@ html, body {
 .vbtn:hover { color: var(--txt); background: #1b222b; }
 .vbtn.active { background: #2c3542; color: #fff; }
 .vbtn.ghost { color: var(--dim2); }
+
 /* 모바일 접힘 화살표 — 넓은 화면에서는 쓰지 않는다 */
 .vcaret { display: none; }
 /* 치수 토글 — 켜지면 주황 테두리로 표시 */
@@ -163,6 +164,53 @@ html, body {
 #viewport canvas,
 #viewport .dim-layer { touch-action: none; }
 #scene { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
+
+/* ── 📝 메모 라벨 레이어 (v114) — 배관·부속 메모(📝 내용)와 도면 위 독립 메모 ── */
+.memo-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+}
+.memo-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  cursor: pointer;
+  max-width: 42vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 1.2;
+  color: #d8f5ff;
+  background: rgba(10, 22, 30, 0.82);
+  border: 1px solid rgba(73, 199, 255, 0.45);
+  border-radius: 6px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  will-change: transform;
+}
+.memo-label.note {
+  color: #fff3d0;
+  border-color: rgba(245, 196, 66, 0.55);
+  background: rgba(34, 26, 8, 0.86);
+}
+.memo-label.sel { outline: 2px solid #49c7ff; }
+.memo-label[hidden] { display: none; }
+.memo-label.stem::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 1px;
+  height: 6px;
+  background: rgba(73, 199, 255, 0.5);
+}
+/* 색상 칩 — 배관 라인 구분 */
+.color-chip { min-width: 34px; height: 22px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.28); }
+.color-chip.on { outline: 2px solid #49c7ff; }
 
 /* ── 배관 치수 라벨 (3D 좌표를 화면에 투영해 얹는 오버레이) ── */
 .dim-layer {
@@ -2069,6 +2117,39 @@ body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
 #viewport.mode-2d #canvas2d { display: block; cursor: crosshair; }
 /* 3D 캔버스는 그대로 두고 2D 캔버스가 불투명하게 덮는다 — visibility 로 감추면
    WebGL 드로잉 표면이 사라져 3D로 돌아올 때 첫 프레임이 검게 뜨는 경우가 있었다. */
+
+/* ── 🔗 잇기 미리보기 확인 바 (v114) — 점선 경로 + [연결]·[다른 길]·[취소] ── */
+.link-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(104px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 34;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(560px, calc(100% - 16px));
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(18, 26, 34, 0.94);
+  border: 1px solid #2c6c8f;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+.link-bar[hidden] { display: none; }
+.link-bar-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #b9d6e6;
+}
+.link-bar .btn { flex: 0 0 auto; white-space: nowrap; }
+/* 3축 회전 — 미세 회전 줄(±5°·±1°) */
+.rot3-fine { display: flex; align-items: center; gap: 5px; }
+.rot3-fine .rot3-axis { flex: 0 0 46px; font-size: 12px; color: #9fb3c8; }
+.rot3-fine .noz-chip { flex: 1 1 0; text-align: center; }
 #viewport.mode-2d .dim-layer,
 #viewport.mode-2d #dirPad,
 #viewport.mode-2d #btnHand,
