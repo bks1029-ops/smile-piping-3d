@@ -20,19 +20,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=114';
-import { buildScene } from './builders.js?v=114';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=114';
-import { buildOBJ } from './obj.js?v=114';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=114';
-import { parseCommand, CMD_HELP } from './cmd.js?v=114';
-import { buildDimItems } from './dims.js?v=114';
-import { buildAiImageParts } from './zoom.js?v=114';
-import { TwoD } from './twod.js?v=114';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=114';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=114';
+} from './store.js?v=115';
+import { buildScene } from './builders.js?v=115';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=115';
+import { buildOBJ } from './obj.js?v=115';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=115';
+import { parseCommand, CMD_HELP } from './cmd.js?v=115';
+import { buildDimItems } from './dims.js?v=115';
+import { buildAiImageParts } from './zoom.js?v=115';
+import { TwoD } from './twod.js?v=115';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=115';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=115';
 // v114 — 광고·구독 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=114';
+import { gateOutput } from './monetize.js?v=115';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -638,11 +638,21 @@ class App {
     this.controls.target.set(0, 1.2, -1.6);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.075;
-    this.controls.minDistance = 1.2;
+    // v115 — 최소 확대 거리 1.2m → 0.08m(80mm).
+    //  사용자 제보(#43252·#43267): "처음에는 화면 이동이 잘 되다가 조금 지나면 이동이 느려지고
+    //  확대도 줄어드는데" · "이게 확대 다 된거야. 동작 리셋하면 다시 되다가 또 느려져".
+    //  회전 중심(controls.target)이 허공에 남은 채 1.2m에 닿으면 확대가 **완전히 멈추고**
+    //  화면 이동은 카메라-중심 거리에 비례해 같이 느려졌다. 이제 배관 코앞 8cm까지 확대된다
+    //  (near 0.01 · far 400 이라 8cm에서도 앞면이 잘리지 않는다).
+    this.controls.minDistance = 0.08;
     this.controls.maxDistance = 80;
     this.controls.maxPolarAngle = Math.PI * 0.495;
     this.controls.screenSpacePanning = true;
     this.controls.zoomSpeed = 0.9;
+    // v115 — 가까이 붙었을 때 중심을 물체 표면으로 옮기고(stepOrbit) 이동 속도를 보정하는 기준값.
+    this.nearTargetDist = 0.55;   // 이보다 가까워지면 중심을 화면 가운데 물체 표면으로 당긴다
+    this.panGainRef = 0.5;        // 이 거리보다 가까우면 화면 이동을 조금(최대 panGainMax 배) 보정
+    this.panGainMax = 2.0;
     this.controls.update();
 
     // 환경광 (금속 재질 반사)
@@ -2228,6 +2238,7 @@ class App {
     if (this.root) this.scene.remove(this.root);
     this.root = buildScene(this.state);
     this.scene.add(this.root);
+    this._pickBoxes = null;      // v115 — 회전 중심 붙임용 경계 상자 캐시 무효
     this.applyPlan();
     this.refreshHighlight();
     this.renderLists();
@@ -5015,13 +5026,22 @@ class App {
     const endA = axisOf(o.toDir);
     const out = [];
     const seen = new Set();
+    const axisVec = (mv) => ({
+      x: mv.axis === 'x' ? mv.sg : 0, y: mv.axis === 'y' ? mv.sg : 0, z: mv.axis === 'z' ? mv.sg : 0,
+    });
+    const dot = (u, v) => u.x * ((v && v.x) || 0) + u.y * ((v && v.y) || 0) + u.z * ((v && v.z) || 0);
     const pushRoute = (moves) => {
       const pts = [{ ...A }];
       let cur = { ...A };
       moves.forEach((mv) => {
         if (!(Math.abs(mv.len) > 1e-4)) return;
         const nx = { ...cur };
-        nx[mv.axis] = r3(Math.max(0, nx[mv.axis] + mv.sg * Math.abs(mv.len)));
+        // v115 — 예전에는 x·z 까지 Math.max(0, ...) 로 0에 붙었다. 음수 좌표(−X·−Z)에 있는
+        //  배관을 이으면 중간 점이 전부 원점(0,0)으로 끌려가 점선이 화면 가운데 축 삼각대까지
+        //  날아가며 삼각형을 그렸다(사용자 #43287 "이게 뭐야?" · #43308 "다른길 눌러도 이러네").
+        //  이제 **바닥(y)만** 0 아래로 내려가지 않게 하고 x·z 는 음수를 그대로 쓴다.
+        const raw = nx[mv.axis] + mv.sg * Math.abs(mv.len);
+        nx[mv.axis] = r3(mv.axis === 'y' ? Math.max(0, raw) : raw);
         if (Math.hypot(nx.x - cur.x, nx.y - cur.y, nx.z - cur.z) < 1e-4) return;
         cur = nx;
         pts.push({ ...cur });
@@ -5037,16 +5057,24 @@ class App {
       for (let i = 1; i < pts.length; i += 1) {
         len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, pts[i].z - pts[i - 1].z);
       }
-      // 점수 — 도착 방향이 대상 면 법선과 같은 쪽일수록, 꺾임이 적을수록 좋다.
+      // 점수 — 도착 방향이 대상 면 법선과 같은 쪽일수록, 꺾임이 적을수록, 짧을수록 좋다.
       let score = 0;
       if (moves.length) {
-        const mv = moves[moves.length - 1];
-        const dirv = { x: mv.axis === 'x' ? mv.sg : 0, y: mv.axis === 'y' ? mv.sg : 0, z: mv.axis === 'z' ? mv.sg : 0 };
-        if (endA) score += 3 * (dirv.x * (o.toDir.x || 0) + dirv.y * (o.toDir.y || 0) + dirv.z * (o.toDir.z || 0));
+        const dirv = axisVec(moves[moves.length - 1]);
+        if (endA) score += 3 * dot(dirv, o.toDir);
         // 대각 방향으로 들어가는 것도 어느 정도는 봐준다.
-        if (!endA && o.toDir) score += (dirv.x * o.toDir.x + dirv.y * o.toDir.y + dirv.z * o.toDir.z);
+        else if (o.toDir) score += dot(dirv, o.toDir);
+        // 시작 포트가 열린 쪽으로 먼저 나가는 길을 우선한다 — 단, 그 축으로 **대상 쪽으로
+        //  실제 나아갈 때만**. 차이가 없는 축으로 짧게 나갔다 되돌아오는 꼬불이를 막는다(v115).
+        const mv0 = moves[0];
+        if (startA) {
+          const dAx = B[mv0.axis] - A[mv0.axis];
+          const progresses = Math.abs(dAx) > eps && Math.sign(dAx) === mv0.sg;
+          if (progresses) score += 2 * dot(axisVec(mv0), o.fromDir);
+        }
       }
       score -= 0.35 * pe.elbows.length;
+      score -= 0.02 * len;        // 방향·꺾임이 같으면 짧은 길 — 불필요하게 돌아가지 않게
       out.push({ points: pts, runs: pe.runs, elbows: pe.elbows, len, score });
     };
     // ① 첫 이동 — 시작 접속구가 열린 방향으로 빠져나간다(대상이 그 축 위에 있으면 끝까지).
@@ -5087,6 +5115,20 @@ class App {
         }
       }
       pushRoute(moves);
+    });
+    // ③ 포트 방향을 강제하지 않는 **직관적인 L·U자** — 실제로 차이가 있는 축만 움직인다.
+    //  (차이가 없는 축으로 짧게 나갔다 오는 꼬불이 없이 두 점 사이를 바로 잇는다)
+    [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].forEach((idx) => {
+      const moves = [];
+      const cur = { ...A };
+      idx.forEach((i) => {
+        const ax = all[i];
+        const rem = B[ax] - cur[ax];
+        if (Math.abs(rem) < eps) return;
+        moves.push({ axis: ax, sg: Math.sign(rem), len: Math.abs(rem) });
+        cur[ax] = B[ax];
+      });
+      if (moves.length) pushRoute(moves);
     });
     out.sort((p, q) => q.score - p.score || p.len - q.len);
     return out.slice(0, 4);
@@ -10022,7 +10064,9 @@ class App {
     const off = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
     if (off.lengthSq() < 1e-8) off.set(1, 0.9, 1);
     off.normalize();
-    const d = Math.max(1.2, dist || 0);
+    // v115 — 가까이 확대해 둔 거리(0.08~1.2m)를 그대로 지킨다. 예전에는 1.2m 아래로는 못 가게
+    //  막아, 커서를 따라갈 때마다 1.2m 로 되돌려 확대가 풀렸다.
+    const d = Math.max(0.12, dist == null ? 1.2 : (Number(dist) || 0));
     const band = this.visibleBand();
     const r = band ? band.rect : this.renderer.domElement.getBoundingClientRect();
     const t = t1.clone();
@@ -10043,6 +10087,148 @@ class App {
       t0: this.controls.target.clone(), t1: t,
       start: performance.now(), dur: dur == null ? 420 : (typeof dur === 'number' ? dur : 420),
     };
+  }
+
+  // ── 가까이 확대·화면 이동 (v115) ───────────────────────────────────────
+  // 사용자 제보 `#43252`·`#43267`:
+  //  "처음에는 화면 이동이 잘 되다가 조금 지나면 이동이 느려지고 확대도 줄어드는데 이유가 뭐야?"
+  //  "이게 확대 다 된거야 / 동작 리셋하면 다시 되다가 또 느려져"
+  //  · 회전 중심(controls.target)은 줌·이동을 해도 그 자리에 남는다. 확대할수록 카메라-중심
+  //    거리가 줄어 1.2m(minDistance)에 닿으면 **확대가 완전히 멈추고**, 화면 이동은 그 거리에
+  //    비례(OrbitControls pan)해서 손가락을 끌어도 화면이 찔끔찔끔 움직였다.
+  //    '리셋'을 누르면 중심이 도면 가운데로 돌아가 거리가 벌어져 잠깐 풀리고, 다시 확대하면 반복.
+  //  · 이제 ① 상자(stepOrbit) 안에서 ② 중심을 **화면 가운데 물체 표면**으로 당기고(계속 파고들기)
+  //    ③ 아주 가까워도 화면 이동이 손가락을 따라오도록 속도를 보정한다.
+  stepOrbit() {
+    const c = this.controls;
+    const cam = this.camera;
+    if (!c || !cam) return;
+    const t0x = c.target.x, t0y = c.target.y, t0z = c.target.z;
+    c.update();
+    if (this.camAnim) return;      // 자동 카메라 이동 중에는 손대지 않는다
+    // ① 화면 이동(Pan) 속도 하한 — 이번 프레임에 평행이동한 만큼을 거리에 맞춰 키운다.
+    //    (회전은 중심을 건드리지 않고, 확대는 카메라만 움직이므로 이 차이는 '이동'에서만 생긴다)
+    const dx = c.target.x - t0x;
+    const dy = c.target.y - t0y;
+    const dz = c.target.z - t0z;
+    const dl = Math.hypot(dx, dy, dz);
+    if (dl > 1e-7) {
+      const d = cam.position.distanceTo(c.target);
+      const gain = Math.max(1, Math.min(this.panGainMax || 2.0, (this.panGainRef || 0.5) / Math.max(0.05, d)));
+      if (gain > 1.001) {
+        const k = gain - 1;
+        c.target.x += dx * k; c.target.y += dy * k; c.target.z += dz * k;
+        cam.position.x += dx * k; cam.position.y += dy * k; cam.position.z += dz * k;
+      }
+    }
+    // ② 중심을 물체 표면으로 — 허공 중심에 걸려 확대가 막히지 않게.
+    this.anchorOrbitTarget();
+  }
+
+  // 화면 가운데(카메라 → 중심 방향) 실제 물체까지의 거리를 재어, 중심을 그 표면에 앉힌다.
+  //  · 표면이 멀면 중심은 계속 카메라 앞 0.55m에 머물며 **파고들기**가 이어진다(빈 하늘·먼 배관).
+  //  · 표면이 가까워지면 중심이 표면에 앉고, 그때부터는 카메라만 표면 코앞(8cm)까지 다가간다.
+  //  · 표면을 이미 지나쳤으면(배관을 뚫고 들어갈 자리) 그 표면으로 당긴다.
+  anchorOrbitTarget() {
+    const c = this.controls;
+    const cam = this.camera;
+    if (!c || !cam || !this.root) return;
+    const near = this.nearTargetDist || 0.55;
+    const d = cam.position.distanceTo(c.target);
+    if (d >= near) return;
+    const dir = this.orbitDir || (this.orbitDir = new THREE.Vector3());
+    dir.subVectors(c.target, cam.position).normalize();
+    const hit = this.surfaceAhead(dir);
+    let p = null;
+    // ① 시선 앞 표면이 코앞(0.55m 안)이면 그 표면에 앉힌다.
+    if (hit && hit.dist <= near) p = hit.point;
+    // ② 시선 광선이 놓쳤으면 — 중심 **바로 옆(0.45m 안)**의 물체 표면으로 붙인다.
+    //   가는 배관은 중심에서 9cm만 벗어나도 광선이 빗나간다. 상자 기준으로 가까운 점을 찾아
+    //   중심을 그 관에 앉힌다 — 카메라는 안 움직이므로 화면은 그대로이고,
+    //   다음 확대는 그 관을 향해 들어가며, 화면 이동도 그 거리에 맞춰 따라온다.
+    if (!p) {
+      const nb = this.nearestObjectTo(c.target, 0.45);
+      if (nb) p = nb.point;
+    }
+    // ③ 중심이 표면을 지나쳐 있으면(배관을 뚫고 들어가려는 순간) 표면으로 당겨진다.
+    if (p) {
+      if (c.target.distanceTo(p) > 0.005) c.target.copy(p);
+      if (cam.position.distanceTo(c.target) < 0.08) c.target.copy(cam.position).addScaledVector(dir, 0.08);
+      return;
+    }
+    // ④ 앞이 트였으면 시선 방향으로 0.55m까지 **계속 전진** — 벽에 턱 막히지 않고 파고든다.
+    if (near > d + 0.005) c.target.copy(cam.position).addScaledVector(dir, near);
+  }
+
+  // root 자식(배관·장비)마다 월드 경계 상자 — 회전 중심을 가까운 물체에 붙일 때 쓴다.
+  //  rebuild(refreshScene) 때 root 가 통째로 새로 만들어지므로 그때만 다시 계산한다.
+  pickBoxes() {
+    if (this._pickBoxes && this._pickBoxes.root === this.root) return this._pickBoxes.list;
+    const list = [];
+    if (this.root) {
+      this.root.updateMatrixWorld(true);
+      this.root.children.forEach((ch) => {
+        const b = new THREE.Box3().setFromObject(ch);
+        if (!b.isEmpty()) list.push(b);
+      });
+    }
+    this._pickBoxes = { root: this.root, list };
+    return list;
+  }
+
+  // 점 p 에서 가장 가까운 배관·부속까지 — maxD 안에 있으면 { point, dist }
+  nearestObjectTo(p, maxD) {
+    const list = this.pickBoxes();
+    let best = null;
+    for (let i = 0; i < list.length; i += 1) {
+      const b = list[i];
+      const cx = Math.min(Math.max(p.x, b.min.x), b.max.x);
+      const cy = Math.min(Math.max(p.y, b.min.y), b.max.y);
+      const cz = Math.min(Math.max(p.z, b.min.z), b.max.z);
+      const dd = Math.hypot(cx - p.x, cy - p.y, cz - p.z);
+      if (dd <= maxD && (!best || dd < best.dist)) best = { dist: dd, point: { x: cx, y: cy, z: cz } };
+    }
+    return best;
+  }
+
+  // 화면 가운데(+미세 8방향)에서 가장 가까운 배관·부속 표면 — { point, dist } 또는 null.
+  //  화면 가운데 한 줄로만 찾으면 중심점이 배관에서 조금 벗어나 있을 때 아무것도 못 찾아
+  //  허공으로 계속 날아간다. 아주 좁은 원(0.8°·2°)으로 주변까지 훑어 가는 관도 놓치지 않는다.
+  surfaceAhead(dirCenter) {
+    const cam = this.camera;
+    const rc = this.orbitRay || (this.orbitRay = new THREE.Raycaster());
+    if (rc.camera !== cam) rc.camera = cam;
+    const right = this.orbitRight || (this.orbitRight = new THREE.Vector3());
+    const up = this.orbitUp || (this.orbitUp = new THREE.Vector3());
+    const d2 = this.orbitDir2 || (this.orbitDir2 = new THREE.Vector3());
+    const found = this.orbitHit || (this.orbitHit = { dist: 0, point: new THREE.Vector3() });
+    right.setFromMatrixColumn(cam.matrixWorld, 0).normalize();
+    up.setFromMatrixColumn(cam.matrixWorld, 1).normalize();
+    const tanHalf = Math.tan((cam.fov * Math.PI / 180) / 2);
+    // 가는 배관(반지름 3cm)은 조금만 벗어나도 광선이 빗나간다 — 화면 중심 둘레의
+    //  아주 작은 원(약 0.8°·2°)으로 8방향까지 훑어 눈앞의 관을 놓치지 않는다.
+    const ring = [
+      [0, 0],
+      [0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02],
+      [0.05, 0], [-0.05, 0], [0, 0.05], [0, -0.05],
+    ];
+    let best = null;
+    rc.near = 0;
+    rc.far = 60;
+    for (let i = 0; i < ring.length; i += 1) {
+      const a = ring[i][0] * tanHalf;
+      const b = ring[i][1] * tanHalf;
+      d2.copy(dirCenter).addScaledVector(right, a).addScaledVector(up, b).normalize();
+      rc.set(cam.position, d2);
+      const hits = rc.intersectObjects(this.root.children, true);
+      if (!hits.length) continue;
+      if (!best || hits[0].distance < best.dist) {
+        best = found;
+        best.dist = hits[0].distance;
+        best.point.copy(hits[0].point);
+      }
+    }
+    return best;
   }
 
   // 커서 주변(반경 m)에 그려진 배관·장비를 묶은 상자 — 따라갈 때 '보여 줄 범위'.
@@ -10299,9 +10485,74 @@ class App {
     try { this.handleCanvasTap(ev); } finally { this.fromCanvasTap = false; }
   }
 
+  // ── 톡 / 투톡 — 회전·확대의 중심 맞추기 (v115) ──────────────────────────
+  //  사용자 제보(#43252·#43267) 뒤: 확대한 군데서 배관을 돌려 보려면 **그 부속**이 중심이어야 한다.
+  //  · 톡 한 번 — 누른 자리를 회전·확대 중심으로 조용히 옮긴다(화면은 그대로, 보이는 그림이 안 움직인다).
+  //  · 투톡 — 같은 자리를 화면 가운데로 부드럽게 옮긴다(보는 방향·거리는 그대로).
+  pivotOnPoint(pt) {
+    if (!pt || !this.controls || !this.camera) return false;
+    if (!(Number.isFinite(pt.x) && Number.isFinite(pt.y) && Number.isFinite(pt.z))) return false;
+    const p = new THREE.Vector3(pt.x, pt.y, pt.z);
+    const dNew = this.camera.position.distanceTo(p);
+    const dOld = this.camera.position.distanceTo(this.controls.target);
+    // 코앞(8cm)·아주 먼 곳(보던 거리의 4배 밖)·지면 아래는 중심으로 쓰지 않는다.
+    //  (중심이 멀어지면 다음 확대·이동의 배율이 갑자기 커져 화면이 튄다)
+    if (!(dNew > 0.12) || dNew > Math.max(4, dOld * 4)) return false;
+    if (p.y < -0.01) p.y = 0;
+    if (this.controls.target.distanceTo(p) < 1e-3) return false;
+    this.controls.target.copy(p);
+    return true;
+  }
+
+  // 두 번 톡 — 누른 자리를 화면 가운데로. 잇기·그리기·다중 선택 같은 특수 모드에서는 쓰지 않는다.
+  tryDoubleTapCenter(ev) {
+    if (this.drawMode || this.multiMode || this.linkMode || this.aimPick) { this.lastTap = null; return false; }
+    const now = performance.now();
+    const prev = this.lastTap;
+    const same = !!prev && (now - prev.t) < 380
+      && Math.hypot(ev.clientX - prev.x, ev.clientY - prev.y) < 36;
+    this.lastTap = { t: now, x: ev.clientX, y: ev.clientY };
+    if (!same) return false;
+    this.lastTap = null;
+    const ray = this.raycastAt(ev);
+    const hit = this.firstPickHit(ray);
+    let p = null;
+    if (hit && hit.point) p = new THREE.Vector3(hit.point.x, hit.point.y, hit.point.z);
+    else {
+      const floor = ray.intersectObject(this.ground, false);
+      if (floor.length) p = floor[0].point.clone();
+    }
+    if (!p) return false;
+    if (p.y < 0) p.y = 0;
+    this.centerOnPoint(p, 300);
+    return true;
+  }
+
+  // 보는 방향(각도)과 거리는 그대로 두고, 회전 중심만 그 점으로 부드럽게 옮긴다.
+  centerOnPoint(p, dur) {
+    if (!p || !this.controls || !this.camera) return false;
+    const off = new THREE.Vector3().subVectors(this.camera.position, this.controls.target);
+    const d = off.length();
+    if (!(d > 1e-4)) return false;
+    if (this.controls.target.distanceTo(p) < 1e-3) return false;
+    const t1 = p.clone();
+    const p1 = t1.clone().add(off);
+    // 지면(0m) 아래로 내려가지 않게 — 카메라가 바닥 밑에서 보지 않게.
+    if (p1.y < 0.5) { const lift = 0.5 - p1.y; p1.y += lift; t1.y += lift; }
+    this.camAnim = {
+      p0: this.camera.position.clone(), p1,
+      t0: this.controls.target.clone(), t1,
+      start: performance.now(), dur: dur == null ? 300 : dur,
+    };
+    return true;
+  }
+
   handleCanvasTap(ev) {
     // 손 그리기 중에는 한 손가락 탭이 그리기 시작점이 된다 — 선택으로 새지 않게 한다.
     if (this.handMode) return;
+    // 👆👆 두 번 톡 — 누른 곳을 회전·확대의 중심으로 부드럽게 옮긴다 (v115).
+    //  배관·부속 코앞까지 파고들어 본 뒤 그 자리를 중심으로 돌려 보게 한다(화면 방향·거리는 그대로).
+    if (this.tryDoubleTapCenter(ev)) return;
     // 🎯 엘보 자동 조준 — 상대 배관 끝·접속구를 톡 찍으면 엘보를 그쪽으로 돌린다 (v114)
     if (this.aimPick) { if (this.tryAimAt(ev)) return; }
     // 🔗 잇기 모드 — 탭한 접속구(티·노즐·배관 끝)까지 커서에서 바로 배관을 연결한다.
@@ -10342,6 +10593,9 @@ class App {
         this.select('equipment', fl.id);
         return;
       }
+      // v115 — 톡 누른 그 자리를 회전·확대 중심으로 먼저 삼는다(화면은 그대로).
+      //  카메라 맞춤(focusSelectedInView)이 이 중심을 보고 거리·방향을 잡게 순서를 앞에 둔다.
+      if (firstHit.point) this.pivotOnPoint(firstHit.point);
       this.select(firstHit.kind, firstHit.id, firstHit.point);
       return;
     }
@@ -10419,7 +10673,7 @@ class App {
   loop() {
     this.renderer.setAnimationLoop(() => {
       this.updateCamAnim();
-      this.controls.update();
+      this.stepOrbit();          // v115 — 확대·화면 이동(가까이 붙어도 시원하게)
       this.updateCmdMarker();   // 커서 위치·크기·링 방향·표시 규칙을 매 프레임 화면 기준으로 유지
       this.updateAxisLabelScale();
       this.updateDims();

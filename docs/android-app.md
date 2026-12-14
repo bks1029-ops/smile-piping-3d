@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `26` · versionName `1.0.25`** (2026-12-14) |
+| 최신 버전 | **versionCode `27` · versionName `1.0.26`** (2026-12-14) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.25.apk` · `downloads/easypipe-v1.0.25.aab` |
+| 결과물 | `downloads/easypipe-v1.0.26.apk` · `downloads/easypipe-v1.0.26.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -85,6 +85,7 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.26** | **27** | 2026-12-14 | 9,604,687 B | ① **카메라 확대가 1.2m에서 막히던 문제** — 최소 거리 0.08m(80mm) ② **회전 중심을 물체 표면에 앉힘** — 앞이 트였으면 시선 방향으로 계속 파고들고, 배관을 뚫기 직전에 표면으로 당김 ③ **화면 이동(Pan) 속도 보정** — 0.5m 이하에서 최대 2배(8cm에서 손가락 120px→화면 99px) ④ **톡·투톡 중심 맞춤** ⑤ **`🔗 잇기` 원점(0,0) 튐** — 음수 좌표 경로가 원점 축 삼각대까지 날아가던 버그, 불필요한 꺾임 제거(L·U자) (웹 v115) |
 | **1.0.25** | **26** | 2026-12-14 | 9,589,807 B | ① **광고·구독** — 인쇄·내보내기·공유에 AdMob 보상형 광고(30분 무료) 또는 광고 제거 월정액(월 4,900원, Play Billing `easypipe_ad_free_monthly`) 게이트. APK가 5.8MB→9.5MB로 늘어난 것은 광고·결제 SDK 때문 ② **레듀샤 2차 관경 연동**(출구 밸브·배관까지 함께) ③ **엘보 각도 직접 입력·±5°/±1° 미세 회전·🎯 자동 조준**(임의 각도 곡관) ④ **`🔗 잇기` 정석 경로·엘보 자동 삽입·미리보기/다른 길** ⑤ **티 `분기구로 붙이기`** ⑥ **`연결된 것 모두` 10mm 정밀화** ⑦ **배관 색상 구분** ⑧ **메모(부속 메모·독립 말풍선)** (웹 v114) |
 | **1.0.24** | **25** | 2026-12-10 | 3D 접합부 3건 — ① 용접형 부속(엘보·티·레듀샤·캡) 끝면 안쪽 경계선 띠 + 배관·부속 원통 28각 통일(접합부 톱니 제거) ② 인라인 부속 조이스틱 방향 반영·막힌 접합면 건너뛰기(레듀샤가 배관 속으로 박히던 문제) ③ `🔗 연결된 것 모두` 정밀 판정(스쳐 지나가는 별개 계통 제외) (웹 v113) |
 | **1.0.23** | **24** | 2026-12-10 | 5,804,203 B | 2D **45° 엘보 벽선 X자 꼬임·수염** 수정 — 점별 단위 법선 오프셋(miter 4×rw 확대 제거) · 내접/역행/자기교차 시 miter 1점 · 접합면 벽점을 호 접선·유로 축에 맞춤 · 배관이 엘보를 관통하던 `trimPipeEndsToFaces` 수정(축 방향 최근접 면 하나) (웹 v112) |

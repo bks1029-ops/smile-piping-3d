@@ -144,8 +144,8 @@ def main():
     check('S5. 보상 후 무료 시간(30분) 저장', 'FREE_PASS_MS' in kt and 'KEY_AD_FREE_UNTIL' in kt, '')
     check('S5. 정기결제 확인(acknowledge)·복원(queryPurchases) 구현',
           'acknowledgePurchase' in kt and 'queryPurchasesAsync' in kt, '')
-    check('S6. 버전 versionCode 26 · versionName 1.0.25',
-          'versionCode = 26' in gradle and 'versionName = "1.0.25"' in gradle, '')
+    check('S6. 버전 versionCode 27 · versionName 1.0.26',
+          'versionCode = 27' in gradle and 'versionName = "1.0.26"' in gradle, '')
     gated = len(re.findall(r'gateOutput\(', mainjs))
     check('S7. 웹 게이트가 부르는 출력 경로 9곳 이상', gated >= 9, f'gateOutput {gated}곳')
     check('S7. 브리지 없으면(웹 브라우저) 그대로 통과', 'if (!isNativeApp()) { run(); return; }' in monetize, '')
@@ -163,7 +163,7 @@ def main():
         page = browser.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=2,
                                 is_mobile=True, has_touch=True)
         page.on('pageerror', lambda e: errs.append(str(e)))
-        page.goto(f'http://127.0.0.1:{PORT}/?v=114', wait_until='networkidle')
+        page.goto(f'http://127.0.0.1:{PORT}/?v=115', wait_until='networkidle')
         page.wait_for_function('window.__app && window.__app.state', timeout=30000)
         page.wait_for_timeout(700)
         if page.evaluate("() => !document.querySelector('#modalRoot').hidden"):
