@@ -20,19 +20,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=115';
-import { buildScene } from './builders.js?v=115';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=115';
-import { buildOBJ } from './obj.js?v=115';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=115';
-import { parseCommand, CMD_HELP } from './cmd.js?v=115';
-import { buildDimItems } from './dims.js?v=115';
-import { buildAiImageParts } from './zoom.js?v=115';
-import { TwoD } from './twod.js?v=115';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=115';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=115';
+} from './store.js?v=116';
+import { buildScene } from './builders.js?v=116';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=116';
+import { buildOBJ } from './obj.js?v=116';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=116';
+import { parseCommand, CMD_HELP } from './cmd.js?v=116';
+import { buildDimItems } from './dims.js?v=116';
+import { buildAiImageParts } from './zoom.js?v=116';
+import { TwoD } from './twod.js?v=116';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=116';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=116';
 // v114 — 광고·구독 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=115';
+import { gateOutput } from './monetize.js?v=116';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -5030,6 +5030,30 @@ class App {
       x: mv.axis === 'x' ? mv.sg : 0, y: mv.axis === 'y' ? mv.sg : 0, z: mv.axis === 'z' ? mv.sg : 0,
     });
     const dot = (u, v) => u.x * ((v && v.x) || 0) + u.y * ((v && v.y) || 0) + u.z * ((v && v.z) || 0);
+    const unitOf = (p, q) => {
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const dz = q.z - p.z;
+      const l = Math.hypot(dx, dy, dz) || 1;
+      return { x: dx / l, y: dy / l, z: dz / l };
+    };
+    // v116 — 도착 접속구에 방향이 있는 경우(티 분기구·엘보·노즐·플랜지·배관 끝)는 **마지막 진입
+    //  구간이 반드시 그 방향(endA = o.toDir)으로** 들어가야 한다. 사용자 제보(2026-12-14 22:22 캡처
+    //  + "길은 잘 찾고 좋은데 연결 못하네"): 티 분기구(+Y)와 **같은 높이**의 수평 배관 끝을 이으면
+    //  |B.y - A.y| < eps 라 Y 이동 후보가 아예 만들어지지 않아, 수평으로 직진해 분기구 **옆면**에
+    //  겹쳐 박혔다. 포트 바깥쪽(−endA)으로 진입 여유만큼 떨어진 사전 진입점 B_pre 를 두고
+    //  B_pre → B 를 정확히 endA 로 들어가는 후보를 함께 만든다.
+    //  · 여유는 엘보 두 개가 겹치지 않을 길이(face × 2.2, 최소 12cm) — 두 엘보가 앉을 자리를 남긴다.
+    const endVec = endA ? { x: endA.ax === 'x' ? endA.sg : 0, y: endA.ax === 'y' ? endA.sg : 0, z: endA.ax === 'z' ? endA.sg : 0 } : null;
+    const entryLen = Math.max(stub * 2.2, 0.12);
+    const Bpre = endA ? {
+      x: r3(B.x - endVec.x * entryLen),
+      y: r3(B.y - endVec.y * entryLen),
+      z: r3(B.z - endVec.z * entryLen),
+    } : null;
+    // 사전 진입점이 바닥(y < 0) 아래로 내려가야 하는 경우(아래를 향한 포트로 아래에서 올라가기)는
+    //  만들지 않는다 — 바닥을 뚫는 경로가 된다.
+    const preOk = !!(Bpre && Bpre.y >= -1e-6);
     const pushRoute = (moves) => {
       const pts = [{ ...A }];
       let cur = { ...A };
@@ -5049,21 +5073,53 @@ class App {
       const last = pts[pts.length - 1];
       if (Math.hypot(last.x - B.x, last.y - B.y, last.z - B.z) > 0.002) pts.push({ ...B });
       if (pts.length < 2) return;
-      const key = pts.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)},${p.z.toFixed(3)}`).join('|');
+      // v116 — 같은 방향으로 이어지는 중간 점은 하나로 합친다. 진입 여유 구간이 앞 이동과 같은
+      //  축·방향이면 꺾임 없는 점이 남아 배관이 두 토막 나고 엘보 판정이 흔들린다.
+      const P = [pts[0]];
+      for (let i = 1; i < pts.length - 1; i += 1) {
+        const u = unitOf(pts[i - 1], pts[i]);
+        const w = unitOf(pts[i], pts[i + 1]);
+        if (u.x * w.x + u.y * w.y + u.z * w.z > 0.9999) continue;
+        P.push(pts[i]);
+      }
+      P.push(pts[pts.length - 1]);
+      if (P.length < 2) return;
+      // 같은 축으로 되돌아가는(180°) 후보는 버린다 — 배관이 제 몸통을 덮어 그리는 길이다.
+      for (let i = 1; i < P.length - 1; i += 1) {
+        const u = unitOf(P[i - 1], P[i]);
+        const w = unitOf(P[i], P[i + 1]);
+        if (u.x * w.x + u.y * w.y + u.z * w.z < -0.9) return;
+      }
+      const key = P.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)},${p.z.toFixed(3)}`).join('|');
       if (seen.has(key)) return;
       seen.add(key);
-      const pe = this.pathElbows(pts, bore);
+      const pe = this.pathElbows(P, bore);
       let len = 0;
-      for (let i = 1; i < pts.length; i += 1) {
-        len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y, pts[i].z - pts[i - 1].z);
+      for (let i = 1; i < P.length; i += 1) {
+        len += Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y, P[i].z - P[i - 1].z);
       }
       // 점수 — 도착 방향이 대상 면 법선과 같은 쪽일수록, 꺾임이 적을수록, 짧을수록 좋다.
       let score = 0;
-      if (moves.length) {
-        const dirv = axisVec(moves[moves.length - 1]);
-        if (endA) score += 3 * dot(dirv, o.toDir);
+      const dirv = unitOf(P[P.length - 2], P[P.length - 1]);
+      let al = null;
+      if (endA) {
+        // v116 — 마지막 진입 구간이 접속구 방향(endA)과 **정확히 같아야** 한다. 옆면·등 뒤로
+        //  꽂히는 길(수직·반대)은 크게 깎아, 정면 진입 후보가 항상 1순위가 되게 한다.
+        al = dot(dirv, o.toDir);
+        score += al > 0.999 ? 5 : (al < -0.999 ? -20 : -8);
+        const lastSeg = Math.hypot(
+          P[P.length - 1].x - P[P.length - 2].x,
+          P[P.length - 1].y - P[P.length - 2].y,
+          P[P.length - 1].z - P[P.length - 2].z,
+        );
+        // 진입 구간이 엘보 하나 앉을 길이도 안 되면(20mm 진입 등) 방향만 맞는 척하는 길이다 —
+        //  위로 올라갔다가 내려오는 정식 진입(B_pre 경유)을 고르게 한다.
+        if (al > 0.999 && lastSeg < stub - 1e-6) score -= 6;
+      } else if (o.toDir) {
         // 대각 방향으로 들어가는 것도 어느 정도는 봐준다.
-        else if (o.toDir) score += dot(dirv, o.toDir);
+        score += dot(dirv, o.toDir);
+      }
+      if (moves.length) {
         // 시작 포트가 열린 쪽으로 먼저 나가는 길을 우선한다 — 단, 그 축으로 **대상 쪽으로
         //  실제 나아갈 때만**. 차이가 없는 축으로 짧게 나갔다 되돌아오는 꼬불이를 막는다(v115).
         const mv0 = moves[0];
@@ -5075,63 +5131,79 @@ class App {
       }
       score -= 0.35 * pe.elbows.length;
       score -= 0.02 * len;        // 방향·꺾임이 같으면 짧은 길 — 불필요하게 돌아가지 않게
-      out.push({ points: pts, runs: pe.runs, elbows: pe.elbows, len, score });
+      out.push({ points: P, runs: pe.runs, elbows: pe.elbows, len, score, al });
     };
-    // ① 첫 이동 — 시작 접속구가 열린 방향으로 빠져나간다(대상이 그 축 위에 있으면 끝까지).
-    const dA = { x: B.x - A.x, y: B.y - A.y, z: B.z - A.z };
-    const first = startA ? {
-      axis: startA.ax,
-      sg: startA.sg,
-      len: (Math.sign(dA[startA.ax]) === startA.sg && Math.abs(dA[startA.ax]) > eps)
-        ? Math.abs(dA[startA.ax]) : stub,
-    } : null;
-    // ② 남은 축들 — 순서를 모두 시도한다.
+    // 대상 T 까지의 직교 후보를 만든다.
+    //  · T = B (도착 접속구 그 자리) — 예전 그대로의 L·U자 후보
+    //  · T = B_pre (포트 바깥쪽 진입점) + tail(정확히 endA 로 B 까지) — 정면 진입 후보 (v116)
     const all = ['x', 'y', 'z'];
-    const rest = all.filter((a) => !first || a !== first.axis);
-    const perms = rest.length === 2 ? [[rest[0], rest[1]], [rest[1], rest[0]]]
-      : [[rest[0], rest[1], rest[2]], [rest[0], rest[2], rest[1]], [rest[1], rest[0], rest[2]],
-        [rest[1], rest[2], rest[0]], [rest[2], rest[0], rest[1]], [rest[2], rest[1], rest[0]]];
-    perms.forEach((order) => {
-      const moves = [];
-      const cur = { ...A };
-      if (first) {
-        moves.push(first);
-        cur[first.axis] = r3(cur[first.axis] + first.sg * first.len);
-      }
-      order.forEach((ax) => {
-        const rem = B[ax] - cur[ax];
-        if (Math.abs(rem) < eps) return;
-        moves.push({ axis: ax, sg: Math.sign(rem), len: Math.abs(rem) });
-        cur[ax] = B[ax];
-      });
-      // 첫 이동이 대상 반대쪽으로 나간 경우(시작 포트가 대상을 등지고 있어 어쩔 수 없이
-      // 빠져나간 경우) — 남은 그 축 차이를 마지막에 되돌아와 맞춘다. 이게 빠지면 마지막
-      // 점 보정이 **비스듬한 구간**을 만들어 배관이 엇나간다.
-      if (first) {
-        const rem = B[first.axis] - cur[first.axis];
-        if (Math.abs(rem) >= eps) {
-          moves.push({ axis: first.axis, sg: Math.sign(rem), len: Math.abs(rem) });
-          cur[first.axis] = B[first.axis];
+    const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    const emit = (T, tail) => {
+      // ① 첫 이동 — 시작 접속구가 열린 방향으로 빠져나간다(대상이 그 축 위에 있으면 끝까지).
+      const dT = { x: T.x - A.x, y: T.y - A.y, z: T.z - A.z };
+      const first = startA ? {
+        axis: startA.ax,
+        sg: startA.sg,
+        len: (Math.sign(dT[startA.ax]) === startA.sg && Math.abs(dT[startA.ax]) > eps)
+          ? Math.abs(dT[startA.ax]) : stub,
+      } : null;
+      // ② 남은 축들 — 순서를 모두 시도한다.
+      const rest = all.filter((a) => !first || a !== first.axis);
+      const perms = rest.length === 2 ? [[rest[0], rest[1]], [rest[1], rest[0]]]
+        : [[rest[0], rest[1], rest[2]], [rest[0], rest[2], rest[1]], [rest[1], rest[0], rest[2]],
+          [rest[1], rest[2], rest[0]], [rest[2], rest[0], rest[1]], [rest[2], rest[1], rest[0]]];
+      perms.forEach((order) => {
+        const moves = [];
+        const cur = { ...A };
+        if (first) {
+          moves.push(first);
+          cur[first.axis] = r3(cur[first.axis] + first.sg * first.len);
         }
-      }
-      pushRoute(moves);
-    });
-    // ③ 포트 방향을 강제하지 않는 **직관적인 L·U자** — 실제로 차이가 있는 축만 움직인다.
-    //  (차이가 없는 축으로 짧게 나갔다 오는 꼬불이 없이 두 점 사이를 바로 잇는다)
-    [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].forEach((idx) => {
-      const moves = [];
-      const cur = { ...A };
-      idx.forEach((i) => {
-        const ax = all[i];
-        const rem = B[ax] - cur[ax];
-        if (Math.abs(rem) < eps) return;
-        moves.push({ axis: ax, sg: Math.sign(rem), len: Math.abs(rem) });
-        cur[ax] = B[ax];
+        order.forEach((ax) => {
+          const rem = T[ax] - cur[ax];
+          if (Math.abs(rem) < eps) return;
+          moves.push({ axis: ax, sg: Math.sign(rem), len: Math.abs(rem) });
+          cur[ax] = T[ax];
+        });
+        // 첫 이동이 대상 반대쪽으로 나간 경우(시작 포트가 대상을 등지고 있어 어쩔 수 없이
+        // 빠져나간 경우) — 남은 그 축 차이를 마지막에 되돌아와 맞춘다. 이게 빠지면 마지막
+        // 점 보정이 **비스듬한 구간**을 만들어 배관이 엇나간다.
+        if (first) {
+          const rem = T[first.axis] - cur[first.axis];
+          if (Math.abs(rem) >= eps) {
+            moves.push({ axis: first.axis, sg: Math.sign(rem), len: Math.abs(rem) });
+            cur[first.axis] = T[first.axis];
+          }
+        }
+        if (tail) moves.push(tail);
+        pushRoute(moves);
       });
-      if (moves.length) pushRoute(moves);
-    });
-    out.sort((p, q) => q.score - p.score || p.len - q.len);
-    return out.slice(0, 4);
+      // ③ 포트 방향을 강제하지 않는 **직관적인 L·U자** — 실제로 차이가 있는 축만 움직인다.
+      //  (차이가 없는 축으로 짧게 나갔다 오는 꼬불이 없이 두 점 사이를 바로 잇는다)
+      ORDERS.forEach((idx) => {
+        const moves = [];
+        const cur = { ...A };
+        idx.forEach((i) => {
+          const ax = all[i];
+          const rem = T[ax] - cur[ax];
+          if (Math.abs(rem) < eps) return;
+          moves.push({ axis: ax, sg: Math.sign(rem), len: Math.abs(rem) });
+          cur[ax] = T[ax];
+        });
+        if (!moves.length && !tail) return;
+        if (tail) moves.push(tail);
+        pushRoute(moves);
+      });
+    };
+    emit(B, null);
+    // ④ 정면 진입 — 사전 진입점 B_pre 를 거쳐 B_pre → B 를 정확히 endA 방향으로 들어간다 (v116).
+    if (preOk) emit(Bpre, { axis: endA.ax, sg: endA.sg, len: entryLen });
+    // 정면 진입 후보가 하나라도 있으면 그것만 남긴다 — 옆면으로 꽂히는 길을 '🔀 다른 길'로
+    //  골라 다시 같은 문제를 만드는 일을 막는다 (정면 진입이 아예 불가능한 형상이면 그대로 둔다).
+    const aligned = endA ? out.filter((c) => c.al !== null && c.al > 0.99) : [];
+    const pool = aligned.length ? aligned : out;
+    pool.sort((p, q) => q.score - p.score || p.len - q.len);
+    return pool.slice(0, 4);
   }
 
   tryLinkAt(ev) {
