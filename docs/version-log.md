@@ -73,6 +73,14 @@
   verify-v114-paywall 38/38 · _e2e-v112 6/6 · 콘솔 오류 0.
 - 스크린샷: `/workspace/shots-v116/` — 미리보기 점선, 확정 후 엘보 연결, 30cm 넓은 간격, 정면 직선, 엘보 포트, 모바일.
 
+### 배포·라이브 확인
+- `downloads/easypipe-v1.0.27.apk` 9,609,207 B · MD5 `be719a31ba4573890df3b416b4020cbf` · **v2 서명** · versionCode 28 / 1.0.27
+  · `downloads/easypipe-v1.0.27.aab` 7,283,234 B. APK `assets/js/main.js` 에 v116 코드 포함 확인.
+- `tools/verify-download.py` **114/114 PASS** (로컬 6종 + 라이브).
+- `tools/verify-v116-live.py` **10/10 PASS** — 라이브 `?v=116` 에서 같은 형상: 경로 `(−0.12, 0.964) → (−0.12, 1.132) →
+  (0, 1.132) → (0, 0.964)` · 분기구 접합면 0mm · 엘보 2개 · 콘솔 오류 0, `version.json` 1.0.27/v116/APK 경로.
+- 라이브 HTTP 200: `?v=116` · `download.html` · `downloads/easypipe-v1.0.27.apk` (9,609,207 B) · `version.json`.
+
 ## v115 (2026-12-14) · 앱 v1.0.26 — 카메라 확대·이동(코앞 8cm까지) / 🔗 잇기 원점 튐
 
 ### 사용자 제보

@@ -24,6 +24,9 @@
 - **빌드** `downloads/easypipe-v1.0.27.apk` (9,609,207 B · MD5 `be719a31ba4573890df3b416b4020cbf` · v2 서명 ·
   versionCode 28/1.0.27) · `downloads/easypipe-v1.0.27.aab` (7,283,234 B). APK `assets/js/main.js` 에 v116 코드 포함 확인.
 - **스크린샷** `/workspace/shots-v116/`.
+- **배포** 라이브 `?v=116` · `download.html` · `downloads/easypipe-v1.0.27.apk`(9,609,207 B) 모두 HTTP 200.
+  `tools/verify-v116-live.py` **10/10 PASS** — 라이브에서 같은 형상 경로 4점·분기구 접합면 0mm·엘보 2개·콘솔 오류 0.
+  `tools/verify-download.py` **114/114 PASS**. Play Console 업로드는 하지 않고 파일만 준비(`downloads/easypipe-v1.0.27.aab`).
 
 ## 완료 — v115 (2026-12-14) · v1.0.26 — 카메라 확대·이동(코앞 8cm까지) · 🔗 잇기 원점(0,0) 튐
 
