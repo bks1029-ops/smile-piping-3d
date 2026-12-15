@@ -649,10 +649,17 @@ class App {
     this.controls.maxPolarAngle = Math.PI * 0.495;
     this.controls.screenSpacePanning = true;
     this.controls.zoomSpeed = 0.9;
+    // v117 — 두 손가락 화면 이동(Pan) 기본 속도 1.0 → 1.6.
+    //  사용자 제보(2026-12-15): "좌우 위아래는 팍팍 잘 돌아가는데 조금 확대하고 화면을 다른쪽으로
+    //  움직이려고 두손가락으로 밀면 너무 느리게 움직여서 한참 밀어야 돼".
+    //  기본 panSpeed 가 회전(rotateSpeed 1.0)보다 낮지 않은데도, 확대할수록 카메라-중심 거리에
+    //  비례해 줄어드는 체감 속도가 문제였다 → 기본값을 올리고 아래 panGain 보정을 넓힌다.
+    this.controls.panSpeed = 1.6;
     // v115 — 가까이 붙었을 때 중심을 물체 표면으로 옮기고(stepOrbit) 이동 속도를 보정하는 기준값.
+    //  v117 — 보정 시작 0.5m → 2.0m(조금만 확대해도 바로), 최대 2배 → 4.5배.
     this.nearTargetDist = 0.55;   // 이보다 가까워지면 중심을 화면 가운데 물체 표면으로 당긴다
-    this.panGainRef = 0.5;        // 이 거리보다 가까우면 화면 이동을 조금(최대 panGainMax 배) 보정
-    this.panGainMax = 2.0;
+    this.panGainRef = 2.0;        // 이 거리보다 가까우면 화면 이동을 조금(최대 panGainMax 배) 보정
+    this.panGainMax = 4.5;
     this.controls.update();
 
     // 환경광 (금속 재질 반사)
@@ -10186,7 +10193,7 @@ class App {
     const dl = Math.hypot(dx, dy, dz);
     if (dl > 1e-7) {
       const d = cam.position.distanceTo(c.target);
-      const gain = Math.max(1, Math.min(this.panGainMax || 2.0, (this.panGainRef || 0.5) / Math.max(0.05, d)));
+      const gain = Math.max(1, Math.min(this.panGainMax || 4.5, (this.panGainRef || 2.0) / Math.max(0.05, d)));
       if (gain > 1.001) {
         const k = gain - 1;
         c.target.x += dx * k; c.target.y += dy * k; c.target.z += dz * k;
