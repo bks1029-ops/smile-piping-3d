@@ -547,27 +547,34 @@ def main():
         check('그 뒤 일반 배관으로 옮기면 용접으로 복귀', s5['back'] == 'none', str(s5['back']))
 
         # ── ⑧ 파일·버전
-        print('\n# ⑧ 파일·버전 — v118 · 1.0.29 · versionCode 30')
+        #  v119 부터 — 이 절은 **version.json 을 정본**으로 본다(verify-download.py 와 같은 원칙).
+        #  버전이 올라가도 이 과거 회귀가 그대로 돌게 하려는 것이고, 보는 것은
+        #  "version.json·index.html·js 캐시버스터·download.html 이 서로 같은 버전을 가리키는가"다.
+        print('\n# ⑧ 파일·버전 — version.json 정본과 index/js/download.html 일치')
         vj = json.loads(page.request.get(f'http://127.0.0.1:{PORT}/version.json').text())
-        check('version.json — webVersion v118', vj.get('webVersion') == 'v118', str(vj.get('webVersion')))
-        check('version.json — versionName 1.0.29', vj.get('versionName') == '1.0.29', str(vj.get('versionName')))
-        check('version.json — versionCode 30', vj.get('versionCode') == 30, str(vj.get('versionCode')))
-        check('version.json — APK/AAB 경로 v1.0.29',
-              vj.get('apk') == 'downloads/easypipe-v1.0.29.apk' and vj.get('aab') == 'downloads/easypipe-v1.0.29.aab',
+        web = str(vj.get('webVersion'))
+        num = web.lstrip('v')
+        ver = str(vj.get('versionName'))
+        print(f"  version.json — {web} · {ver} · versionCode {vj.get('versionCode')}")
+        check('version.json — webVersion 표기(v숫자)', re.fullmatch(r'v\d+', web) is not None, web)
+        check('version.json — versionCode 가 정수 30 이상',
+              isinstance(vj.get('versionCode'), int) and vj['versionCode'] >= 30, str(vj.get('versionCode')))
+        check('version.json — APK/AAB 경로가 versionName 과 일치',
+              vj.get('apk') == f'downloads/easypipe-v{ver}.apk' and vj.get('aab') == f'downloads/easypipe-v{ver}.aab',
               f"{vj.get('apk')} · {vj.get('aab')}")
         idx = page.request.get(f'http://127.0.0.1:{PORT}/index.html').text()
-        check('index.html — main.js?v=118', 'js/main.js?v=118' in idx, 'main.js')
-        check('index.html — style.css?v=118', 'css/style.css?v=118' in idx, 'style.css')
+        check(f'index.html — main.js?v={num}', f'js/main.js?v={num}' in idx, 'main.js')
+        check(f'index.html — style.css?v={num}', f'css/style.css?v={num}' in idx, 'style.css')
         bad = []
         for f in ('main', 'builders', 'store', 'cmd', 'dxf', 'fusion', 'twod'):
             src = page.request.get(f'http://127.0.0.1:{PORT}/js/{f}.js').text()
             for v in set(re.findall(r'\?v=(\d+)', src)):
-                if v != '118':
+                if v != num:
                     bad.append(f'{f}.js → v{v}')
-        check('js — 모든 모듈 import 캐시버스터 ?v=118', not bad, json.dumps(bad[:5], ensure_ascii=False))
+        check(f'js — 모든 모듈 import 캐시버스터 ?v={num}', not bad, json.dumps(bad[:5], ensure_ascii=False))
         dl = page.request.get(f'http://127.0.0.1:{PORT}/download.html').text()
-        check('download.html — APK 직링크 easypipe-v1.0.29.apk', 'easypipe-v1.0.29.apk' in dl, 'APK 링크')
-        check('download.html — 최신 v1.0.29 표기', '최신 v1.0.29' in dl, '메타 줄')
+        check(f'download.html — APK 직링크 easypipe-v{ver}.apk', f'easypipe-v{ver}.apk' in dl, 'APK 링크')
+        check(f'download.html — 최신 v{ver} 표기', f'최신 v{ver}' in dl, '메타 줄')
 
         # ── ⑨ 모바일
         print('\n# ⑨ 모바일 390×844 — 같은 띠·같은 접합선')

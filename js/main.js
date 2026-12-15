@@ -20,19 +20,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=118';
-import { buildScene } from './builders.js?v=118';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=118';
-import { buildOBJ } from './obj.js?v=118';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=118';
-import { parseCommand, CMD_HELP } from './cmd.js?v=118';
-import { buildDimItems } from './dims.js?v=118';
-import { buildAiImageParts } from './zoom.js?v=118';
-import { TwoD } from './twod.js?v=118';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=118';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=118';
+} from './store.js?v=119';
+import { buildScene } from './builders.js?v=119';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=119';
+import { buildOBJ } from './obj.js?v=119';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=119';
+import { parseCommand, CMD_HELP } from './cmd.js?v=119';
+import { buildDimItems } from './dims.js?v=119';
+import { buildAiImageParts } from './zoom.js?v=119';
+import { TwoD } from './twod.js?v=119';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=119';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=119';
 // v114 — 광고·구독 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=118';
+import { gateOutput } from './monetize.js?v=119';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -9151,19 +9151,41 @@ class App {
         // 양쪽 4mm씩 살짝 물리게 놓아 접합면에 실금 같은 틈이 보이지 않게 한다.
         const ov = len > 0 ? Math.min(0.004, len * 0.15) : 0;
         const half = len > 0 ? len / 2 - ov : 0;
-        spec.x = r3(cursor.x + (axis === 'x' ? sign * half : 0));
-        spec.y = ON_FLOOR_TYPES.has(op.type) ? 0 : Math.max(0, r3(cursor.y + (axis === 'y' ? sign * half : 0)));
-        spec.z = r3(cursor.z + (axis === 'z' ? sign * half : 0));
+        // 놓는 방향은 putEquip 이 실제로 쓴 진행 벡터(spec.dir)를 그대로 따른다 (v119).
+        //  45° 경사 배관 끝에서는 부속의 기울기만 45°이고 자리·커서는 대각선으로 전진해야
+        //  입구 접합면이 배관 끝에 맞물린다. 예전에는 위치·커서를 직교 axis 한 축으로만
+        //  옮겨, 티가 45°로 기울어진 채 수평으로 비껴 앉아 배관에서 떨어져 보였다
+        //  (사용자 2026-12-15 `34406` "45도에 티를 그리니까 이렇게 그려지네").
+        const dvDir = (() => {
+          if (Array.isArray(spec.dir)) {
+            const dx = Number(spec.dir[0]) || 0;
+            const dy = Number(spec.dir[1]) || 0;
+            const dz = Number(spec.dir[2]) || 0;
+            const dl = Math.hypot(dx, dy, dz);
+            if (dl > 1e-6) return { x: dx / dl, y: dy / dl, z: dz / dl };
+          }
+          return {
+            x: axis === 'x' ? sign : 0,
+            y: axis === 'y' ? sign : 0,
+            z: axis === 'z' ? sign : 0,
+          };
+        })();
+        spec.x = r3(cursor.x + dvDir.x * half);
+        spec.y = ON_FLOOR_TYPES.has(op.type) ? 0 : Math.max(0, r3(cursor.y + dvDir.y * half));
+        spec.z = r3(cursor.z + dvDir.z * half);
         // Y자 스트레이너 — 커서(붙는 자리)가 펌프 흡입(IN) 노즐이면 Y 바스켓을 펌프 쪽으로 (v92)
         if (op.type === 'yvalve' && this.autoStrainerFlow(spec, { x: cursor.x, y: cursor.y, z: cursor.z })) {
           notes.push('Y가지 펌프(하류) 쪽으로');
         }
         if (inline) {
           cursor = put({
-            x: cursor.x + (axis === 'x' ? sign * (len - ov * 2) : 0),
-            y: cursor.y + (axis === 'y' ? sign * (len - ov * 2) : 0),
-            z: cursor.z + (axis === 'z' ? sign * (len - ov * 2) : 0),
+            x: r3(cursor.x + dvDir.x * (len - ov * 2)),
+            y: Math.max(0, r3(cursor.y + dvDir.y * (len - ov * 2))),
+            z: r3(cursor.z + dvDir.z * (len - ov * 2)),
           });
+          // 부속을 지나온 방향을 그대로 남겨, 뒤에 이어지는 배관·부속도 45° 방향을 잃지 않게 한다.
+          prevDir = { x: dvDir.x, y: dvDir.y, z: dvDir.z };
+          this.lastDirV = { ...prevDir };
         }
         // 레듀샤는 2차 관경으로 커서 관경을 바꿔, 이어지는 배관이 작은 관경으로 나가게 한다.
         if (op.type === 'reducer' && op.size2 && BORES[op.size2]) {
