@@ -28,8 +28,10 @@
   versionCode 30/1.0.29) · `downloads/easypipe-v1.0.29.aab` (7,285,220 B). APK `assets` 에 `?v=118`·`flangeEdge`·
   `R * 1.002`·단조 복귀·45° 수정 포함 확인.
 - **스크린샷** `/workspace/shots-v118/`.
-- **배포** 라이브 `?v=118` · `download.html` · `downloads/easypipe-v1.0.29.apk` 모두 HTTP 200(아래 라이브 결과).
-  Play Console 업로드 없이 파일만 준비.
+- **배포** 라이브 `?v=118` · `download.html` · `downloads/easypipe-v1.0.29.apk` 모두 HTTP 200.
+  `tools/verify-v118-live.py` **32/32 PASS** — 라이브에서 판 2 · 띠 4(반지름 0.077655·높이 2.2mm·40각·뚜껑없음·`#1f252b`),
+  접합면 픽셀 5,973px(197 → 79), 45° 엘보 → 49.5mm·(0.7071,0.7071,0)·엘보45 1개, 단조 밸브 → 일반 배관 복귀 `none`·
+  조이스틱 `선택안함`, 콘솔 오류 0. `tools/verify-download.py` **114/114 PASS**. Play Console 업로드 없이 파일만 준비.
 
 ## 완료 — v117 (2026-12-15) · v1.0.28 — 확대 상태에서 두 손가락 화면 이동(Pan) 속도
 
