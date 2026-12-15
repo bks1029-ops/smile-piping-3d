@@ -24,7 +24,8 @@
   `panSpeed = 1.6`·`panGainRef = 2.0`·`panGainMax = 4.5` 포함 확인.
 - **스크린샷** `/workspace/shots-v117/`.
 - **배포** 라이브 `?v=117` · `download.html` · `downloads/easypipe-v1.0.28.apk` 모두 HTTP 200.
-  `tools/verify-v117-live.py` **/** PASS · `tools/verify-download.py` **/** PASS. Play Console 업로드 없이 파일만 준비.
+  `tools/verify-v117-live.py` **14/14 PASS** — 라이브 `?v=117` 에서 `panSpeed 1.6`·팬 보정 1.333/4.000/4.500배,
+  손가락 100px → 화면 155.3px, 콘솔 오류 0. `tools/verify-download.py` **114/114 PASS**. Play Console 업로드 없이 파일만 준비.
 
 ## 완료 — v116 (2026-12-14) · v1.0.27 — 🔗 잇기: 티 분기구(+Y) 정면 진입 ("길은 잘 찾고 좋은데 연결 못하네")
 

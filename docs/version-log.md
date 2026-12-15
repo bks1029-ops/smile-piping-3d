@@ -72,7 +72,8 @@
 - `downloads/easypipe-v1.0.28.apk` 9,609,895 B · MD5 `8815cedb9090b843b84048eab1a2a9cb` · **v2 서명** · versionCode 29 / 1.0.28
   · `downloads/easypipe-v1.0.28.aab` 7,283,507 B. APK `assets` 에 `?v=117`·`panSpeed = 1.6`·`panGainRef = 2.0`·`panGainMax = 4.5` 포함 확인.
 - `download.html` 최신 v1.0.28(2026.12.15) · APK 직링크 `./downloads/easypipe-v1.0.28.apk`.
-- `tools/verify-download.py` **/ PASS** · `tools/verify-v117-live.py` **/** PASS — 라이브 `?v=117` 에서 같은 측정.
+- `tools/verify-download.py` **114/114 PASS**(로컬 6종 + 라이브) · `tools/verify-v117-live.py` **14/14 PASS** — 라이브 `?v=117` 에서
+  `panSpeed 1.6`·`2.0/4.5`·팬 보정 1.333/4.000/4.500배, 손가락 100px → 화면 155.3px, 콘솔 오류 0.
 
 ## v116 (2026-12-14) · 앱 v1.0.27 — 🔗 잇기: 티 분기구(+Y) 정면 진입
 
