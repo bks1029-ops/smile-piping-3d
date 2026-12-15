@@ -143,17 +143,14 @@ def main():
 
         # ── D. 45° 엘보 → 길이만 50 — 출구 방향으로 직진(엘보 추가 없음)
         page.evaluate("""() => { const a = window.__app;
-          a.__reset2 && a.__reset2();
           a.state.equipment.length = 0; a.state.pipes.length = 0;
           a.pending = null; a.diag45 = false; a.lastDirV = null;
           a.cmdCursor = { x: -0.6, y: 0.6, z: 0 }; a.cmdAxis = 'x'; a.cmdSign = 1;
           a.rebuild();
           a.runCommandLine('80a 오른쪽 600');
           a.runCommandLine('45엘보');
-          a.runCommandLine('50');
-          a.setConn ? 0 : 0; }""")
+          a.runCommandLine('50'); }""")
         page.evaluate("""() => { const a = window.__app;
-          const e = a.state.equipment[0];
           a.camAnim = null;
           a.camera.position.set(-0.55, 1.35, 1.05);
           a.controls.target.set(0.05, 0.72, 0);
