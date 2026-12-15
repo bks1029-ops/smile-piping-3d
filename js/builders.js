@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims } from './store.js?v=116';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims } from './store.js?v=118';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -92,9 +92,13 @@ function flangeGeo(R, boreR, T, b) {
 // v71 전수 검증(모든 판 월드 외경 = flangeOd(bore))이 장면을 훑어 확인하는 데 쓴다.
 function flangeMesh(parent, pos, dir, R, boreR, T, material, bore) {
   const b = flangeBolts(R);
+  const nd = dir.clone().normalize();
+  const qAxis = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), nd);
+  // 판 몸(원기둥 계열)은 Y축으로 서 있으므로 판 축(+Z)에 맞춰 눕힌다.
+  const qCyl = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
   const mesh = new THREE.Mesh(flangeGeo(R, boreR, T, b), material || MAT('#9aa3ab', 0.4, 0.85));
   mesh.position.copy(pos);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.clone().normalize());
+  mesh.quaternion.copy(qAxis);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   mesh.userData.flange = { R, boreR, T, bore: bore || null, metres: true };
@@ -106,10 +110,31 @@ function flangeMesh(parent, pos, dir, R, boreR, T, material, bore) {
     FLANGE_DARK(),
   );
   plug.position.copy(mesh.position);
-  plug.quaternion.copy(mesh.quaternion)
-    .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+  plug.quaternion.copy(qAxis).multiply(qCyl);
   plug.receiveShadow = true;
   parent.add(plug);
+  // 접합 경계선(v118) — 판 **앞뒤 모서리 끝**에 얇고 어두운 띠를 하나씩 두른다.
+  //  · 두 판이 면 대 면으로 딱 붙으면(플랜지 2장·밸브 자기 플랜지+배관 플랜지) 같은 은색이 이어져
+  //    **한 장처럼** 보였다(2026-12-15 사용자 "플렌지 두장인데 하나처럼 보인다" ·
+  //    "밸브에 플렌지써도 플렌지가 딱붙어서 하나처럼 보여").
+  //  · 판 밖으로 튀어나온 링·보스를 다시 두지 않고(그건 예전에 '하키 퍽'으로 보였다),
+  //    **모서리 바로 안쪽**에 앉는 좁은 어두운 띠**만** 둔다 — 맞닿은 두 판 사이가 가스켓 틈·
+  //    모따기 경계처럼 한 줄로 어둡게 남아 '두 장'으로 읽힌다.
+  //  · 반지름 R × 1.002(0.03~0.4mm)라 판 표면에 묻히지 않고, 뚜껑 없는 띠(openEnded)라
+  //    맞닿은 판의 끝면과 같은 평면에서 깨지지 않는다.
+  //  · 판 자체 치수(userData.flange 의 R·boreR·T, flangeGeo)는 손대지 않는다 — v71 전수 검증 그대로.
+  const edgeT = Math.min(0.0022, Math.max(0.0012, T * 0.14));
+  const edgeGeo = G(`fedge|${R.toFixed(4)}|${edgeT.toFixed(4)}`,
+    () => new THREE.CylinderGeometry(R * 1.002, R * 1.002, edgeT, 40, 1, true));
+  [1, -1].forEach((sg) => {
+    const band = new THREE.Mesh(edgeGeo, MAT('#1f252b', 0.85, 0.1));
+    band.position.copy(mesh.position).addScaledVector(nd, sg * (T / 2 - edgeT / 2));
+    band.quaternion.copy(qAxis).multiply(qCyl);
+    band.castShadow = false;
+    band.receiveShadow = true;
+    band.userData.flangeEdge = { R: +R.toFixed(4), T: +T.toFixed(4), edgeT: +edgeT.toFixed(4), side: sg };  // 검증용
+    parent.add(band);
+  });
   return mesh;
 }
 

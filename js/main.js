@@ -20,19 +20,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=116';
-import { buildScene } from './builders.js?v=116';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=116';
-import { buildOBJ } from './obj.js?v=116';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=116';
-import { parseCommand, CMD_HELP } from './cmd.js?v=116';
-import { buildDimItems } from './dims.js?v=116';
-import { buildAiImageParts } from './zoom.js?v=116';
-import { TwoD } from './twod.js?v=116';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=116';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=116';
+} from './store.js?v=118';
+import { buildScene } from './builders.js?v=118';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=118';
+import { buildOBJ } from './obj.js?v=118';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=118';
+import { parseCommand, CMD_HELP } from './cmd.js?v=118';
+import { buildDimItems } from './dims.js?v=118';
+import { buildAiImageParts } from './zoom.js?v=118';
+import { TwoD } from './twod.js?v=118';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=118';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=118';
 // v114 — 광고·구독 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=116';
+import { gateOutput } from './monetize.js?v=118';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -2657,7 +2657,15 @@ class App {
     this.setCmdBore(n.bore, true);
     // 소켓(니쁠) 노즐에서 이어 그리면 연결 방식도 **단조(소켓/나사)** 로 이어받는다 (v94).
     // 예전에는 조이스틱이 '플랜지'로 남아 소켓 노즐에 플랜지형 볼밸브가 달렸다(사용자 `32735`).
-    if (n.conn === 'socket' && connOf({ conn: this.cmdConn }) !== 'forged') this.setCmdConn('forged', true);
+    // 반대로 **플랜지 노즐**로 옮겨 오면 — 앞서 단조 부속에서 단조로 잠겨 있었더라도 — 기본
+    // '선택안함(용접타입)'으로 되돌린다 (v118). 안 그러면 단조 밸브를 그린 뒤 다른 곳 노즐에
+    // 이어 그리는 엘보·배관까지 소켓 보스(단조형)로 나온다(사용자 `44022`·`44036`
+    // "다른 곳에 단조타입 밸브를 그리고 여기 엘보45도를 그리니까 단조타입으로 그려지네").
+    if (n.conn === 'socket') {
+      if (connOf({ conn: this.cmdConn }) !== 'forged') this.setCmdConn('forged', true);
+    } else if (connOf({ conn: this.cmdConn }) === 'forged') {
+      this.setCmdConn('none', true);
+    }
     this.setCmdCursor({ x: n.tip.x, y: Math.max(0, n.tip.y), z: n.tip.z }, true);
     return n;
   }
@@ -2701,6 +2709,9 @@ class App {
       const single = spec.type === 'nipple' || spec.type === 'union';
       if ((single || spec.conn === 'forged') && connOf({ conn: this.cmdConn }) !== 'forged') {
         this.setCmdConn('forged', true);
+      } else if (!single && spec.conn !== 'forged' && connOf({ conn: this.cmdConn }) === 'forged') {
+        // 플랜지·용접 부속에서 이어 그리면 단조를 풀고 기본(용접타입)으로 되돌린다 (v118).
+        this.setCmdConn('none', true);
       }
     }
     if (Array.isArray(spec.points) && spec.points.length) {
@@ -2721,6 +2732,8 @@ class App {
       // 배관은 그 배관 관경을 그대로 이어받는다 — 조이스틱·명령·📍 여기서 모두 같은 값.
       this.setCmdBore(this.aimBoreOf(spec), true);
       if (MATERIALS[spec.material]) this.cmdMaterial = spec.material;
+      // 단조가 아닌 배관(기본·플랜지)으로 옮겨 오면 단조를 풀고 기본(용접타입)으로 되돌린다 (v118).
+      if (spec.conn !== 'forged' && connOf({ conn: this.cmdConn }) === 'forged') this.setCmdConn('none', true);
       this.setCmdCursor({ x: p.x, y: p.y, z: p.z }, true);
       return;
     }
@@ -2728,7 +2741,12 @@ class App {
     const noz = this.equipAimNozzle(spec);
     if (noz) { this.aimAtNozzle(noz); return; }
     const h = this.headingFromRot(spec.rot);
-    const dv = Array.isArray(spec.dir) ? spec.dir : (spec.axis === 'y' ? [0, 1, 0] : null);
+    // 45°·임의 각 엘보는 출구 다리 방향(outDir)이 실제로 이어 그릴 방향이다 (v118).
+    // 예전에는 dir이 없어 rot 기준 90° 축으로 붙여, 45° 엘보에서 이어 그리면 엘보를
+    // 한 번 더 꺾어 다른 방향으로 나갔다(사용자 `44055`·`44078`).
+    const dv = Array.isArray(spec.dir) ? spec.dir
+      : (Array.isArray(spec.outDir) && spec.outDir.length === 3 ? spec.outDir
+        : (spec.axis === 'y' ? [0, 1, 0] : null));
     if (dv && Math.hypot(dv[0], dv[1], dv[2]) > 1e-6) {
       // 배관 축 방향을 그대로 이어받는다 — 수직·경사 배관 끝에서도 같은 방향으로 계속 간다.
       const l = Math.hypot(dv[0], dv[1], dv[2]);
@@ -8830,13 +8848,30 @@ class App {
           sign = v[axis] < 0 ? -1 : 1;
           rot = this.cmdRotFor(axis, sign);
         } else {
-          const m = op.world
-            ? { axis: op.axis || axis, sign: (op.sign || 1) < 0 ? -1 : 1 }
-            : (op.axis ? this.dirToWorld(op.axis, op.sign) : { axis, sign });
-          axis = m.axis;
-          sign = m.sign < 0 ? -1 : 1;
-          rot = this.cmdRotFor(axis, sign);
-          v = { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 };
+          // 방향을 지정하지 않은 길이 명령(`50`) — 직전 구간이 45° 경사(비축)면 **그 방향 그대로**
+          // 직진한다 (v118). cmdAxis(90° 축)로 그리면 45° 엘보 출구에서 방향이 꺾여 엘보가 하나
+          // 더 앉고 배관이 다른 쪽으로 나간다(사용자 `44055`·`44078` "45도 엘보를 썼으면 그 방향으로
+          // 배관이 그려져야지"). 커서에 배관 끝·접합면이 닿아 있을 때만(dirAtCursor) 이어받는다.
+          const cont = (!op.world && !op.axis) ? dirAtCursor() : null;
+          const contDiag = !!cont && (() => {
+            const c = [Math.abs(cont.x), Math.abs(cont.y), Math.abs(cont.z)].sort((p, q) => q - p);
+            return c[1] > 0.2;      // 두 번째 성분이 0.2 이상 = 축이 아닌 경사 방향
+          })();
+          if (contDiag) {
+            v = { x: cont.x, y: cont.y, z: cont.z };
+            axis = Math.abs(v.y) > Math.max(Math.abs(v.x), Math.abs(v.z)) ? 'y'
+              : (Math.abs(v.x) >= Math.abs(v.z) ? 'x' : 'z');
+            sign = v[axis] < 0 ? -1 : 1;
+            rot = this.cmdRotFor(axis, sign);
+          } else {
+            const m = op.world
+              ? { axis: op.axis || axis, sign: (op.sign || 1) < 0 ? -1 : 1 }
+              : (op.axis ? this.dirToWorld(op.axis, op.sign) : { axis, sign });
+            axis = m.axis;
+            sign = m.sign < 0 ? -1 : 1;
+            rot = this.cmdRotFor(axis, sign);
+            v = { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 };
+          }
         }
         drawSegment(v, op.meters);
         continue;
@@ -9707,7 +9742,18 @@ class App {
     if (!prev || !want) return null;
     const pl = Math.hypot(prev.x, prev.y, prev.z);
     if (pl < 1e-6) return null;
-    const into = { x: -prev.x / pl, y: -prev.y / pl, z: -prev.z / pl };
+    const wl0 = Math.hypot(want.x, want.y, want.z);
+    if (wl0 < 1e-6) return null;
+    // 이미 같은 방향이면 꺾지 않는다 (v118) — 45° 엘보 출구(√½,√½,0)에서 45° + ↑를 누르면
+    // 두 벡터가 같아져 into = −prev 와 want 가 정반대가 되고, w 길이가 0 이 되어 폴백이
+    // 엘보를 한 번 더 꺾었다(사용자 `44055`·`44078` "45도 엘보를 썼으면 그 방향으로
+    // 배관이 그려져야지"). 내적 0.96(사잇각 약 16°) 이상이면 그 방향 그대로 직진한다.
+    const pn = { x: prev.x / pl, y: prev.y / pl, z: prev.z / pl };
+    const wn = { x: want.x / wl0, y: want.y / wl0, z: want.z / wl0 };
+    if (pn.x * wn.x + pn.y * wn.y + pn.z * wn.z > 0.96) {
+      return { x: r3(wn.x), y: r3(wn.y), z: r3(wn.z) };
+    }
+    const into = { x: -pn.x, y: -pn.y, z: -pn.z };
     const dot = want.x * into.x + want.y * into.y + want.z * into.z;
     let w = { x: want.x - dot * into.x, y: want.y - dot * into.y, z: want.z - dot * into.z };
     let wl = Math.hypot(w.x, w.y, w.z);
