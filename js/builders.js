@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims } from './store.js?v=120';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims } from './store.js?v=121';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -1869,6 +1869,10 @@ export function buildPipe(spec, equipments, pipes) {
     const dir = new THREE.Vector3().subVectors(b, a);
     const len = dir.length();
     if (len < 1e-4) continue;
+    // v121 — 이 구간(점 i-1 → i)의 메시·끝 플랜지에 구간 번호(seg)를 단다.
+    //  집중 보기(부분 수정)에서 긴 배관의 일부 구간만 보이게 할 때 쓴다.
+    const segIdx = i - 1;
+    const segStart = g.children.length;
     const pipe = new THREE.Mesh(unit, mat);
     pipe.scale.y = len;
     pipe.position.copy(a).add(b).multiplyScalar(0.5);
@@ -1902,14 +1906,17 @@ export function buildPipe(spec, equipments, pipes) {
     };
     if (i === 1) endJoint(a, dir.clone().negate(), dir.clone().normalize());
     if (i === pts.length - 1) endJoint(b, dir, dir.clone().normalize().negate());
+    for (let k = segStart; k < g.children.length; k += 1) g.children[k].userData.seg = segIdx;
   }
 
   // 엘보 조인트 (구관 — 엘보 부속을 안 놓은 꼭짓점만. 엘보 관 안에 잠기도록 배관과 같은 반지름)
+  // v121 — 꼭짓점 구는 양옆 두 구간(segIdx-1·segIdx) 중 하나라도 보이면 함께 보인다.
   for (let i = 1; i < pts.length - 1; i += 1) {
     const s = new THREE.Mesh(G(`sphere|${(r * 1.02).toFixed(4)}`, () => new THREE.SphereGeometry(r * 1.02, 18, 12)), mat);
     s.position.copy(pts[i]);
     s.castShadow = true;
     s.receiveShadow = true;
+    s.userData.segs = [i - 1, i];
     g.add(s);
   }
 

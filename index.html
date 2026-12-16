@@ -8,7 +8,7 @@
 <meta name="description" content="이지배관 — 현장 사진·도면으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 배관 레이아웃 앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./css/style.css?v=120">
+<link rel="stylesheet" href="./css/style.css?v=121">
 <!-- 인쇄 용지 방향은 인쇄 시점에 이 한 줄을 바꿔 정한다(v83) — @page는 클래스로 못 바꾼다. -->
 <style id="printPageStyle">@media print { @page { size: A4 landscape; margin: 12mm 13mm; } }</style>
 <script type="importmap">
@@ -82,6 +82,15 @@
       <div id="dimLayer" class="dim-layer" aria-hidden="true"></div>
       <!-- 📝 메모 라벨 레이어 (v114) — 배관·부속 메모와 도면 위 독립 메모를 3D 좌표에 붙여 보여 준다 -->
       <div id="memoLayer" class="memo-layer"></div>
+
+      <!-- 👁️ 집중 보기 상태 바 (v121) — 다른 배관·장비를 숨기고 고른 것(주변·고른 것)만 보며 수정하는 동안
+           3D 상단에 뜬다. [-1칸] [+1칸]은 주변만 보기에서만, [전체 보기]는 늘 숨겼던 것을 되돌린다. -->
+      <div id="focusBar" class="focus-bar" role="status" hidden>
+        <span class="fb-info" id="focusInfo">👁️ 0개만 보는 중</span>
+        <button type="button" class="fb-btn" id="focusMinus" title="보이는 범위 1칸 줄이기" aria-label="보이는 범위 1칸 줄이기">−1칸</button>
+        <button type="button" class="fb-btn" id="focusPlus" title="보이는 범위 1칸 늘리기" aria-label="보이는 범위 1칸 늘리기">+1칸</button>
+        <button type="button" class="fb-btn clear" id="focusClear" title="숨겼던 배관·장비를 모두 다시 보기">전체 보기</button>
+      </div>
 
       <!-- 📐 2D 방향 조이스틱 + 보기 방향(평면·정면·측면) 전환 (v103) —
            지금 보는 뷰의 축(←↑→↓)으로 손가락 톡톡으로 배관을 긋는다. 가운데 = 톡 한 번 길이(mm). -->
@@ -493,6 +502,6 @@
 
 <!-- AI 사진 첨부 입력은 AI 분석 창 안에서 만든다(#aiPhotos, multiple) -->
 
-<script type="module" src="./js/main.js?v=120"></script>
+<script type="module" src="./js/main.js?v=121"></script>
 </body>
 </html>

@@ -20,19 +20,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=120';
-import { buildScene } from './builders.js?v=120';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=120';
-import { buildOBJ } from './obj.js?v=120';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=120';
-import { parseCommand, CMD_HELP } from './cmd.js?v=120';
-import { buildDimItems } from './dims.js?v=120';
-import { buildAiImageParts } from './zoom.js?v=120';
-import { TwoD } from './twod.js?v=120';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=120';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=120';
+} from './store.js?v=121';
+import { buildScene } from './builders.js?v=121';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=121';
+import { buildOBJ } from './obj.js?v=121';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=121';
+import { parseCommand, CMD_HELP } from './cmd.js?v=121';
+import { buildDimItems } from './dims.js?v=121';
+import { buildAiImageParts } from './zoom.js?v=121';
+import { TwoD } from './twod.js?v=121';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=121';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=121';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=120';
+import { gateOutput } from './monetize.js?v=121';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -464,6 +464,12 @@ class App {
     // ☑️ 여러 개 선택 (v73) — 주 선택(this.selection)에 함께 고른 것들을 더해 같이 옮긴다.
     this.multiSel = [];
     this.multiMode = false;
+    // 👁️ 집중 보기 (v121) — 다른 배관·장비를 잠시 숨기고 고른 것(또는 주변)만 보며 수정한다.
+    //  null 이면 전체 보기. { mode:'isolate'|'near'|'picked', hops, seeds, dist, allMax,
+    //   base:Set(단위), extra:Set(집중 중 새로 생긴·고른 단위), known:Set(항목), segCounts:Map(배관→구간 수) }
+    this.focusView = null;
+    this.selTap = null;      // 3D에서 탭해 고른 자리 { kind, id, point } — 주변만 보기의 중심 구간
+
     this.helpers = [];   // 고른 것마다 하나씩 두는 주황 상자(BoxHelper)
     this.lastMove = null; // 마지막 이동 안내 — "50mm · X +0.05m" 같은 한 줄
     // 🧲 자석 (v74, 기본 켜짐) — 옮긴 배관 끝·부속 접합면이 15cm 안에 오면 0.000m로 붙인다.
@@ -2025,8 +2031,15 @@ class App {
   refreshDims() {
     const all = buildDimItems(this.state);
     const focus = this.dimsFocusPipeId();
+    // v121 — 집중 보기 중에는 보이는 구간의 치수만 단다 (숨긴 배관·구간의 라벨이 허공에 뜨지 않게)
+    const vis = (it) => {
+      const f = this.focusView;
+      if (!f) return true;
+      const k = `p:${it.pipeId}:${Math.max(0, it.index - 1)}`;
+      return f.base.has(k) || f.extra.has(k);
+    };
     // 전체 치수가 꺼져 있으면 선택(또는 방금 그린) 배관 하나만 — 나머지는 숨긴다.
-    this.dimItems = this.dimsAll ? all : all.filter((it) => it.pipeId === focus);
+    this.dimItems = (this.dimsAll ? all : all.filter((it) => it.pipeId === focus)).filter(vis);
     this.dimOrder = null; // 라벨 배치 순서(긴 구간 우선)를 다시 계산한다.
     if (!this.dimItems.length) {
       this.clearDimNodes();
@@ -2246,6 +2259,7 @@ class App {
     this.root = buildScene(this.state);
     this.scene.add(this.root);
     this._pickBoxes = null;      // v115 — 회전 중심 붙임용 경계 상자 캐시 무효
+    this.applyFocusView();       // v121 — 집중 보기(숨김) 상태를 새 장면에 반영
     this.applyPlan();
     this.refreshHighlight();
     this.renderLists();
@@ -2280,6 +2294,25 @@ class App {
     this.planMesh.visible = !!p.visible;
   }
 
+  // 보이는 메시만으로 경계 상자 — 집중 보기로 일부 구간이 숨은 배관의 강조 상자가 숨은 부분까지
+  // 감싸지 않게 한다 (v121). 보이지 않는 자식은 내려가지 않는다.
+  visibleBox(obj) {
+    const box = new THREE.Box3();
+    if (!obj) return box;
+    const visit = (o) => {
+      if (!o || o.visible === false) return;
+      if (o.isMesh && o.geometry) {
+        const geo = o.geometry;
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        if (geo.boundingBox) box.union(geo.boundingBox.clone().applyMatrix4(o.matrixWorld));
+      }
+      const ch = o.children || [];
+      for (let i = 0; i < ch.length; i += 1) visit(ch[i]);
+    };
+    visit(obj);
+    return box;
+  }
+
   refreshHighlight() {
     // 고른 것마다 주황 상자 하나 — 여러 개를 골랐으면 모두 표시된다(v73).
     const vp = $('#viewport');
@@ -2292,6 +2325,7 @@ class App {
     this.helpers = [];
     this.helper = null;
     if (!this.selection) return;
+    if (this.root) this.root.updateMatrixWorld(true);
     const sels = this.selectionList();
     let lost = false;
     sels.forEach((sel) => {
@@ -2300,14 +2334,17 @@ class App {
         if (this.selection && sel.kind === this.selection.kind && sel.id === this.selection.id) lost = true;
         return;
       }
-      const box = new THREE.BoxHelper(obj, 0xf5a623);
-      box.material.depthTest = false;
-      box.material.transparent = true;
-      box.material.opacity = 0.95;
-      box.renderOrder = 999;
-      this.scene.add(box);
-      this.helpers.push(box);
-      if (!this.helper) this.helper = box;
+      // v121 — 보이는 부분만의 상자(집중 보기로 일부 구간이 숨은 배관은 그 구간만 감싼다)
+      const box = this.visibleBox(obj);
+      if (box.isEmpty()) return;
+      const h = new THREE.Box3Helper(box, 0xf5a623);
+      h.material.depthTest = false;
+      h.material.transparent = true;
+      h.material.opacity = 0.95;
+      h.renderOrder = 999;
+      this.scene.add(h);
+      this.helpers.push(h);
+      if (!this.helper) this.helper = h;
     });
     if (lost) { this.selection = null; this.multiSel = []; this.multiMode = false; }
     // 지워진 것이 함께 선택에 남아 있으면 정리한다.
@@ -2386,6 +2423,7 @@ class App {
     }
     this.multiMode = this.selectionList().length > 1;
     this.refreshHighlight();
+    this.ensureVisibleInFocus(kind, id);   // 집중 보기 중 숨겨진 것도 목록에서 골랐으면 보이게 (v121)
     this.renderProps();
     this.renderLists();
     const n = this.selectionList().length;
@@ -2401,62 +2439,10 @@ class App {
   linkAllConnected() {
     const seeds = this.selectedSpecs();
     if (!seeds.length) { this.toast('먼저 하나 고르세요.', { type: 'err' }); return; }
-    // 접합 판정 — v113에서 정밀화했다.
-    //  · 예전 TOL 0.2(200mm)는 **모든 점↔배관 몸통**까지 허용해, 200mm 안으로 스처 지나가는
-    //    별개 계통까지 '연결'로 잡았다(2026-12-10 사용자 캡처 `34158` — 옆 배관까지 49개 선택).
-    //  · 이제 ① 끝점(접합면·노즐 끝·배관 끝)끼리 10mm ② 끝점이 다른 배관 **몸통**에 닿는
-    //    T 분기·정말 접속한 자리 10mm ③ 장비 몸통 중심도 10mm만 인정한다.
-    //    배관 몸통 끼리 스처 지나가는 것(X자 교차)·중간점은 연결이 아니다.
-    //  · v114 — 70mm는 50A 배관 외경(60.5mm)보다도 큰 거리였다. 끝을 20~40mm 앞에서
-    //    멈춰 둔 '아직 연결 안 한 틈'까지 연결로 잡아, 별개 계통 57개가 통째로 선택됐다
-    //    (2026-12-14 사용자 캡처 `#43142` — "연결 안돼있는데 또 연결된것 모두 선택하니까 다 선택되네").
-    //    실제로 접속한 자리는 끝점 좌표가 0~2mm 안에 겹친다 — 10mm만 인정한다.
-    const TOL_PT = 0.010;
-    const TOL_SEG = 0.010;
-    const TOL_BODY = 0.010;
-    // 끝점(접합면·노즐 끝·배관 끝) · 몸통 기준점(장비 중심) · 배관 몸통 선분
-    const node = (spec) => {
-      if (Array.isArray(spec.points)) {
-        const pts = spec.points.map((p) => ({ x: p.x, y: p.y, z: p.z }));
-        const segs = [];
-        for (let i = 1; i < pts.length; i += 1) segs.push([pts[i - 1], pts[i]]);
-        return { joints: pts.length > 1 ? [pts[0], pts[pts.length - 1]] : pts, bodies: [], segs };
-      }
-      const joints = [];
-      equipPorts(spec).forEach((n) => joints.push({ x: n.tip.x, y: n.tip.y, z: n.tip.z }));
-      equipConnectFaces(spec).forEach((f) => joints.push({ x: f.tip.x, y: f.tip.y, z: f.tip.z }));
-      const bodies = [{ x: Number(spec.x) || 0, y: Number(spec.y) || 0, z: Number(spec.z) || 0 }];
-      return { joints, bodies, segs: [] };
-    };
-    const segDist = (a, b, p) => {
-      const vx = b.x - a.x;
-      const vy = b.y - a.y;
-      const vz = b.z - a.z;
-      const L2 = vx * vx + vy * vy + vz * vz;
-      let t = L2 ? ((p.x - a.x) * vx + (p.y - a.y) * vy + (p.z - a.z) * vz) / L2 : 0;
-      t = Math.max(0, Math.min(1, t));
-      return Math.hypot(p.x - (a.x + vx * t), p.y - (a.y + vy * t), p.z - (a.z + vz * t));
-    };
-    // 두 대상이 붙어 있는가 — 끝점↔끝점, 끝점↔배관 몸통, 장비 몸통↔끝점 (모두 방향 무관)
-    const touch = (A, B) => {
-      for (const a of A.joints) {
-        for (const b of B.joints) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= TOL_PT) return true;
-        for (const [s0, s1] of B.segs) if (segDist(s0, s1, a) <= TOL_SEG) return true;
-      }
-      for (const b of B.joints) {
-        for (const [s0, s1] of A.segs) if (segDist(s0, s1, b) <= TOL_SEG) return true;
-      }
-      for (const a of A.bodies) {
-        for (const b of B.joints) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= TOL_BODY) return true;
-      }
-      for (const b of B.bodies) {
-        for (const a of A.joints) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= TOL_BODY) return true;
-      }
-      return false;
-    };
+    // 접합 판정 — connNode·connTouch (v113 정밀 10mm, v121 집중 보기와 공용)
     const all = [
-      ...this.state.equipment.map((s) => ({ kind: 'equipment', spec: s, node: node(s) })),
-      ...this.state.pipes.map((s) => ({ kind: 'pipe', spec: s, node: node(s) })),
+      ...this.state.equipment.map((s) => ({ kind: 'equipment', spec: s, node: this.connNode(s) })),
+      ...this.state.pipes.map((s) => ({ kind: 'pipe', spec: s, node: this.connNode(s) })),
     ];
     const chosen = new Set(seeds.map(({ sel }) => `${sel.kind}:${sel.id}`));
     const LIMIT = 80;
@@ -2467,7 +2453,7 @@ class App {
       all.forEach((cand) => {
         const k = `${cand.kind}:${cand.spec.id}`;
         if (chosen.has(k) || chosen.size >= LIMIT) return;
-        if (front.some((f) => touch(f.node, cand.node))) {
+        if (front.some((f) => this.connTouch(f.node, cand.node))) {
           chosen.add(k);
           grew = true;
         }
@@ -2492,15 +2478,382 @@ class App {
       : '이어진 것이 더 없습니다 — 고른 것 하나만 선택돼 있습니다');
   }
 
+  // ── 연결 판정 (v113 정밀 10mm) — linkAllConnected 와 집중 보기(v121)가 함께 쓴다 ──
+  //  · 예전 TOL 0.2(200mm)는 **모든 점↔배관 몸통**까지 허용해, 200mm 안으로 스처 지나가는
+  //    별개 계통까지 '연결'로 잡았다(2026-12-10 사용자 캡처 `34158` — 옆 배관까지 49개 선택).
+  //  · 이제 ① 끝점(접합면·노즐 끝·배관 끝)끼리 10mm ② 끝점이 다른 배관 **몸통**에 닿는
+  //    T 분기·정말 접속한 자리 10mm ③ 장비 몸통 중심도 10mm만 인정한다.
+  //    배관 몸통 끼리 스처 지나가는 것(X자 교차)·중간점은 연결이 아니다.
+  //  · v114 — 70mm는 50A 배관 외경(60.5mm)보다도 큰 거리였다. 끝을 20~40mm 앞에서
+  //    멈춰 둔 '아직 연결 안 한 틈'까지 연결로 잡아, 별개 계통 57개가 통째로 선택됐다
+  //    (2026-12-14 사용자 캡처 `#43142` — "연결 안돼있는데 또 연결된것 모두 선택하니까 다 선택되네").
+  //    실제로 접속한 자리는 끝점 좌표가 0~2mm 안에 겹친다 — 10mm만 인정한다.
+  //  · v121 — 집중 보기가 '배관 구간'마다 같은 판정을 쓰도록 connNode·segDist·connTouch 로 꺼내 두었다.
+  connNode(spec) {
+    if (Array.isArray(spec.points)) {
+      const pts = spec.points.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+      const segs = [];
+      for (let i = 1; i < pts.length; i += 1) segs.push([pts[i - 1], pts[i]]);
+      return { joints: pts.length > 1 ? [pts[0], pts[pts.length - 1]] : pts, bodies: [], segs };
+    }
+    const joints = [];
+    equipPorts(spec).forEach((n) => joints.push({ x: n.tip.x, y: n.tip.y, z: n.tip.z }));
+    equipConnectFaces(spec).forEach((f) => joints.push({ x: f.tip.x, y: f.tip.y, z: f.tip.z }));
+    const bodies = [{ x: Number(spec.x) || 0, y: Number(spec.y) || 0, z: Number(spec.z) || 0 }];
+    return { joints, bodies, segs: [] };
+  }
+
+  segDist(a, b, p) {
+    const vx = b.x - a.x;
+    const vy = b.y - a.y;
+    const vz = b.z - a.z;
+    const L2 = vx * vx + vy * vy + vz * vz;
+    let t = L2 ? ((p.x - a.x) * vx + (p.y - a.y) * vy + (p.z - a.z) * vz) / L2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(p.x - (a.x + vx * t), p.y - (a.y + vy * t), p.z - (a.z + vz * t));
+  }
+
+  // 두 대상이 붙어 있는가 — 끝점↔끝점, 끝점↔배관 몸통, 장비 몸통↔끝점 (모두 방향 무관)
+  connTouch(A, B) {
+    const TOL_PT = 0.010;
+    const TOL_SEG = 0.010;
+    const TOL_BODY = 0.010;
+    for (const a of A.joints) {
+      for (const b of B.joints) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= TOL_PT) return true;
+      for (const [s0, s1] of B.segs) if (this.segDist(s0, s1, a) <= TOL_SEG) return true;
+    }
+    for (const b of B.joints) {
+      for (const [s0, s1] of A.segs) if (this.segDist(s0, s1, b) <= TOL_SEG) return true;
+    }
+    for (const a of A.bodies) {
+      for (const b of B.joints) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= TOL_BODY) return true;
+    }
+    for (const b of B.bodies) {
+      for (const a of A.joints) if (Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= TOL_BODY) return true;
+    }
+    return false;
+  }
+
+  // ── 👁️ 집중 보기 (v121) — 배관 집중 보기 · 부분 수정 ────────────────────
+  //  · isolate — 고른 것에 이어진 한 가닥만 남긴다 ([👁️ 이 배관만 보기])
+  //  · near    — 고른 곳(탭한 구간·부속)에서 연결 그래프 ±N칸(기본 2칸)만 남긴다 ([🔍 주변만 보기])
+  //  · picked  — ☑️ 여러 개 선택으로 고른 것들만 남긴다 ([👁️ 고른 것만 보기])
+  //  보이는 단위는 장비 1개 = 1단위, 배관은 구간(점 i-1 → i)마다 1단위다.
+  //  숨긴 것은 그리기(visible)와 레이캐스트·터치 픽 양쪽에서 빠진다. state·목록은 그대로 남는다.
+
+  // 지금 장면의 모든 집중 보기 단위 — 배관 구간의 연결 판정도 connTouch 와 같은 10mm 규칙
+  focusUnits() {
+    const units = [];
+    this.state.equipment.forEach((e) => {
+      units.push({ key: `e:${e.id}`, kind: 'equipment', id: e.id, seg: null, spec: e, node: this.connNode(e) });
+    });
+    this.state.pipes.forEach((p) => {
+      const pts = p.points || [];
+      for (let s = 0; s < pts.length - 1; s += 1) {
+        const A = { x: pts[s].x, y: pts[s].y, z: pts[s].z };
+        const B = { x: pts[s + 1].x, y: pts[s + 1].y, z: pts[s + 1].z };
+        units.push({
+          key: `p:${p.id}:${s}`, kind: 'pipe', id: p.id, seg: s, spec: p,
+          node: { joints: [A, B], bodies: [], segs: [[A, B]] },
+        });
+      }
+    });
+    return units;
+  }
+
+  // 단위끼리의 연결 그래프와 시드에서의 칸(hop) 거리
+  //  반환: dist(단위키 → 칸), allMax(전체가 다 보이게 되는 칸 수 — 안 이어진 다른 라인까지 포함)
+  focusGraph(units, seedKeys) {
+    const adj = new Map();
+    units.forEach((u) => adj.set(u.key, []));
+    for (let i = 0; i < units.length; i += 1) {
+      for (let j = i + 1; j < units.length; j += 1) {
+        if (this.connTouch(units[i].node, units[j].node)) {
+          adj.get(units[i].key).push(units[j].key);
+          adj.get(units[j].key).push(units[i].key);
+        }
+      }
+    }
+    const dist = new Map();
+    let frontier = [];
+    seedKeys.forEach((k) => { if (adj.has(k) && !dist.has(k)) { dist.set(k, 0); frontier.push(k); } });
+    let d = 0;
+    while (frontier.length) {
+      const next = [];
+      frontier.forEach((k) => adj.get(k).forEach((nb) => {
+        if (!dist.has(nb)) { dist.set(nb, d + 1); next.push(nb); }
+      }));
+      frontier = next;
+      d += 1;
+    }
+    let maxDist = 0;
+    dist.forEach((v) => { if (v > maxDist) maxDist = v; });
+    const allMax = dist.size >= units.length ? maxDist : maxDist + 1;
+    return { adj, dist, maxDist, allMax };
+  }
+
+  // 고른 것(주 선택 + 함께 선택)을 집중 보기 단위로 — 배관은 전체 구간,
+  // 탭한 자리(selTap)가 있으면 그 자리에 가장 가까운 구간이 중심이 된다(긴 배관 부분 보기).
+  focusSeedKeys(units, tapCenter) {
+    const has = new Set(units.map((u) => u.key));
+    const out = new Set();
+    this.selectedSpecs().forEach(({ sel, spec }) => {
+      if (sel.kind === 'equipment') { out.add(`e:${spec.id}`); return; }
+      const pts = spec.points || [];
+      const nSeg = Math.max(0, pts.length - 1);
+      let center = -1;
+      const tap = this.selTap;
+      if (tapCenter && tap && tap.kind === 'pipe' && tap.id === spec.id && tap.point) {
+        let bestD = Infinity;
+        for (let s = 0; s < nSeg; s += 1) {
+          const dd = this.segDist(pts[s], pts[s + 1], tap.point);
+          if (dd < bestD) { bestD = dd; center = s; }
+        }
+      }
+      if (center >= 0) { out.add(`p:${spec.id}:${center}`); return; }
+      for (let s = 0; s < nSeg; s += 1) out.add(`p:${spec.id}:${s}`);
+    });
+    return [...out].filter((k) => has.has(k));
+  }
+
+  // 집중 보기 시작 — mode: 'isolate' | 'near' | 'picked'
+  startFocusView(mode) {
+    if (!this.selectedSpecs().length) { this.toast('먼저 수정할 배관·부속을 하나 고르세요.', { type: 'err' }); return; }
+    const units = this.focusUnits();
+    if (!units.length) return;
+    const f = {
+      mode,
+      hops: mode === 'near' ? 2 : null,
+      seeds: [], dist: null, allMax: 0,
+      base: new Set(), extra: new Set(),
+      known: new Set(), segCounts: new Map(),
+    };
+    if (mode === 'picked') {
+      this.selectedSpecs().forEach(({ sel, spec }) => {
+        if (sel.kind === 'equipment') { f.base.add(`e:${spec.id}`); return; }
+        const nSeg = Math.max(0, (spec.points || []).length - 1);
+        for (let s = 0; s < nSeg; s += 1) f.base.add(`p:${spec.id}:${s}`);
+      });
+    } else {
+      const seeds = this.focusSeedKeys(units, mode === 'near');
+      f.seeds = seeds;
+      const g = this.focusGraph(units, seeds);
+      f.dist = g.dist;
+      f.allMax = g.allMax;
+      if (mode === 'isolate') {
+        g.dist.forEach((_, k) => f.base.add(k));
+      } else {
+        g.dist.forEach((d, k) => { if (d <= f.hops) f.base.add(k); });
+        if (f.allMax <= f.hops) {
+          // 주변 ±2칸 안에 이미 전부가 들어왔다 — 숨길 게 없으니 전체 보기 그대로 둔다
+          this.focusView = null;
+          this.applyFocusView();
+          this.refreshFocusExtras();
+          this.toast('주변에 숨길 다른 배관이 없습니다 — 전체가 보입니다.');
+          return;
+        }
+      }
+    }
+    this.state.pipes.forEach((p) => {
+      f.known.add(`pipe:${p.id}`);
+      f.segCounts.set(p.id, Math.max(0, (p.points || []).length - 1));
+    });
+    this.state.equipment.forEach((e) => f.known.add(`equipment:${e.id}`));
+    this.focusView = f;
+    this.applyFocusView();
+    this.refreshFocusExtras();
+    const n = this.focusVisibleSpecCount();
+    if (mode === 'isolate') this.toast(`👁️ 이어진 한 가닥만 보는 중 — ${n}개 (나머지는 숨김 · 화면에서 안 찍힘)`);
+    else if (mode === 'near') this.toast(`🔍 주변 ±${f.hops}칸만 보는 중 — ${n}개 (위 배너에서 −1칸/+1칸)`);
+    else this.toast(`👁️ 고른 것만 보는 중 — ${n}개`);
+  }
+
+  // 집중 보기로 바뀐 화면(강조 상자·치수 라벨·메모·2D)을 다시 그린다.
+  refreshFocusExtras() {
+    if (!this.focusView) return;
+    this.refreshHighlight();
+    this.refreshDims();
+    this.refreshMemos();
+    if (this.twoD) this.twoD.schedule();
+  }
+
+  // 집중 보기 중 항목이 하나도 안 보이면(목록에서 고른 경우 등) 보이게 더한다.
+  ensureVisibleInFocus(kind, id) {
+    const f = this.focusView;
+    if (!f || !kind || !id) return;
+    if (this.focusSpecVisible(kind, id)) return;
+    if (kind === 'equipment') {
+      if (!this.state.equipment.some((e) => e.id === id)) return;
+      f.extra.add(`e:${id}`);
+    } else {
+      const p = this.state.pipes.find((q) => q.id === id);
+      if (!p) return;
+      const nSeg = Math.max(0, (p.points || []).length - 1);
+      for (let s = 0; s < nSeg; s += 1) f.extra.add(`p:${id}:${s}`);
+    }
+    this.applyFocusView();
+    this.refreshFocusExtras();
+  }
+
+  // 이 항목이 지금 보이는가 — 집중 보기가 아니면 늘 보인다. 배관은 한 구간이라도 보이면 true.
+  focusSpecVisible(kind, id) {
+    const f = this.focusView;
+    if (!f) return true;
+    const shown = (k) => f.base.has(k) || f.extra.has(k);
+    if (kind === 'equipment') return shown(`e:${id}`);
+    const p = this.state.pipes.find((q) => q.id === id);
+    if (!p) return false;
+    const nSeg = Math.max(0, (p.points || []).length - 1);
+    for (let s = 0; s < nSeg; s += 1) if (shown(`p:${id}:${s}`)) return true;
+    return false;
+  }
+
+  // 화면에 보이는 배관·장비 항목 수 — 배관은 한 구간이라도 보이면 1개로 센다
+  focusVisibleSpecCount() {
+    const f = this.focusView;
+    if (!f) return this.state.equipment.length + this.state.pipes.length;
+    const shown = (k) => f.base.has(k) || f.extra.has(k);
+    let n = 0;
+    this.state.equipment.forEach((e) => { if (shown(`e:${e.id}`)) n += 1; });
+    this.state.pipes.forEach((p) => {
+      const nSeg = Math.max(0, (p.points || []).length - 1);
+      for (let s = 0; s < nSeg; s += 1) if (shown(`p:${p.id}:${s}`)) { n += 1; break; }
+    });
+    return n;
+  }
+
+  // 보관 중인 집중 보기 단위를 3D 에 반영한다 — 3D 그리기(visible)와 픽(raycastVisible)이 같은 표시를 본다.
+  //  · 없어진 단위는 거른다  · 새로 생긴 배관·장비·구간은 보이게 더한다(수정 중 갑자기 사라지지 않게)
+  applyFocusView() {
+    const root = this.root;
+    if (!root) return;
+    const f = this.focusView;
+    if (!f) {
+      root.children.forEach((ch) => {
+        ch.visible = true;
+        ch.traverse((o) => { if (o !== ch) o.visible = true; });
+      });
+      this._pickBoxes = null;
+      this.updateFocusBar();
+      return;
+    }
+    const units = this.focusUnits();
+    const valid = new Set(units.map((u) => u.key));
+    [...f.base].forEach((k) => { if (!valid.has(k)) f.base.delete(k); });
+    [...f.extra].forEach((k) => { if (!valid.has(k)) f.extra.delete(k); });
+    const shown = (k) => f.base.has(k) || f.extra.has(k);
+    const known = new Set();
+    this.state.equipment.forEach((e) => {
+      const sk = `equipment:${e.id}`;
+      known.add(sk);
+      if (!f.known.has(sk)) f.extra.add(`e:${e.id}`);
+    });
+    this.state.pipes.forEach((p) => {
+      const sk = `pipe:${p.id}`;
+      known.add(sk);
+      const nSeg = Math.max(0, (p.points || []).length - 1);
+      let vis = false;
+      for (let s = 0; s < nSeg; s += 1) if (shown(`p:${p.id}:${s}`)) { vis = true; break; }
+      if (!f.known.has(sk)) {
+        for (let s = 0; s < nSeg; s += 1) f.extra.add(`p:${p.id}:${s}`);   // 새로 그린·들어온 배관
+      } else if (vis) {
+        const prev = f.segCounts.get(p.id);
+        if (typeof prev === 'number' && nSeg > prev) {
+          for (let s = prev; s < nSeg; s += 1) f.extra.add(`p:${p.id}:${s}`);   // 수정·분할로 늘어난 구간
+        }
+      }
+    });
+    f.known = known;
+    f.segCounts = new Map();
+    this.state.pipes.forEach((p) => f.segCounts.set(p.id, Math.max(0, (p.points || []).length - 1)));
+
+    root.children.forEach((ch) => {
+      const pick = ch.userData && ch.userData.pick;
+      if (!pick) { ch.visible = true; return; }
+      if (pick.kind === 'equipment') {
+        const v = shown(`e:${pick.id}`);
+        ch.visible = v;
+        if (v) ch.traverse((o) => { if (o !== ch) o.visible = true; });
+        return;
+      }
+      // 배관 — 구간(seg)마다 보이기/숨기기. 꼭짓점 구(segs)는 둘 중 하나라도 보이면 보인다.
+      const pipe = this.state.pipes.find((p) => p.id === pick.id);
+      const nSeg = pipe ? Math.max(1, (pipe.points || []).length - 1) : 1;
+      const segVis = [];
+      let any = false;
+      for (let s = 0; s < nSeg; s += 1) { const v = shown(`p:${pick.id}:${s}`); segVis.push(v); if (v) any = true; }
+      ch.visible = any;
+      if (!any) return;
+      ch.traverse((o) => {
+        if (o === ch) return;
+        if (typeof o.userData.seg === 'number') o.visible = !!segVis[o.userData.seg];
+        else if (Array.isArray(o.userData.segs)) o.visible = o.userData.segs.some((s) => !!segVis[s]);
+        else o.visible = true;
+      });
+    });
+    this._pickBoxes = null;
+    this.updateFocusBar();
+  }
+
+  updateFocusBar() {
+    const bar = $('#focusBar');
+    const f = this.focusView;
+    const vp = $('#viewport');
+    if (vp) vp.classList.toggle('focus-on', !!f);
+    if (!bar) return;
+    if (!f) { bar.hidden = true; return; }
+    bar.hidden = false;
+    const info = $('#focusInfo');
+    if (info) {
+      const tag = f.mode === 'near' ? `주변 ±${f.hops}칸`
+        : (f.mode === 'isolate' ? '이어진 한 가닥' : '고른 것만');
+      info.textContent = `👁️ ${this.focusVisibleSpecCount()}개만 보는 중 · ${tag}`;
+    }
+    const near = f.mode === 'near';
+    const minus = $('#focusMinus');
+    if (minus) { minus.hidden = !near; minus.disabled = near && f.hops <= 0; }
+    const plus = $('#focusPlus');
+    if (plus) plus.hidden = !near;
+  }
+
+  // 상단 배너의 [-1칸] [+1칸] — 보이는 범위를 한 칸 줄이거나 늘린다 (최소 0칸, 최대 전체)
+  setFocusHops(delta) {
+    const f = this.focusView;
+    if (!f || f.mode !== 'near' || !f.dist) return;
+    const next = Math.max(0, Math.min(f.allMax, (f.hops || 0) + delta));
+    if (next >= f.allMax) { this.clearFocusView(); return; }
+    if (next === f.hops) return;
+    f.hops = next;
+    f.base = new Set();
+    f.dist.forEach((d, k) => { if (d <= next) f.base.add(k); });
+    this.applyFocusView();
+    this.refreshFocusExtras();
+    this.toast(`🔍 주변 ±${f.hops}칸 — ${this.focusVisibleSpecCount()}개만 보는 중`);
+  }
+
+  // [전체 보기] — 숨겼던 배관·장비를 모두 다시 보이고 선택·터치 가능하게 되돌린다
+  clearFocusView(quiet) {
+    const had = !!this.focusView;
+    this.focusView = null;
+    this.applyFocusView();
+    if (had) this.refreshFocusExtras();
+    if (had && !quiet) this.toast('👁 전체 보기 — 숨겼던 배관·장비를 모두 보여 줍니다.');
+  }
+
   select(kind, id, tapAt) {
     this.selection = { kind, id };
     this.multiSel = [];
     this.multiMode = false;
+    // 3D에서 탭한 자리 — 집중 보기(주변만 보기)의 중심 구간을 정하는 데 쓴다 (v121)
+    this.selTap = (tapAt && Number.isFinite(tapAt.x))
+      ? { kind, id, point: { x: tapAt.x, y: tapAt.y, z: tapAt.z } } : null;
     if (this.twoD) this.twoD.schedule();
     this.focusAt = null;          // 새로 고른 것은 그 대상 기준으로 — 이전 노즐 자리를 버린다(v93)
     // 속성 창이 열리면 명령창 키보드는 내린다 — 모바일에서 키보드가 3D 시야를 가리지 않게.
     this.blurCmdInput();
     this.refreshHighlight();
+    // 집중 보기 중에 숨겨진 것을 목록에서 골랐으면 보이게 더한다 (v121)
+    this.ensureVisibleInFocus(kind, id);
     // ── 이어 그릴 자리를 먼저 잡는다 (v1.0.21) ─────────────────────────────
     //  예전에는 속성 창을 먼저 그렸다 — 그 안의 카메라 맞춤(focusSelectedInView)이
     //  아직 옮기기 전 커서를 보고 '배관 가운데'를 기준으로 잡아, 긴 배관의 끝점을 탭하면
@@ -2532,6 +2885,7 @@ class App {
     this.selection = null;
     this.multiSel = [];
     this.multiMode = false;
+    this.selTap = null;
     if (this.twoD) this.twoD.schedule();
     this.focusKey = null;
     this.focusAt = null;
@@ -5371,11 +5725,28 @@ class App {
     this.toast(`🔗 ${t.label}에 연결했습니다 · ${fmt(r.len)}m · ${bore}${nEl ? ` · 엘보 ${nEl}개` : ''}`);
   }
 
+  // 보이는 것만 레이캐스트 — 집중 보기로 숨긴 배관·장비(또는 숨긴 구간)는 레이캐스트·터치 픽에서
+  // 빠진다 (v121). Three.js Raycaster 는 visible=false 를 스스로 거르지 않으므로 직접 걸러 준다.
+  raycastVisible(rc) {
+    const out = [];
+    if (!this.root) return out;
+    const walk = (o) => {
+      if (!o || o.visible === false) return;
+      if (o.layers.test(rc.layers)) o.raycast(rc, out);
+      const ch = o.children;
+      for (let i = 0; i < ch.length; i += 1) walk(ch[i]);
+    };
+    const kids = this.root.children;
+    for (let i = 0; i < kids.length; i += 1) walk(kids[i]);
+    out.sort((a, b) => a.distance - b.distance);
+    return out;
+  }
+
   // 광선이 실제로 맞은 것 중 가장 가까운 선택 대상(장비·배관).
   // 3D 화면 픽(노즐·작은 부속)이 눈앞의 물체를 가로채지 않게 하는 기준점이다(v80).
   firstPickHit(ray) {
     if (!this.root) return null;
-    const hits = ray.intersectObjects(this.root.children, true);
+    const hits = this.raycastVisible(ray);
     for (const h of hits) {
       let o = h.object;
       while (o && o !== this.root) {
@@ -5403,7 +5774,7 @@ class App {
     rc.set(this.camera.position, dir.normalize());
     rc.far = len + tol;         // 그 점보다 확실히 앞에서 막은 것만 본다
     rc.near = 0;
-    const hits = rc.intersectObjects(this.root.children, true);
+    const hits = this.raycastVisible(rc);
     return hits.some((h) => h.distance < dist - tol);
   }
 
@@ -5434,6 +5805,8 @@ class App {
     const PX_TIE = 8;
     let best = null;
     this.state.equipment.forEach((e) => {
+      // 집중 보기로 숨긴 장비의 노즐·접합면은 찍히지 않는다 (v121)
+      if (!this.focusSpecVisible('equipment', e.id)) return;
       // 엘보 — 끝면을 '노즐'로 집으면 몸통을 눌러도 설정창(회전)이 안 열린다. 엘보는 예전처럼
       //  몸통 탭 = 엘보 선택(aimAt이 출구로 커서를 놓는다) 그대로 둔다 (v1.0.21).
       if (e.type === 'elbow' || e.type === 'elbow45') return;
@@ -5490,6 +5863,8 @@ class App {
     this.selection = { kind: 'equipment', id };
     this.multiSel = [];
     this.multiMode = false;
+    this.selTap = null;
+    this.ensureVisibleInFocus('equipment', id);
     // v93 — 이 노즐 끝을 화면 가운데로. 장비 본체 중심으로 옮기면 큰 장비에서 노즐이
     //  화면 끄트머리로 밀려 보이지 않았다(사용자 `32700`·`32702`).
     this.focusAt = { x: n.tip.x, y: n.tip.y, z: n.tip.z };
@@ -5534,9 +5909,11 @@ class App {
       }
     };
     this.state.equipment.forEach((e) => {
+      if (!this.focusSpecVisible('equipment', e.id)) return;   // 숨긴 장비는 픽 대상에서 뺀다 (v121)
       test({ kind: 'equipment', id: e.id }, e.x, e.y + Math.min(0.4, (e.h || 0.3) * 0.5), e.z);
     });
     this.state.pipes.forEach((p) => {
+      if (!this.focusSpecVisible('pipe', p.id)) return;        // 숨긴 배관은 픽 대상에서 뺀다 (v121)
       const pts = p.points || [];
       if (!pts.length) return;
       const pick = { kind: 'pipe', id: p.id };
@@ -5734,9 +6111,21 @@ class App {
     this.focusSelectedInView();
   }
 
-  // ☑️ 여러 개 선택 · 🔗 연결된 것 모두 — 속성 창 맨 위 한 줄 (v73)
+  // ☑️ 여러 개 선택 · 🔗 연결된 것 모두 · 👁️ 집중 보기 — 속성 창 맨 위 (v73 · v121)
   selToolsRow() {
     const n = this.selectionList().length;
+    const f = this.focusView;
+    const focusBtns = n > 1
+      ? `<button class="noz-chip${f && f.mode === 'picked' ? ' on' : ''}" data-act="focuspicked"
+            title="지금 고른 것들만 남기고 나머지 배관·부속은 숨깁니다">👁️ 고른 것만 보기</button>
+          <button class="noz-chip${f && f.mode === 'isolate' ? ' on' : ''}" data-act="focusisolate"
+            title="고른 것에 이어진 한 가닥만 남기고 나머지 배관·장비는 숨깁니다">👁️ 이 배관만 보기</button>
+          <button class="noz-chip${f && f.mode === 'near' ? ' on' : ''}" data-act="focusnear"
+            title="고른 곳 주변 ±2칸만 남기고 나머지 긴 배관·다른 배관은 숨깁니다">🔍 주변만 보기</button>`
+      : `<button class="noz-chip${f && f.mode === 'isolate' ? ' on' : ''}" data-act="focusisolate"
+            title="이 배관·부속에 이어진 한 가닥만 남기고 다른 배관·장비는 숨깁니다 (화면에서 안 찍힘)">👁️ 이 배관만 보기</button>
+          <button class="noz-chip${f && f.mode === 'near' ? ' on' : ''}" data-act="focusnear"
+            title="고른 곳 주변 ±2칸만 남기고 나머지 긴 배관·다른 배관은 숨깁니다 (칸 수는 위 배너에서 ±1칸)">🔍 주변만 보기</button>`;
     return `
         <div class="noz-presets sel-tools">
           <button class="noz-chip${this.multiMode ? ' on' : ''}" data-act="multitoggle"
@@ -5746,6 +6135,9 @@ class App {
             title="고른 것에 이어져 있는 밸브·배관·엘보를 줄줄이 함께 고릅니다">🔗 연결된 것 모두</button>
           ${n === 2 ? `<button class="noz-chip accent" data-act="join2"
             title="고른 두 개의 가장 가까운 접속구(배관 끝·엘보 면·티 포트·밸브 면·노즐 끝)를 0.000m로 딱 붙입니다">🔗 이어붙이기</button>` : ''}
+          ${focusBtns}
+          ${f ? `<button class="noz-chip" data-act="focusclear"
+            title="숨겼던 배관·장비를 모두 다시 보여 줍니다">👁️ 전체 보기</button>` : ''}
         </div>
         ${this.multiMode ? `<p class="hint">켜짐 — 3D에서 다른 장비·부속·배관을 톡톡 누르면 함께 골라집니다(지금 ${n}개).</p>` : ''}`;
   }
@@ -6742,6 +7134,8 @@ class App {
         ? (this.state.notes || []).find((n) => n.id === id)
         : (kind === 'pipe' ? this.state.pipes.find((p) => p.id === id) : this.state.equipment.find((e) => e.id === id));
       if (!spec) { el.hidden = true; return; }
+      // v121 — 집중 보기로 숨긴 배관·장비의 메모 라벨은 함께 숨긴다
+      if (this.focusView && kind !== 'note' && !this.focusSpecVisible(kind, id)) { el.hidden = true; return; }
       const a = this.memoAnchorOf(kind, spec);
       v.set(a.x, a.y, a.z).project(this.camera);
       if (v.z > 1 || v.x < -1.15 || v.x > 1.15 || v.y < -1.15 || v.y > 1.15) {
@@ -7157,6 +7551,7 @@ class App {
     this.state = emptyState();
     this.state.name = '튜토리얼 예시 도면';
     this.selection = null;
+    this.focusView = null;      // v121 — 새 도면은 전체 보기로 시작
     this.planSrc = null;
     TUTORIAL_STEPS.forEach((st) => {
       let ok = false;
@@ -8047,6 +8442,7 @@ class App {
     this.state.pipes = [];
     this.state.name = '내 배관 도면';
     this.selection = null;
+    this.focusView = null;      // v121 — 새 도면은 전체 보기로
     this.lastDirV = null;
     this.cmdBore = '50A';
     this.cmdMaterial = 'carbon';
@@ -10095,7 +10491,15 @@ class App {
   frameFor(name) {
     const box = new THREE.Box3();
     if (this.root) {
-      try { box.setFromObject(this.root); } catch (e) { /* ignore */ }
+      // v121 — 집중 보기 중에는 보이는 부분만 기준으로 맞춤한다.
+      try {
+        this.root.updateMatrixWorld(true);
+        this.root.children.forEach((ch) => {
+          if (ch.visible === false) return;
+          const b = this.visibleBox(ch);
+          if (!b.isEmpty()) box.union(b);
+        });
+      } catch (e) { /* ignore */ }
     }
     if (box.isEmpty()) box.set(new THREE.Vector3(-7, 0, -6), new THREE.Vector3(7, 4, 4));
     const center = box.getCenter(new THREE.Vector3());
@@ -10194,6 +10598,8 @@ class App {
     // 위 — 🎓 튜토리얼 가이드 바
     const tut = box('#tutBar');
     if (tut) top = Math.max(top, Math.min(r.bottom, tut.bottom) + 8);
+    const focusBar = box('#focusBar');   // v121 — 집중 보기 배너 아래로는 내려가지 않게
+    if (focusBar) top = Math.max(top, Math.min(r.bottom, focusBar.bottom) + 8);
     // 아래 — 명령창 · 속성 시트 (넓은 화면의 옆 패널은 3D를 덮지 않는다)
     ['#cmdForm'].concat(window.innerWidth <= 860 ? ['#props'] : []).forEach((sel) => {
       const b = box(sel);
@@ -10315,7 +10721,8 @@ class App {
     if (this.root) {
       this.root.updateMatrixWorld(true);
       this.root.children.forEach((ch) => {
-        const b = new THREE.Box3().setFromObject(ch);
+        if (ch.visible === false) return;              // 집중 보기로 숨긴 것은 뺜다 (v121)
+        const b = this.visibleBox(ch);                  // 부분으로 보이는 배관은 보이는 구간만
         if (!b.isEmpty()) list.push(b);
       });
     }
@@ -10367,7 +10774,7 @@ class App {
       const b = ring[i][1] * tanHalf;
       d2.copy(dirCenter).addScaledVector(right, a).addScaledVector(up, b).normalize();
       rc.set(cam.position, d2);
-      const hits = rc.intersectObjects(this.root.children, true);
+      const hits = this.raycastVisible(rc);
       if (!hits.length) continue;
       if (!best || hits[0].distance < best.dist) {
         best = found;
@@ -10770,7 +11177,7 @@ class App {
   tapMulti(ev) {
     if (!this.root) return;
     const ray = this.raycastAt(ev);
-    const hits = ray.intersectObjects(this.root.children, true);
+    const hits = this.raycastVisible(ray);
     for (const h of hits) {
       let o = h.object;
       while (o && o !== this.root) {
@@ -12179,6 +12586,7 @@ class App {
         this.pushUndo('JSON 불러오기');
         this.state = next;
         this.selection = null;
+        this.focusView = null;      // v121 — 불러온 도면은 전체 보기로
         this.planSrc = null;
         this.rebuild();
         this.syncPlanInputs();
@@ -12729,6 +13137,7 @@ class App {
     if (mode === 'replace') {
       this.state.equipment = eq;
       this.state.pipes = pipes;
+      this.focusView = null;      // v121 — 통째로 바뀐 도면은 전체 보기로
     } else {
       this.state.equipment.push(...eq);
       this.state.pipes.push(...pipes);
@@ -12771,6 +13180,13 @@ class App {
     window.addEventListener('resize', () => {
       if (!this.isMobileLayout() && this.viewbarOpen) this.setViewbar(false);
     });
+    // 👁️ 집중 보기 상단 배너 (v121) — −1칸/+1칸 · 전체 보기
+    const fbMinus = $('#focusMinus');
+    if (fbMinus) fbMinus.addEventListener('click', () => this.setFocusHops(-1));
+    const fbPlus = $('#focusPlus');
+    if (fbPlus) fbPlus.addEventListener('click', () => this.setFocusHops(1));
+    const fbClear = $('#focusClear');
+    if (fbClear) fbClear.addEventListener('click', () => this.clearFocusView());
     // 치수 표시 토글 (기본 켜짐 · localStorage에 기억)
     const btnDims = $('#btnDims');
     if (btnDims) btnDims.addEventListener("click", () => this.setDims(!this.dimsAll));
@@ -13114,6 +13530,10 @@ class App {
         return;
       }
       if (act === 'linkall') { this.linkAllConnected(); return; }
+      if (act === 'focusisolate') { this.startFocusView('isolate'); return; }
+      if (act === 'focusnear') { this.startFocusView('near'); return; }
+      if (act === 'focuspicked') { this.startFocusView('picked'); return; }
+      if (act === 'focusclear') { this.clearFocusView(); return; }
       if (act === 'join2') { this.joinSelectedPair(); return; }
       if (act === 'selremove') { this.removeFromSelection(btn.dataset.kind, btn.dataset.id); return; }
       if (act === 'selonly') { this.selectOnly(btn.dataset.kind, btn.dataset.id); return; }
