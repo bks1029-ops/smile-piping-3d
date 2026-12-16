@@ -372,7 +372,7 @@ def main():
               vj.get('apk') == 'downloads/easypipe-v1.0.31.apk' and vj.get('aab') == 'downloads/easypipe-v1.0.31.aab',
               f"{vj.get('apk')} · {vj.get('aab')}")
         check('version.json — apkBytes·md5 있음',
-              isinstance(vj.get('apkBytes'), int) and len(str(vj.get('apkMd5'))) == 33,
+              isinstance(vj.get('apkBytes'), int) and len(str(vj.get('apkMd5'))) == 32,
               f"{vj.get('apkBytes')} B · {vj.get('apkMd5')}")
         idx = page.request.get(f'http://127.0.0.1:{PORT}/index.html').text()
         check('index.html — main.js?v=120', 'js/main.js?v=120' in idx, 'main.js')
@@ -381,7 +381,7 @@ def main():
         for f in ('main', 'builders', 'store', 'cmd', 'dxf', 'fusion', 'twod'):
             src = page.request.get(f'http://127.0.0.1:{PORT}/js/{f}.js').text()
             for v in set(re.findall(r'\?v=(\d+)', src)):
-                if v != '119':
+                if v != '120':
                     bad.append(f'{f}.js → v{v}')
         check('js — 모든 모듈 import 캐시버스터 ?v=120', not bad, json.dumps(bad[:5], ensure_ascii=False))
         dl = page.request.get(f'http://127.0.0.1:{PORT}/download.html').text()

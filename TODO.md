@@ -5,7 +5,9 @@
 - **앱 코드**: `MainActivity.kt` Google Play Billing 전체 삭제(`BillingClient`·`purchaseAdFree`·`restorePurchase`·`manageSubscription`·`subscribed`·`SUBS_PRODUCT_ID`), `build.gradle.kts` billing 의존성 제거·`versionCode 33 / versionName 1.0.31`, `AndroidManifest.xml` `com.android.vending.BILLING` 권한 제거. AdMob 보상형(`showRewarded`/`getAdsState`, 30분 무료)은 그대로.
 - **웹 v120**: `js/monetize.js` 광고 보상 게이트만 남김(구독·복원 UI 삭제), `privacy.html` 정기결제·결제 위탁 조항 삭제. `index.html`·`js/*.js` `?v=120`.
 - **빌드**: `downloads/easypipe-v1.0.31.aab` 7,021,025 B · `downloads/easypipe-v1.0.31.apk` 9,351,687 B (MD5 `8fd8286081512a374a00b838498b74ad`, v2 서명 SHA-256 `89519bca…0f86` 동일, versionCode 33/1.0.31, BILLING 권한 없음, billingclient 클래스 없음, RewardedAd·AdMob ID 유지).
-- **Play Console**: 구독 `easypipe_ad_free_monthly` 비활성화 → 프로덕션 트랙 임시 버전 32(1.0.30)을 33(1.0.31)로 교체 → 게시 개요 `계정 세부정보 업데이트` 차단 해소 여부 확인 → 가능하면 검토 제출.
+- **Play Console**: 구독 `easypipe_ad_free_monthly` 기본 요금제 `monthly` **비활성화 완료**(구독 목록 비어 있음). 프로덕션 트랙에 `33 (1.0.31)` 저장 완료 — 32(1.0.30)는 "다른 버전으로 대체됨", 상태 "아직 검토를 위해 전송되지 않음". 검증 오류 0·경고 1(가독화 파일 없음), 출시 노트 ko-KR 구독 언급 제거.
+- **차단 유지(미제출)**: 게시 개요 문제 1개 = `계정 세부정보 업데이트`(한국 개발자 추가 정보 3칸: 사업자 등록 번호·전자상거래 라이선스 번호=통신판매업 신고번호·전자상거래 라이선스 대행사). 구독 비활성 + BILLING 없는 AAB로도 해소되지 않음 → `검토를 위해 변경사항 2개 제출` 비활성. 결제 프로필(스마일산업 8797-2604-1177) 연결 해제 메뉴는 Play Console에 없고, Google 결제 센터의 "결제 프로필 삭제"는 본인 인증·계정 영향 때문에 실행하지 않음. 통신판매업 신고번호를 받아 3칸을 채우면 해소될 것으로 보임.
+- 스크린샷: `browser/easypipe-v1031-vc33-review-*.png` · `browser/easypipe-publishing-blocked-v1031-*.png` · `browser/easypipe-account-details-kr-fields-*.png` · `browser/easypipe-baseplan-monthly-inactive-*.png` · `browser/easypipe-payments-profile-smileindustry-*.png`
 
 ## 스토어 — v1.0.30 · versionCode 32 · 구독 등록 (2026-12-16)
 
