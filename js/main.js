@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=125';
-import { buildScene } from './builders.js?v=125';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=125';
-import { buildOBJ } from './obj.js?v=125';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=125';
-import { parseCommand, CMD_HELP } from './cmd.js?v=125';
-import { buildDimItems } from './dims.js?v=125';
-import { buildAiImageParts } from './zoom.js?v=125';
-import { TwoD } from './twod.js?v=125';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=125';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=125';
+} from './store.js?v=126';
+import { buildScene } from './builders.js?v=126';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=126';
+import { buildOBJ } from './obj.js?v=126';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=126';
+import { parseCommand, CMD_HELP } from './cmd.js?v=126';
+import { buildDimItems } from './dims.js?v=126';
+import { buildAiImageParts } from './zoom.js?v=126';
+import { TwoD } from './twod.js?v=126';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=126';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=126';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=125';
+import { gateOutput } from './monetize.js?v=126';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -6121,6 +6121,44 @@ class App {
     return best ? best.color : null;
   }
 
+  // 커서 자리(p)에 **물려 있는** 부속·배관의 관경 — 없으면 null (v126).
+  //  · 자동 잇기는 출발 쪽 관경을 먼저 따른다. 사용자 2026-12-16: "밸브 50a인데 왜 80a로 그려?"
+  //    예전에는 도착 접속구(t.bore)를 먼저 써서, 50A 게이트밸브 끝에서 80A 배관으로 이으면
+  //    밸브 바로 위부터 80A 배관·엘보가 그려졌다.
+  //  · 레듀샤는 어느 면에 서 있느냐로 관경이 갈리므로 접합면의 관경(faceBore)을 그대로 쓴다.
+  boreAtPoint(p, tol) {
+    const t = tol == null ? 0.05 : tol;
+    const dist = (q) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+    let best = null;
+    const take = (bore, d) => {
+      if (!BORES[bore]) return;
+      if (!best || d < best.d) best = { d, bore };
+    };
+    this.state.equipment.forEach((e) => {
+      equipPorts(e).forEach((n) => {
+        if (!n || !n.tip) return;
+        const d = dist(n.tip);
+        if (d > t) return;
+        take(BORES[n.bore] ? n.bore : this.faceBore(e, n), d);
+      });
+      equipConnectFaces(e).forEach((n) => {
+        if (!n || !n.tip) return;
+        const d = dist(n.tip);
+        if (d > t) return;
+        take(BORES[n.bore] ? n.bore : this.faceBore(e, n), d);
+      });
+    });
+    this.state.pipes.forEach((pl) => {
+      const pts = pl.points || [];
+      if (pts.length < 2) return;
+      [0, pts.length - 1].forEach((i) => {
+        const d = dist(pts[i]);
+        if (d <= t) take(pl.bore, d);
+      });
+    });
+    return best ? best.bore : null;
+  }
+
   tryLinkAt(ev) {
     const t = this.connectTargetAt(ev, 38);
     if (!t) {
@@ -6130,7 +6168,12 @@ class App {
     const from = { ...this.cmdCursor };
     const d = Math.hypot(t.p.x - from.x, t.p.y - from.y, t.p.z - from.z);
     if (d < 0.05) { this.toast('이미 그 자리에 커서가 있습니다.'); return; }
-    const bore = BORES[t.bore] ? t.bore : this.cmdBore;
+    // v126 — **출발 쪽 관경 우선**. ① 출발지에 물린 부속·배관의 관경 → ② 지금 커서 관경(cmdBore)
+    //  → ③ 그래도 없을 때만 도착 접속구 관경. 둘이 다르면 미리보기 바의 [🔁 50A→80A] 버튼으로
+    //  한 번에 도착 관경 기준으로 다시 계산할 수 있다(경로·엘보 크기까지 그 관경으로).
+    const boreTo = BORES[t.bore] ? t.bore : null;
+    const boreFrom = this.boreAtPoint(from) || (BORES[this.cmdBore] ? this.cmdBore : null);
+    const bore = boreFrom || boreTo || '50A';
     const fromDir = this.outDirAtCursor(from);
     const toDir = t.axis ? { x: -t.axis.x, y: -t.axis.y, z: -t.axis.z } : null;
     // 45° 모드에서는 정확한 45° 경사로 잇는다 (v85) — 후보는 그 한 가지.
@@ -6145,7 +6188,10 @@ class App {
     // v123 — 색 이어받기: 출발쪽 배관의 color → 없으면 도착쪽 배관의 color (둘 다 없으면 기본 재질색)
     const color = this.pipeColorNear(from) || t.color || null;
     // 바로 확정하지 않고 **미리보기**부터 — [🔗 연결]을 눌러야 배관이 생긴다 (v114).
-    this.linkRoute = { from, target: t, bore, fromDir, toDir, cands, index: 0, color };
+    this.linkRoute = {
+      from, target: t, bore, boreFrom, boreTo, fromDir, toDir, cands, index: 0, color,
+      diag45: !!this.diag45, dist: d,
+    };
     this.showLinkRoute();
     // 모든 후보가 부득이하게 장애물과 겹치면 — 가장 덜 겹치는 길을 골랐다고 알린다.
     const top = cands[0];
@@ -6177,12 +6223,24 @@ class App {
       bar.hidden = false;
       const info = $('#linkBarInfo');
       if (info) {
-        info.textContent = `${st.target.label || '접속구'} · ${r.elbows.length ? `엘보 ${r.elbows.length}개 · ` : ''}${fmt(r.len)}m`
+        info.textContent = `${st.bore} · ${st.target.label || '접속구'} · ${r.elbows.length ? `엘보 ${r.elbows.length}개 · ` : ''}${fmt(r.len)}m`
           + (r.colCount ? ` · ⚠ 장애물 ${r.colCount}곳 겹침` : '')
           + (st.cands.length > 1 ? ` · ${st.index + 1}/${st.cands.length}길` : '');
       }
       const alt = $('#linkBarAlt');
       if (alt) alt.disabled = st.cands.length < 2;
+    }
+    // v126 — 출발/도착 관경이 다르면 [🔁 50A→80A] 전환 버튼을 띄운다.
+    const bbtn = $('#linkBarBore');
+    if (bbtn) {
+      const diff = !!(st.boreFrom && st.boreTo && st.boreFrom !== st.boreTo);
+      bbtn.hidden = !diff;
+      if (diff) {
+        const other = st.bore === st.boreFrom ? st.boreTo : st.boreFrom;
+        bbtn.textContent = `🔁 ${st.bore}→${other}`;
+        bbtn.title = `관경 바꾸기 — 지금 ${st.bore} 기준입니다. 누르면 ${other} 기준으로 경로와 엘보 크기를 다시 계산합니다.`;
+        bbtn.setAttribute('aria-label', `${other} 관경으로 바꾸기`);
+      }
     }
   }
 
@@ -6208,6 +6266,35 @@ class App {
     if (!st || st.cands.length < 2) return;
     st.index = (st.index + 1) % st.cands.length;
     this.showLinkRoute();
+  }
+
+  // v126 — 미리보기 바의 관경 전환. 고른 관경으로 **경로 후보와 엘보 크기를 다시 만든다**.
+  toggleLinkBore() {
+    const st = this.linkRoute;
+    if (!st || !st.boreFrom || !st.boreTo || st.boreFrom === st.boreTo) return;
+    st.bore = st.bore === st.boreFrom ? st.boreTo : st.boreFrom;
+    if (!this.rebuildLinkCands()) return;
+    this.showLinkRoute();
+    this.toast(`🔁 ${st.bore} 기준으로 다시 계산했습니다 — 배관·엘보가 ${st.bore}로 그려집니다.`);
+  }
+
+  // 지금 linkRoute 의 관경(st.bore)으로 후보 경로를 다시 만든다.
+  rebuildLinkCands() {
+    const st = this.linkRoute;
+    if (!st) return false;
+    const t = st.target;
+    const bore = st.bore;
+    let cands;
+    if (st.diag45) {
+      const dp = this.diag45Path(st.from, t.p, { bore, portAxis: t.seat === 'flange' ? t.portAxis : null });
+      cands = [{ points: dp.points.length ? dp.points : [st.from, t.p], runs: dp.runs, elbows: dp.elbows, len: st.dist, score: 0 }];
+    } else {
+      cands = this.linkRoutes(st.from, t.p, { fromDir: st.fromDir, toDir: st.toDir, bore });
+    }
+    if (!cands || !cands.length) return false;
+    st.cands = cands;
+    st.index = 0;
+    return true;
   }
 
   commitLinkRoute() {
@@ -14609,6 +14696,9 @@ class App {
     if (lbAlt) lbAlt.addEventListener('click', () => this.cycleLinkRoute());
     const lbNo = $('#linkBarCancel');
     if (lbNo) lbNo.addEventListener('click', () => this.cancelLinkRoute());
+    // 🔁 관경 전환 — 출발/도착 관경이 다를 때 도착 관경 기준으로 경로·엘보를 다시 계산 (v126)
+    const lbBore = $('#linkBarBore');
+    if (lbBore) lbBore.addEventListener('click', () => this.toggleLinkBore());
     // 🗑️ 새 도면 (전체 삭제 — 실행취소 한 번이면 되돌아온다)
     $('#cmdClear').addEventListener('click', () => this.clearAll());
 

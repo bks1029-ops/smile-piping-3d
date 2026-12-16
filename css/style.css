@@ -2174,6 +2174,9 @@ body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
   color: #b9d6e6;
 }
 .link-bar .btn { flex: 0 0 auto; white-space: nowrap; }
+/* v126 — 관경 전환 버튼: 좁은 화면에서도 한 줄에 들어가게 작게(정보 줄이 먼저 줄어든다) */
+.link-bar .btn.bore { font-size: 11px; padding: 4px 6px; letter-spacing: -0.2px; }
+.link-bar .btn.bore[hidden] { display: none; }
 
 /* ── 👁️ 집중 보기 상태 바 (v121) — 3D 상단 가운데, 조작(조이스틱·명령창·시트)을 가리지 않는다 ── */
 .focus-bar {
