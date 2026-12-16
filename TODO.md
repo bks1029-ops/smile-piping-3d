@@ -1,3 +1,19 @@
+## 스토어 — v1.0.30 · versionCode 32 · 구독 등록 (2026-12-16)
+
+웹 변경 없음(라이브 `?v=119` 그대로). 스토어 제출을 위해 앱 빌드만 다시 만들었다.
+
+- **구독 상품 활성** — Play Console `이지배관` → 수익 창출 → 정기 결제:
+  - 제품 ID **`easypipe_ad_free_monthly`** (코드 `SUBS_PRODUCT_ID`와 일치) · 이름 「이지배관 광고 제거 월정액」 · 혜택 「인쇄·내보내기·공유 광고 없이 이용」.
+  - 기본 요금제 **`monthly`** — 매월 자동 갱신 · 대한민국 **KRW 4,900** · 175개 국가/지역(자동 환산) · **활성**.
+- **결제 라이브러리 7.1.1 → 8.3.0** (`android-app/app/build.gradle.kts`) — Play 콘솔 검증: "Play 결제 라이브러리 8.0.0 이상 필요".
+  `MainActivity.kt` `queryProductDetailsAsync` 콜백만 `queryResult.productDetailsList`(Billing 8 `QueryProductDetailsResult`)로 수정. 그 밖의 결제 코드·웹앱은 그대로.
+- **빌드 v1.0.30 · versionCode 32** — 31은 실패한 번들이 Play 번들 라이브러리에 남아 재사용 불가(`31 버전 코드는 이미 사용되었습니다`).
+  - `downloads/easypipe-v1.0.30.aab` 7,315,516 B (MD5 `a8cc48829f121e3ad368d03dbbaa75b7`)
+  - `downloads/easypipe-v1.0.30.apk` 9,646,447 B (MD5 `2436175101736b382990c5d63a1d7b11` · v2 서명 인증서 SHA-256 `89519bca…0f86` 동일 · versionCode 32/1.0.30)
+  - `version.json` versionCode 32 · apkBytes·apkMd5·aabBytes 갱신, 옛 빌드(31)는 `downloads/old-easypipe-v1.0.30-billing7/`에 보관.
+- **Play Console 프로덕션**: 임시 버전 `32 (1.0.30)` 저장 · 출시 노트(ko-KR 384자, v1.0.25~1.0.30 요약) · 검증 오류 0·경고 2(크기 증가, 가독화 파일 없음) · 게시 개요에 `32 (1.0.30) 전체 출시 시작` + `광고 선언 업데이트` 2건 대기.
+- **남은 차단**: 계정 세부정보 → 대한민국 개발자 추가 정보 3칸(사업자 등록 번호 `168-35-00818` · 전자상거래 라이선스 번호=통신판매업 신고번호 · 발급 기관) 미입력 → `검토를 위해 변경사항 전송` 막힘. 통신판매업 신고번호·기관을 받으면 입력 후 전송.
+
 ## 완료 — v119 (2026-12-15) · v1.0.30 — 45° 경사 배관 끝 티·부속 자리 정렬
 
 사용자 제보(2026-12-15 19:03 `34406` · 19:04 `34418`):

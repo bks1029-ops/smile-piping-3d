@@ -18,7 +18,7 @@
   ③ 45° 경로 3가지(명령 `45엘보`+`50`, 조이스틱 45°+↑, `45도 오른쪽`)에서 같은 결과
   ④ 부속 뒤 이어 그리기 — 45° 방향 유지 · 엘보가 더 앉지 않음 · 출구 접합면에 맞물림
   ⑤ 90°·수직 기준값 그대로(회귀) — 자리·커서·겹침이 예전과 같다
-  ⑥ 파일·버전 — v119 · 1.0.30 · versionCode 31 · ?v=119 · download.html
+  ⑥ 파일·버전 — v119 · 1.0.30 · versionCode 32 · ?v=119 · download.html
   ⑦ 모바일 390×844 — 같은 겹침·같은 방향
   ⑧ 스크린샷 `/workspace/shots-v119/v119-tee-45deg.png` (+ 넓은 컷)
   ⑨ 콘솔 오류 0
@@ -363,11 +363,11 @@ def main():
               f'{OUT}/v119-tee-45deg.png · {OUT}/v119-tee-45deg-wide.png')
 
         # ── ⑦ 파일·버전
-        print('\n# ⑦ 파일·버전 — v119 · 1.0.30 · versionCode 31')
+        print('\n# ⑦ 파일·버전 — v119 · 1.0.30 · versionCode 32')
         vj = json.loads(page.request.get(f'http://127.0.0.1:{PORT}/version.json').text())
         check('version.json — webVersion v119', vj.get('webVersion') == 'v119', str(vj.get('webVersion')))
         check('version.json — versionName 1.0.30', vj.get('versionName') == '1.0.30', str(vj.get('versionName')))
-        check('version.json — versionCode 31', vj.get('versionCode') == 31, str(vj.get('versionCode')))
+        check('version.json — versionCode 32', vj.get('versionCode') == 32, str(vj.get('versionCode'))) # 2026-12-16 스토어 제출 때 31 이 Play 번들 라이브러리에 남아 32 로 재빌드
         check('version.json — APK/AAB 경로 v1.0.30',
               vj.get('apk') == 'downloads/easypipe-v1.0.30.apk' and vj.get('aab') == 'downloads/easypipe-v1.0.30.aab',
               f"{vj.get('apk')} · {vj.get('aab')}")

@@ -3,7 +3,7 @@
 
   https://bks1029-ops.github.io/smile-piping-3d/?v=119
 
-  · version.json 이 v1.0.30 / v119 / versionCode 31 / APK 경로를 가리키는지
+  · version.json 이 v1.0.30 / v119 / versionCode 32 / APK 경로를 가리키는지
   · 라이브 index.html 이 `main.js?v=119`·`style.css?v=119` 로 부르고, main.js 에 `dvDir` 수정이 있는지
   · 라이브에서 45° 엘보 → `50` → `티` : 티 입구 접합면이 배관 끝에 맞물리고(겹침 ≤5mm · 옆 ≤1mm)
     중심축이 45° 인지 · 티 뒤 `300` 이 45° 로 이어지고 엘보가 더 앉지 않는지
@@ -183,7 +183,7 @@ def main():
         v = json.load(fh)
     check('라이브 version.json versionName 1.0.30', v.get('versionName') == '1.0.30', str(v.get('versionName')))
     check('라이브 version.json webVersion v119', v.get('webVersion') == 'v119', str(v.get('webVersion')))
-    check('라이브 version.json versionCode 31', v.get('versionCode') == 31, str(v.get('versionCode')))
+    check('라이브 version.json versionCode 32', v.get('versionCode') == 32, str(v.get('versionCode')))
     check('라이브 version.json APK 경로', v.get('apk') == 'downloads/easypipe-v1.0.30.apk', str(v.get('apk')))
 
     for path in ('', 'download.html', 'downloads/easypipe-v1.0.30.apk', 'downloads/easypipe-v1.0.30.aab',

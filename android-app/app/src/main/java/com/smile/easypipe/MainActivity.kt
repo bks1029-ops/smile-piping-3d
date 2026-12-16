@@ -768,10 +768,11 @@ class MainActivity : AppCompatActivity() {
             .setProductType(BillingClient.ProductType.SUBS)
             .build()
         val params = QueryProductDetailsParams.newBuilder().setProductList(listOf(product)).build()
-        client.queryProductDetailsAsync(params) { result, details ->
+        client.queryProductDetailsAsync(params) { result, queryResult ->
+            // Billing 8.x: 콜백 결과가 List<ProductDetails> → QueryProductDetailsResult(productDetailsList)
             val productDetails: ProductDetails? =
                 if (result.responseCode == BillingClient.BillingResponseCode.OK)
-                    details.firstOrNull { it.productId == SUBS_PRODUCT_ID }
+                    queryResult.productDetailsList.firstOrNull { it.productId == SUBS_PRODUCT_ID }
                 else null
             val offer = productDetails?.subscriptionOfferDetails?.firstOrNull()
             if (productDetails == null || offer == null) {
