@@ -2131,7 +2131,10 @@ class App {
     }
   }
 
-  // ── 치수 라벨 탭 → 길이(mm) 정확히 고치기 ────────────────
+  // ── (v122) 예전 '치수 라벨 탭 → 길이(mm)' 창 ─────────────────────
+  //  이제 3D 치수 말풍선은 **보기 전용**(터치 통과)이라 이 창은 열리지 않는다.
+  //  치수 수정은 속성 창 맨 위 `dimQuickHtml()` 입력칸과 하단 직관 절단 목록에서 한다.
+  //  (다른 곳에서 부르지 않지만, 되살릴 때를 위해 로직은 남겨 둔다)
   openDimEditor(item) {
     const pipe = this.state.pipes.find((p) => p.id === item.pipeId);
     if (!pipe || !pipe.points[item.index] || !pipe.points[item.index - 1]) return;
