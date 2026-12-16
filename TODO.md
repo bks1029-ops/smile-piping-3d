@@ -40,8 +40,8 @@
 - **스크린샷** `/workspace/shots-v127/` → 저장소 `preview-v127-*.png`
   `preview-v127-2d-iso`(2D 우대각 — 펌프 2종·열교환기 판형 선화·지그재그 구간) · `-2d-iso-zoom`(확대) · `-2d-top` · `-2d-front` ·
   `preview-v127-pid-iso` / `-pid-top` / `-pid-front`(3D 박스 사라지고 표준 P&ID 심볼 + 태그) · `-pid-mobile` / `-2d-mobile`(390×844).
-- **빌드** `downloads/easypipe-v1.0.38.apk` 9,480,675 B (MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · versionCode 40 / 1.0.38 · assets `?v=127`·`pidSymConnect` 포함) ·
-  `downloads/easypipe-v1.0.38.aab` 7,058,285 B. **Play Console 업로드는 하지 않음.**
+- **빌드** `downloads/easypipe-v1.0.38.apk` 9,480,643 B (MD5 `6ebe0d7ac3872084682884de19a6f92d` · versionCode 40 / 1.0.38 · assets `?v=127`·`pidSymConnect` 포함) ·
+  `downloads/easypipe-v1.0.38.aab` 7,058,286 B. **Play Console 업로드는 하지 않음.**
 
 ## 완료 — v126 (2026-12-16) · v1.0.37 — 🔗 자동 잇기는 **출발 쪽 관경**을 먼저 따른다 (+ 🔁 관경 전환 버튼)
 
@@ -77,7 +77,7 @@
 - **스크린샷** `/workspace/shots-v126/` → 저장소 `preview-v126-*.png`
   `preview-v126-link-bore`(50A 로 그려진 정상 결과 확대) · `-80a-old`(예전 동작 재현: 같은 카메라에서 80A — 관 지름 33px → 49px) ·
   `-link-preview-50a` / `-link-preview-80a`(미리보기와 전환 버튼) · `-forged-50a`(사용자 캡처와 같은 단조 50A 밸브 장면) · `-mobile`(390×844 바 한 줄).
-- **빌드** `downloads/easypipe-v1.0.37.apk` 9,450,031 B (MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · versionCode 39 / 1.0.37 ·
+- **빌드** `downloads/easypipe-v1.0.37.apk` 9,450,031 B (MD5 `6ebe0d7ac3872084682884de19a6f92d` · versionCode 39 / 1.0.37 ·
   assets `?v=126`·`boreAtPoint`·`toggleLinkBore` 포함) · `downloads/easypipe-v1.0.37.aab` 7,049,702 B.
   **Play Console 업로드는 하지 않음.**
 
@@ -111,7 +111,7 @@
 - **스크린샷** `/workspace/shots-v125/` → 저장소 `preview-v125-*.png`
   `preview-v125-color-match`(사용자 장면 전체) · `-closeup`(파란 밸브·레듀샤·티 확대) · `-blue-line`(파란 라인 한 줄) ·
   `-neutral`(무도장 은색·검정) · `-pixel-after` / `-pixel-before`(고치기 전·후 대조) · `-iso` · `-mobile`.
-- **빌드** `downloads/easypipe-v1.0.36.apk` 9,445,379 B (MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · v2 서명 인증서 SHA-256 `89519bca…0f86` 동일 ·
+- **빌드** `downloads/easypipe-v1.0.36.apk` 9,445,379 B (MD5 `6ebe0d7ac3872084682884de19a6f92d` · v2 서명 인증서 SHA-256 `89519bca…0f86` 동일 ·
   versionCode 38 / 1.0.36 · assets `?v=125`·`isPaintedFitting` 포함) · `downloads/easypipe-v1.0.36.aab` 7,048,604 B.
   **Play Console 업로드는 하지 않음**(사용자 지시대로 로컬 APK/AAB만).
 - **배포** 라이브 `?v=125` · `download.html` · `downloads/easypipe-v1.0.36.apk` 모두 HTTP 200 — `tools/verify-v125-live.py` **11/11 PASS**
@@ -139,7 +139,7 @@
 - **스크린샷** `/workspace/shots-v124/` — `v124-01-elbow-color-preview` · `02-elbow-color-done` · `03-elbow-legacy-color` · `04-corner-preview` ·
   `05-corner-done` · `06-hero-preview` · `07-hero-done` · `08-hero-iso` · `09-mobile-preview` · `10-mobile-done` ·
   `20-hero-preview-iso` · `21-hero-iso` · `22-hero-front`(높이 관계가 한눈에) · `23-hero-high` · `24-hero-close` · `25-corner-preview` · `26-corner-done`.
-- **빌드** `downloads/easypipe-v1.0.35.apk` 9,441,023 B (MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · v2 서명 인증서 SHA-256 `89519bca…0f86` 동일 ·
+- **빌드** `downloads/easypipe-v1.0.35.apk` 9,441,023 B (MD5 `6ebe0d7ac3872084682884de19a6f92d` · v2 서명 인증서 SHA-256 `89519bca…0f86` 동일 ·
   versionCode 37/1.0.35 · assets `?v=124`·`equipLineColor`·`{ points }` 경로 충돌 포함) · `downloads/easypipe-v1.0.35.aab` 7,047,030 B.
   **Play Console 업로드는 하지 않음**(사용자 지시대로 로컬 APK/AAB만).
 - **배포** 라이브 `?v=124` · `download.html` · `downloads/easypipe-v1.0.35.apk` 모두 HTTP 200 — `tools/verify-v124-live.py` **11/11 PASS**
@@ -167,7 +167,7 @@
 - **스크린샷** `/workspace/shots-v123/` — `v123-01-cross-preview.png` · `v123-02-cross-done.png` · `v123-03-color-target-only.png` ·
   `v123-04-color-priority.png` · `v123-05-normal-draw-color.png` · `v123-06-tank-preview.png` · `v123-07-tank-done.png` ·
   `v123-08-all-collide-toast.png` · `v123-09-mobile-preview.png` · `v123-10-mobile-done.png` (저장소 `preview-v123-*.png`).
-- **빌드** `downloads/easypipe-v1.0.34.apk` 9,431,311 B (MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · v2 서명 SHA-256 `89519bca…0f86` 동일 ·
+- **빌드** `downloads/easypipe-v1.0.34.apk` 9,431,311 B (MD5 `6ebe0d7ac3872084682884de19a6f92d` · v2 서명 SHA-256 `89519bca…0f86` 동일 ·
   versionCode 36/1.0.34 · assets `?v=123`·`linkObstacles`·`routeCollision`·`pipeColorNear` 포함) · `downloads/easypipe-v1.0.34.aab` 7,044,314 B.
   **Play Console 업로드는 하지 않음**.
 - **배포** 라이브 `?v=123` · `download.html` · `downloads/easypipe-v1.0.34.apk` 모두 HTTP 200 — `tools/verify-v123-live.py` **9/9 PASS**,
@@ -209,7 +209,7 @@
   말풍선 pointer-events none·✂ 없음·탭해도 모달 안 뜸(3D 픽으로 전달)·손 모드 통과 · 속성 맨 위 치수 적용(2,000→2,600mm, 뒤 구간 1,500 유지) ·
   구간 선택 · 모바일 390×844 넘침 0 · 콘솔 오류 0.
   회귀: `verify-v112.py` 51/51 · `verify-v121.py` 55/67(버전 항목 12개만 실패) · `verify-v119.py` 68/78(버전 10개만) · `verify-download.py` 112/114(라이브 반영 전 2개).
-- **빌드** `downloads/easypipe-v1.0.33.apk` 9,413,407 B (MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · v2 서명 SHA-256 `89519bca…0f86` 동일 ·
+- **빌드** `downloads/easypipe-v1.0.33.apk` 9,413,407 B (MD5 `6ebe0d7ac3872084682884de19a6f92d` · v2 서명 SHA-256 `89519bca…0f86` 동일 ·
   versionCode 35/1.0.33 · assets `?v=122`·`pumpType`·`dimQuickHtml`·`zoomSpeed = 1.7`·`panGainMax = 13` 포함) ·
   `downloads/easypipe-v1.0.33.aab` 7,038,432 B  
   (펌프 모양 설명 한 줄 다듬은 뒤 **재빌드** — `c1614488…`). **Play Console 업로드는 하지 않음**(통신판매업 신고번호 대기).
@@ -242,7 +242,7 @@
 - **스크린샷** `/workspace/shots-v121/` — `v121-01-isolate.png` · `v121-02-near2.png` · `v121-03-near3.png` · `v121-04-near1.png` ·
   `v121-05-polyline-part.png` · `v121-06-picked.png` · `v121-07-newpipe.png` · `v121-08-2d.png` · `v121-09-mobile-near.png` · `v121-10-mobile-isolate.png`
   (저장소 `preview-v121-*.png`).
-- **빌드** `downloads/easypipe-v1.0.32.apk` 9,375,755 B (MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · v2 서명 SHA-256 `89519bca…0f86` 동일 · versionCode 34/1.0.32 · assets `?v=121`·`startFocusView`·`raycastVisible`·`#focusBar` 포함) ·
+- **빌드** `downloads/easypipe-v1.0.32.apk` 9,375,755 B (MD5 `6ebe0d7ac3872084682884de19a6f92d` · v2 서명 SHA-256 `89519bca…0f86` 동일 · versionCode 34/1.0.32 · assets `?v=121`·`startFocusView`·`raycastVisible`·`#focusBar` 포함) ·
   `downloads/easypipe-v1.0.32.aab` 7,027,607 B. **Play Console 업로드는 하지 않음**(통신판매업 신고번호 대기).
 - **배포** 라이브 `?v=121` · `download.html` · `downloads/easypipe-v1.0.32.apk` 모두 HTTP 200 (`tools/verify-v121-live.py`).
 
@@ -252,7 +252,7 @@
 
 - **앱 코드**: `MainActivity.kt` Google Play Billing 전체 삭제(`BillingClient`·`purchaseAdFree`·`restorePurchase`·`manageSubscription`·`subscribed`·`SUBS_PRODUCT_ID`), `build.gradle.kts` billing 의존성 제거·`versionCode 33 / versionName 1.0.31`, `AndroidManifest.xml` `com.android.vending.BILLING` 권한 제거. AdMob 보상형(`showRewarded`/`getAdsState`, 30분 무료)은 그대로.
 - **웹 v120**: `js/monetize.js` 광고 보상 게이트만 남김(구독·복원 UI 삭제), `privacy.html` 정기결제·결제 위탁 조항 삭제. `index.html`·`js/*.js` `?v=120`.
-- **빌드**: `downloads/easypipe-v1.0.31.aab` 7,021,025 B · `downloads/easypipe-v1.0.31.apk` 9,351,687 B (MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`, v2 서명 SHA-256 `89519bca…0f86` 동일, versionCode 33/1.0.31, BILLING 권한 없음, billingclient 클래스 없음, RewardedAd·AdMob ID 유지).
+- **빌드**: `downloads/easypipe-v1.0.31.aab` 7,021,025 B · `downloads/easypipe-v1.0.31.apk` 9,351,687 B (MD5 `6ebe0d7ac3872084682884de19a6f92d`, v2 서명 SHA-256 `89519bca…0f86` 동일, versionCode 33/1.0.31, BILLING 권한 없음, billingclient 클래스 없음, RewardedAd·AdMob ID 유지).
 - **Play Console**: 구독 `easypipe_ad_free_monthly` 기본 요금제 `monthly` **비활성화 완료**(구독 목록 비어 있음). 프로덕션 트랙에 `33 (1.0.31)` 저장 완료 — 32(1.0.30)는 "다른 버전으로 대체됨", 상태 "아직 검토를 위해 전송되지 않음". 검증 오류 0·경고 1(가독화 파일 없음), 출시 노트 ko-KR 구독 언급 제거.
 - **차단 유지(미제출)**: 게시 개요 문제 1개 = `계정 세부정보 업데이트`(한국 개발자 추가 정보 3칸: 사업자 등록 번호·전자상거래 라이선스 번호=통신판매업 신고번호·전자상거래 라이선스 대행사). 구독 비활성 + BILLING 없는 AAB로도 해소되지 않음 → `검토를 위해 변경사항 2개 제출` 비활성. 결제 프로필(스마일산업 8797-2604-1177) 연결 해제 메뉴는 Play Console에 없고, Google 결제 센터의 "결제 프로필 삭제"는 본인 인증·계정 영향 때문에 실행하지 않음. 통신판매업 신고번호를 받아 3칸을 채우면 해소될 것으로 보임.
 - 스크린샷: `browser/easypipe-v1031-vc33-review-*.png` · `browser/easypipe-publishing-blocked-v1031-*.png` · `browser/easypipe-account-details-kr-fields-*.png` · `browser/easypipe-baseplan-monthly-inactive-*.png` · `browser/easypipe-payments-profile-smileindustry-*.png`
@@ -267,8 +267,8 @@
 - **결제 라이브러리 7.1.1 → 8.3.0** (`android-app/app/build.gradle.kts`) — Play 콘솔 검증: "Play 결제 라이브러리 8.0.0 이상 필요".
   `MainActivity.kt` `queryProductDetailsAsync` 콜백만 `queryResult.productDetailsList`(Billing 8 `QueryProductDetailsResult`)로 수정. 그 밖의 결제 코드·웹앱은 그대로.
 - **빌드 v1.0.30 · versionCode 32** — 31은 실패한 번들이 Play 번들 라이브러리에 남아 재사용 불가(`31 버전 코드는 이미 사용되었습니다`).
-  - `downloads/easypipe-v1.0.30.aab` 7,315,516 B (MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`)
-  - `downloads/easypipe-v1.0.30.apk` 9,646,447 B (MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · v2 서명 인증서 SHA-256 `89519bca…0f86` 동일 · versionCode 32/1.0.30)
+  - `downloads/easypipe-v1.0.30.aab` 7,315,516 B (MD5 `6ebe0d7ac3872084682884de19a6f92d`)
+  - `downloads/easypipe-v1.0.30.apk` 9,646,447 B (MD5 `6ebe0d7ac3872084682884de19a6f92d` · v2 서명 인증서 SHA-256 `89519bca…0f86` 동일 · versionCode 32/1.0.30)
   - `version.json` versionCode 32 · apkBytes·apkMd5·aabBytes 갱신, 옛 빌드(31)는 `downloads/old-easypipe-v1.0.30-billing7/`에 보관.
 - **Play Console 프로덕션**: 임시 버전 `32 (1.0.30)` 저장 · 출시 노트(ko-KR 384자, v1.0.25~1.0.30 요약) · 검증 오류 0·경고 2(크기 증가, 가독화 파일 없음) · 게시 개요에 `32 (1.0.30) 전체 출시 시작` + `광고 선언 업데이트` 2건 대기.
 - **남은 차단**: 계정 세부정보 → 대한민국 개발자 추가 정보 3칸(사업자 등록 번호 `168-35-00818` · 전자상거래 라이선스 번호=통신판매업 신고번호 · 발급 기관) 미입력 → `검토를 위해 변경사항 전송` 막힘. 통신판매업 신고번호·기관을 받으면 입력 후 전송.
@@ -304,7 +304,7 @@
   - 모바일 390×844: 겹침 2.8mm · 옆 0.00mm · 축 45°. 콘솔 오류 0.
 - **회귀** `verify-v118.py` **61/61** · `verify-v117.py` **37/37** · `verify-v116.py` **35/35** ·
   `verify-download.py` 114/114(라이브 반영 후 — 그 전에는 라이브 절 2건이 v1.0.29 로 실패).
-- **빌드** `downloads/easypipe-v1.0.30.apk` (9,616,543 B · MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` ·
+- **빌드** `downloads/easypipe-v1.0.30.apk` (9,616,543 B · MD5 `6ebe0d7ac3872084682884de19a6f92d` ·
   v2 서명 · versionCode 31 / 1.0.30) · `downloads/easypipe-v1.0.30.aab` (7,285,594 B).
   APK `assets` 에 `?v=119`·`dvDir` 포함 확인. Play Console 업로드 없음.
 - **스크린샷** `/workspace/shots-v119/` — `v119-tee-45deg.png`(접합부 근접) · `v119-tee-45deg-wide.png` ·
@@ -339,7 +339,7 @@
     `none` + 조이스틱 `선택안함` · 그 자리 45° 엘보는 용접.
   - 모바일 390×844 — 판 2 · 띠 4, 픽셀 26,197px·접합면 원 근처 100%. 콘솔 오류 0.
 - **회귀** `verify-v117.py` 37/37 · `verify-v116.py` 35/35 · `verify-v115.py` 29/29 · `verify-download.py` 114/114.
-- **빌드** `downloads/easypipe-v1.0.29.apk` (9,615,307 B · MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · v2 서명 ·
+- **빌드** `downloads/easypipe-v1.0.29.apk` (9,615,307 B · MD5 `6ebe0d7ac3872084682884de19a6f92d` · v2 서명 ·
   versionCode 30/1.0.29) · `downloads/easypipe-v1.0.29.aab` (7,285,220 B). APK `assets` 에 `?v=118`·`flangeEdge`·
   `R * 1.002`·단조 복귀·45° 수정 포함 확인.
 - **스크린샷** `/workspace/shots-v118/`.
@@ -369,7 +369,7 @@
   - 회귀: 한 손가락 회전(중심 이동 0.02mm) · 두 손가락 확대(1.2→0.54m·중심 7.7mm) · 0.55m 안 표면 중심 잡기 유지 ·
     모바일 390×844 같은 결과 · 콘솔 오류 0.
 - **회귀** `verify-v116.py` 35/35 · `verify-v115.py` 29/29 · `verify-v109-cam.py` 10/10.
-- **빌드** `downloads/easypipe-v1.0.28.apk` (9,609,895 B · MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · v2 서명 ·
+- **빌드** `downloads/easypipe-v1.0.28.apk` (9,609,895 B · MD5 `6ebe0d7ac3872084682884de19a6f92d` · v2 서명 ·
   versionCode 29/1.0.28) · `downloads/easypipe-v1.0.28.aab` (7,283,507 B). APK `assets` 에 `?v=117`·
   `panSpeed = 1.6`·`panGainRef = 2.0`·`panGainMax = 4.5` 포함 확인.
 - **스크린샷** `/workspace/shots-v117/`.
@@ -400,7 +400,7 @@
 - **회귀** v115 29/29 · v114 55/55 · v113 11/11 · v112 51/51 · v111 50/50 · v109-cam 10/10 · v109-2d-elbow 7/7 ·
   v109-dim-merge 7/7 · v109-cut 10/10 · v108 4/4 · v107-pid 14/15(기존 화살촉 1건) · verify-v114-paywall 38/38 ·
   _e2e-v112 6/6 · 콘솔 오류 0.
-- **빌드** `downloads/easypipe-v1.0.27.apk` (9,609,207 B · MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` · v2 서명 ·
+- **빌드** `downloads/easypipe-v1.0.27.apk` (9,609,207 B · MD5 `6ebe0d7ac3872084682884de19a6f92d` · v2 서명 ·
   versionCode 28/1.0.27) · `downloads/easypipe-v1.0.27.aab` (7,283,234 B). APK `assets/js/main.js` 에 v116 코드 포함 확인.
 - **스크린샷** `/workspace/shots-v116/`.
 - **배포** 라이브 `?v=116` · `download.html` · `downloads/easypipe-v1.0.27.apk`(9,609,207 B) 모두 HTTP 200.
@@ -678,7 +678,7 @@
   회귀: DXF 참조(66도형)·DXF→배관 36개 정상 · `tools/verify-v102-dwg.py` **8/9**(참조 도면 버튼 문구가 예전 `참조 도면으로` → 지금 `📐 참조 도면` 으로 바뀐 검사 스크립트 문제, 앱 동작은 확인)
 - **📦 v1.0.15 빌드**: `versionCode 16` · `versionName "1.0.15"` — 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`).
   APK **5,737,147 B**(5.47MB) · AAB **3,691,885 B**. APK `assets` 에 `?v=103`·`padTap`·`setView`·`noteAt`·`developPid`·`PLAN_VIEWS` 포함 확인.
-  `downloads/easypipe-v1.0.15.apk` · `/workspace/downloads/이지배관-v1.0.15.apk`·`.aab`(MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`).
+  `downloads/easypipe-v1.0.15.apk` · `/workspace/downloads/이지배관-v1.0.15.apk`·`.aab`(MD5 `6ebe0d7ac3872084682884de19a6f92d`).
 - **📲 download.html v1.0.15** · `version.json`(1.0.15 / versionCode 16 / webVersion v103 / 5,737,147B / MD5 일치).
 
 ## 완료 — v102 (2026-12-08) · v1.0.14 — 2D·P&ID 겹침 수정 + DWG 변환 서버
@@ -730,7 +730,7 @@
   `tools/verify-v102-dwg-live.py` **7/7**(라이브 화면에서 실제 `.dwg` → DXF 미리보기 66도형 → 참조 도면, 2D 도면 → `.dwg` AC1032).
 - **📦 v1.0.14 빌드**: `versionCode 15` · `versionName "1.0.14"` — 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`, v2 서명).
   APK **5,707,975 B**(5.44MB) · AAB **3,683,697 B**. APK `assets` 에 `?v=102`·`js/dwg.js`·`id="dwgFile"`·`pipeDisplayName`·`LANE_PITCH` 포함 확인.
-  `downloads/easypipe-v1.0.14.apk` · `/workspace/downloads/이지배관-v1.0.14.apk`·`.aab`(MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`).
+  `downloads/easypipe-v1.0.14.apk` · `/workspace/downloads/이지배관-v1.0.14.apk`·`.aab`(MD5 `6ebe0d7ac3872084682884de19a6f92d`).
 - **📲 download.html v1.0.14** · `version.json`(1.0.14 / versionCode 15 / webVersion v102 / 5,707,607B / MD5 일치).
 ## 완료 — v101 (2026-12-08) · v1.0.13 — 2D 평면 · 2D P&ID · DXF 입출력
 사용자 요청(2026-12-08): "**2D 모드 / 3D 모드 선택 전환 + DWG 불러오기·내보내기**", "**2D로 그린 뒤 3D 전환**",
@@ -779,11 +779,11 @@
   **실제 설치·API 배포는 사용자 승인 뒤 별도 서비스(systemd + nginx)로** 진행해야 한다(아래 대기 항목).
 - **📦 v1.0.13 빌드**: `versionCode 14` · `versionName "1.0.13"` — 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`).
   APK **5683205 B**(5.42MB) · AAB **3675319 B**. APK `assets`에 `?v=101`·`twod.js`·`dxf.js`·`setMode` 포함 확인.
-  `downloads/easypipe-v1.0.13.apk` · `/workspace/downloads/이지배관-v1.0.13.apk`·`.aab`(MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`).
+  `downloads/easypipe-v1.0.13.apk` · `/workspace/downloads/이지배관-v1.0.13.apk`·`.aab`(MD5 `6ebe0d7ac3872084682884de19a6f92d`).
 - **📲 download.html v1.0.13** · `version.json`(1.0.13/versionCode 14/webVersion v101/2026-12-08).
 - **🛰️ 라이브 확인(2026-12-08)**: `main` `0cdbe16` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/ **200** ·
   `?v=101` · `js/twod.js?v=101` **200**(39,689 B) · `js/dxf.js?v=101` **200**(46,864 B) · `download.html` **200** ·
-  APK **200** `5,682,893 B`(MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` 로컬 일치) · `version.json` **200**.
+  APK **200** `5,682,893 B`(MD5 `6ebe0d7ac3872084682884de19a6f92d` 로컬 일치) · `version.json` **200**.
   `tools/verify-v101-live.py` **6/6**(라이브에서 2D 캔버스·배관 이중선·`EL +1,500`·치수·엘보 · P&ID 라인번호 ·
   DXF AC1024 25엔티티·레이어 · v1.0.13 표기) · `tools/verify-download.py` **114/114** ·
   `tools/verify-v101-2d.py` **29/29** · `tools/verify-v101-dxf.py` **9/9**. 좁은 화면(320·360·375·414·768) 가로 넘침 0.
@@ -802,8 +802,8 @@
 - **실측**(`tools/verify-v100.py` 41/41 PASS · 390×844·1440×900): 니쁠 15A·150A / 레듀샤 100A→50A / 유니온 100A — 포트 좌표 = 메쉬 끝면 **오차 0.000m**(0.05·0.051·0.103). **150A 배관+캡 → 15A 편나사 니쁠 → 15A 단조 티**: 회전 전 runA y = 니쁠 윗면 y = 1.186m(0mm), 회전 8단계(좌45·우45·위45·위45·좌45×3=-135°·위45=pitch135°) 모두 **최대 0.0mm**, 티 중심 y 1.204~1.211m(캡 꼭대기 1.090m보다 최소 87mm 위), `0° 초기화` 뒤 0.001m. **같은 스택 위 엘보·볼밸브·게이트밸브·레듀샤·유니온도 8단계 내내 접합면 0.0mm(유니온 1.0mm)**(몸통 최저점 엘보 캡+54mm·볼밸브 캡+41mm·게이트밸브 캡−50mm — 보닛·핸드휠이 커서 135°에서 캡 돔 자리로 들어가지만 연결면은 0mm 유지). 니쁠 몸통 탭 = 설정창 · 윗면 끝 탭 = `📍 출구 노즐 15A에서 이어 그립니다`. 콘솔 오류 0 · 가로 넘침 0.
 - **v99 라이브 ↔ v100 비교**(`tools/verify-v100-before-after.py`): 같은 장면 `좌 45°` 한 번에 v99는 티 중심 1.2114 → **1.1150m**(캡 꼭대기 1.0895에 착지), v100은 **1.2114m 그대로**. 미리보기 `preview-v100-nipple-tee.png` · `preview-v100-v99-vs-v100.png` · `preview-v100-elbow-valve.png` · `preview-v100-rotate-compare.png`.
 - **회귀**: `tools/verify-v99.py` **34/34**(`EASYPIPE_VER=100`) · `tools/verify-v98.py` **39/39** · `tools/verify-download.py` 로컬 112항목 PASS(라이브는 배포 뒤 확인). verify-v99/v98은 `EASYPIPE_VER` 환경변수로 버전만 바꿔 돌릴 수 있게 정리했고, verify-download는 `version.json`을 읽는다.
-- **📦 v1.0.12 빌드**: `versionCode 13` · `versionName "1.0.12"` — `assembleRelease`+`bundleRelease`, 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`, apksigner v2). APK **5,564,148 bytes**(5.31MB) · AAB **3,640,751 bytes**. APK `assets`에 `?v=100`·`FACE_PORT_TYPES`·`facePorts`·`finePick` 포함 확인. `downloads/easypipe-v1.0.12.apk` · `/workspace/downloads/이지배관-v1.0.12.apk`·`.aab`(MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`).
-- **🛰️ 라이브 확인(2026-12-06)**: `main` `643ff3e` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/ **200** · `?v=100` · `js/store.js?v=100` **200**(facePorts·FACE_PORT_TYPES) · `js/main.js?v=100` **200**(니쁠 몸통 탭·자유단 이어그리기) · `download.html` **200**(v1.0.12·스마일산업 0) · APK `downloads/easypipe-v1.0.12.apk` **200** `5,564,148 bytes` · MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`(로컬 일치). `tools/verify-v100-live.py` **8/8**(라이브에서 니쁠 위 티 `좌 45°` → runA 0mm 유지) · `tools/verify-download.py` **114/114**.
+- **📦 v1.0.12 빌드**: `versionCode 13` · `versionName "1.0.12"` — `assembleRelease`+`bundleRelease`, 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`, apksigner v2). APK **5,564,148 bytes**(5.31MB) · AAB **3,640,751 bytes**. APK `assets`에 `?v=100`·`FACE_PORT_TYPES`·`facePorts`·`finePick` 포함 확인. `downloads/easypipe-v1.0.12.apk` · `/workspace/downloads/이지배관-v1.0.12.apk`·`.aab`(MD5 `6ebe0d7ac3872084682884de19a6f92d`).
+- **🛰️ 라이브 확인(2026-12-06)**: `main` `643ff3e` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/ **200** · `?v=100` · `js/store.js?v=100` **200**(facePorts·FACE_PORT_TYPES) · `js/main.js?v=100` **200**(니쁠 몸통 탭·자유단 이어그리기) · `download.html` **200**(v1.0.12·스마일산업 0) · APK `downloads/easypipe-v1.0.12.apk` **200** `5,564,148 bytes` · MD5 `6ebe0d7ac3872084682884de19a6f92d`(로컬 일치). `tools/verify-v100-live.py` **8/8**(라이브에서 니쁠 위 티 `좌 45°` → runA 0mm 유지) · `tools/verify-download.py` **114/114**.
 - **📲 download.html v1.0.12**: APK 링크 `./downloads/easypipe-v1.0.12.apk` · `download="이지배관-v1.0.12.apk"` · `v1.0.12 · 5.3MB · Android 8.0 이상` · `최신 v1.0.12` · 2026.12.06(스마일산업 0건 유지).
 
 ## 완료 — v99 (2026-12-06) · v1.0.11
@@ -824,7 +824,7 @@
   - **실측**: 15A·25A·50A·100A 모두 메시 12 · 육각 0 · 로컬 바운딩 `x = ±w/2` · `z = ±1.26r` · 최저 `−1.26r`(4번째 다리 없음). 15A = `x ±0.0255 · y −0.0156~0.0254 · z ±0.0156m`.
 - **🔄 티 회전 시 니쁠 파고듦 방지**: 각 포트 접합면 밖 돌출 **≤0.5mm**(15A·25A·50A·100A 전수). 니쁠을 물린 15A 단조 티를 45°·20°/30° 돌려도 니쁠 속 파고듦 **최대 3.8mm**(나사산·소켓 물림 수준, 예전 39mm 돌출).
 - **검증**: `tools/verify-v99.py` — Playwright 실브라우저 **34/34 PASS**(모바일 390×844·데스크톱 1440×900). 회귀 `tools/verify-v98.py` **39/39**(캐시 검사만 v99로 갱신). 캐시 버스터 `?v=99`. 미리보기 `preview-v99-cap.png` · `preview-v99-tee.png` · `preview-v99-cap-bores.png` · `preview-v99-mobile.png`.
-- **📦 v1.0.11 빌드**: `versionCode 12` · `versionName "1.0.11"` — `assembleRelease`+`bundleRelease`, 같은 릴리스 키(v2 서명 검증). APK **5,561,352 bytes**(5.30MB) · AAB **3,640,027 bytes**. APK `assets`에 `?v=99`·`CAP_DIMS`·`capPorts`·`forgedPortCollar`·`finePick` 포함 확인. `downloads/easypipe-v1.0.11.apk` · `/workspace/downloads/이지배관-v1.0.11.apk`·`.aab`(MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`).
+- **📦 v1.0.11 빌드**: `versionCode 12` · `versionName "1.0.11"` — `assembleRelease`+`bundleRelease`, 같은 릴리스 키(v2 서명 검증). APK **5,561,352 bytes**(5.30MB) · AAB **3,640,027 bytes**. APK `assets`에 `?v=99`·`CAP_DIMS`·`capPorts`·`forgedPortCollar`·`finePick` 포함 확인. `downloads/easypipe-v1.0.11.apk` · `/workspace/downloads/이지배관-v1.0.11.apk`·`.aab`(MD5 `6ebe0d7ac3872084682884de19a6f92d`).
 - **📲 download.html v1.0.11**: APK 링크 `./downloads/easypipe-v1.0.11.apk` · `download="이지배관-v1.0.11.apk"` · `v1.0.11 · 5.3MB · Android 8.0 이상` · `최신 v1.0.11` · 2026.12.06(스마일산업 0건 유지).
 - **📄 문서**: 새 `docs/version-log.md`(웹 버전 표 + v99 상세) · `docs/android-app.md`(빌드·키·네이티브·릴리스 이력·스토어 상태) 추가.
 
@@ -839,9 +839,9 @@
 - **🔩 티 기본 연결 = 일반 용접(선택안함)**: `makeEquipment`가 `o.conn`을 무시하고 늘 `'flange'`로 굳히던 것을 부속별 기본값으로 바꿨다 — `WELD_CONN_TYPES`(티·엘보·90/45°·레듀샤·캡)는 **`none`(매끈한 맞대기)**, 밸브·신축관·단독 플랜지는 `flange` 그대로. `buildTee()`는 분기 플랜지 판을 **`conn === 'flange'`일 때만** 그린다(기본 3메시 → 플랜지 4메시 → 단조 15메시 실측). 속성창 연결 칸도 용접 부속은 **`일반 용접(선택안함)` / `플랜지` / `단조` 3종**을 보여 주고 `일반 용접 · 플랜지 없음`으로 표시한다. `normalizeState`는 저장된 `none`을 유지하고, **예전 도면(conn 없음)은 `flange`로 읽어** 분기 판이 사라지지 않는다.
 - **🌡️ 압력계·온도계 3축 회전 = 배관 외벽 공전 (파이프 관통 0)**: 계기는 제자리 중심 회전을 하면 니쁠·다이얼이 배관 속을 파고들었다. `store.js orbitGaugeOnPipe(pipes, spec, deg)` — 니쁠 반지름 방향(`normal`)을 **관 중심축 둘레로 deg만큼 돌리고**, 위치도 `관 위 가장 가까운 점 + 새 반지름 × 관 외경`으로 다시 잡는다(니쁠은 늘 외벽 접합). 회전 버튼은 계기에서 **좌·우/위·아래 = 공전(±)**, **축 회전 = 다이얼(헤드)만 제자리 회전**(headRot +45°), `0° 초기화` = 배관에 다시 맞춤. 실측: 100A 배관(외경 r 0.0571)에서 yaw +45° → normal (0,0.707,0.707) · 위치 (1,0.54,0.04) · **벽 틈 −0.0006m · 메시 최소 벽거리 −0.0006m(관통 0)** → pitch +45°로 복귀 · roll +45°는 헤드만 45° · 되돌리기 복귀 · 온도계도 동일. **양쪽이 배관에 물린 인라인 부속**(예: 끼워넣은 게이트밸브)은 제자리 회전을 막고 유로 축(핸들) 회전을 안내한다(`matedFaceCount`).
 - **검증**: `tools/verify-v98.py` — Playwright 실브라우저 **39/39 PASS** (모바일 390×844 · 데스크톱 1440×900): ① 펌프 6+4 · 명령·노즐·회전·복사·저장·Fusion ② `150a 1000` 방향 3 ③ 빈 시작점 엘보 3 ④ 티 연결 5 ⑤ 계기 공전 7 ⑥ 캐시 버스터·레이아웃·콘솔 0. 회귀: `verify-v97.py` **44/44**(캐시 버스터 검사를 버전 고정 없이 바꿈) · `verify-v96.py` **43/43** · `verify-v95.py` **31/31** · `verify-v94.py` **49/49** · `verify-v93.py` **62/62** · `verify-v92.py` **15/15** · `verify-download.py` 로컬+라이브 **114/114**. 캐시 버스터 `?v=98`. 미리보기 `preview-v98-pump.png`(1440×900) · `preview-v98-tee.png`(티 3종) · `preview-v98-gauge.png`(계기 공전) · `preview-v98-mobile.png`.
-- **📦 v1.0.10 빌드**: `versionCode 11` · `versionName "1.0.10"` — `assembleRelease`+`bundleRelease`, 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`, apksigner v2 검증 · AAB jarsigner verified). APK **5,549,900 bytes**(5.29MB) · AAB **3,636,429 bytes**. APK `assets`에 `?v=98`·`mpump`(8회)·`buildMPump`·`build_mpump`·`WELD_CONN_TYPES`·`orbitGaugeOnPipe` 포함 확인. `downloads/easypipe-v1.0.10.apk` · `/workspace/downloads/이지배관-v1.0.10.apk`·`.aab`(MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`).
+- **📦 v1.0.10 빌드**: `versionCode 11` · `versionName "1.0.10"` — `assembleRelease`+`bundleRelease`, 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`, apksigner v2 검증 · AAB jarsigner verified). APK **5,549,900 bytes**(5.29MB) · AAB **3,636,429 bytes**. APK `assets`에 `?v=98`·`mpump`(8회)·`buildMPump`·`build_mpump`·`WELD_CONN_TYPES`·`orbitGaugeOnPipe` 포함 확인. `downloads/easypipe-v1.0.10.apk` · `/workspace/downloads/이지배관-v1.0.10.apk`·`.aab`(MD5 `6ebe0d7ac3872084682884de19a6f92d`).
 - **📲 download.html v1.0.10**: APK 링크 `./downloads/easypipe-v1.0.10.apk` · `download="이지배관-v1.0.10.apk"` · `v1.0.10 · 5.3MB · Android 8.0 이상` · `최신 v1.0.10` · 2026.12.05(스마일산업 0건 유지).
-- **🛰️ 라이브 확인(2026-12-05)**: `main` `8213a57` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/ **200** · `?v=98` · `js/store.js?v=98` **200**(mpump·orbitGaugeOnPipe·WELD_CONN_TYPES 12회) · `download.html` **200**(v1.0.10 · 스마일산업 0) · APK `downloads/easypipe-v1.0.10.apk` **200** `5,549,900 bytes` · MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`(로컬과 일치). `tools/verify-v98-live.py` **10/10**(라이브 mpump 58메시·노즐 ±0.349 · 회전 · `150a 1000` · 빈 시작점 엘보 0 · 티 none · 계기 공전 0mm · download.html·APK).
+- **🛰️ 라이브 확인(2026-12-05)**: `main` `8213a57` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/ **200** · `?v=98` · `js/store.js?v=98` **200**(mpump·orbitGaugeOnPipe·WELD_CONN_TYPES 12회) · `download.html` **200**(v1.0.10 · 스마일산업 0) · APK `downloads/easypipe-v1.0.10.apk` **200** `5,549,900 bytes` · MD5 `6ebe0d7ac3872084682884de19a6f92d`(로컬과 일치). `tools/verify-v98-live.py` **10/10**(라이브 mpump 58메시·노즐 ±0.349 · 회전 · `150a 1000` · 빈 시작점 엘보 0 · 티 none · 계기 공전 0mm · download.html·APK).
 
 ## 완료 — v97 (2026-12-03) · v1.0.9
 - **🌀 플렉시블 조인트(신축이음관) 개편 — 기본형(타이로드 제거) + 표준 규격·플랜지 일치** (2026-12-03 사용자 요청):
@@ -858,7 +858,7 @@
   회귀: `verify-v96.py` **43/43**(캐시 버스터 검사를 번호 고정 없이 바꿈) · `verify-v95.py` **31/31** · `verify-v93.py` **62/62** · `verify-download.py` **114/114**(로컬+라이브). 캐시 버스터 `?v=97`. 미리보기 `preview-v97-closeup.png`(1440×900) · `preview-v97-bores.png`(15A~200A) · `preview-v97-mobile.png`.
 - **📦 v1.0.9 빌드**: `versionCode 10` · `versionName "1.0.9"` — `assembleRelease`+`bundleRelease`, 같은 릴리스 키(SHA-256 `89:51:9B:CA:…:0F:86`, apksigner v2 검증 · AAB jarsigner verified). APK **5,532,000 bytes**(5.27MB) · AAB **3,631,249 bytes**. APK `assets`에 `?v=97`·`FLEXIBLE_LEN`·`flexibleLen`·`applyFlexibleSize`·`플렉시블 조인트`·`tieRods: 0`·`flexLen` 포함 확인. `downloads/easypipe-v1.0.9.apk` · `/workspace/downloads/이지배관-v1.0.9.apk`·`.aab`.
 - **📲 download.html v1.0.9**: APK 링크 `./downloads/easypipe-v1.0.9.apk` · `download="이지배관-v1.0.9.apk"` · `v1.0.9 · 5.3MB · Android 8.0 이상` · `최신 v1.0.9` · 2026.12.03(스마일산업 0건·소개 2줄·단순 버튼 유지).
-- **🛰️ 라이브 확인(2026-12-03)**: `main` `a46d76b` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/ **200** · `?v=97` · `js/store.js?v=97` **200** · `download.html` **200**(v1.0.9·최신 v1.0.9) · APK `downloads/easypipe-v1.0.9.apk` **200** `content-length 5532000` · MD5 `45a0c27df2b8f33cac4db2d428c5ce2a`(로컬과 일치). `tools/verify-v97-live.py` **10/10**(라이브 15A·100A·200A 표준 면간·KS 10K 판·타이로드 0).
+- **🛰️ 라이브 확인(2026-12-03)**: `main` `a46d76b` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/ **200** · `?v=97` · `js/store.js?v=97` **200** · `download.html` **200**(v1.0.9·최신 v1.0.9) · APK `downloads/easypipe-v1.0.9.apk` **200** `content-length 5532000` · MD5 `6ebe0d7ac3872084682884de19a6f92d`(로컬과 일치). `tools/verify-v97-live.py` **10/10**(라이브 15A·100A·200A 표준 면간·KS 10K 판·타이로드 0).
 
 ## 완료 — v96 (2026-12-01) · v1.0.8
 - **🔩 니쁠(장니플) 형상·길이 100mm·양쪽/한쪽 나사산·터치 보강** (사용자 제보 `32761`·`32763`·`32765` + 사진 `32765` 엠케이 스텐 장니플 15A):
@@ -949,7 +949,7 @@
   - **아이폰·웹 버튼**: `https://bks1029-ops.github.io/smile-piping-3d/` 새 탭 없이 열기 · Safari `공유 → 홈 화면에 추가` 2단계 안내(카톡·인스타 인앱이면 `⋯ → Safari로 열기` 먼저).
   - **기기 자동 감지**: UA(Android / iPhone·iPad·Mac+터치 / PC)로 해당 버튼을 골드로 강조 + `이 기기`(PC는 `PC에서 바로`) 배지, 상단 안내 문구·아이폰이면 아이폰 안내 카드를 먼저 배치. 카톡 인앱이면 상단에 다른 브라우저로 열기 안내.
   - **검증**: `tools/verify-download.py` — 로컬 HTTP 서버 + Playwright 실브라우저 **52/52 PASS**(390×844 Android/iPhone/PC · iPad 834×1112 Macintosh UA+터치 · 카톡 Android · 360×640): 가로 넘침 0(`scrollWidth = clientWidth = 360·390·834`) · 아이콘 512 로드 · APK 링크·`download` 파일명·MIME · 웹 링크 · 기기별 강조/배지/안내 문구 · 카드 순서 · 카톡 안내 · 콘솔 오류 0, 그리고 **실제 다운로드 캐처 `suggested_filename='이지배관-v1.0.3.apk'`**. 미리보기 `preview-download-mobile.png`(390×844).
-  - **배포 확인(2026-12-01)**: `main` `c26ee7c` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/download.html **200**, 내려받은 HTML MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` 로컬과 일치 · APK 200 `content-length 5419484` MD5 `45a0c27df2b8f33cac4db2d428c5ce2a` 로컬과 일치 · 아이콘·`/` 200 · 라이브 390×844 재확인 넘침 0·콘솔 오류 0.
+  - **배포 확인(2026-12-01)**: `main` `c26ee7c` 푸시 → https://bks1029-ops.github.io/smile-piping-3d/download.html **200**, 내려받은 HTML MD5 `6ebe0d7ac3872084682884de19a6f92d` 로컬과 일치 · APK 200 `content-length 5419484` MD5 `6ebe0d7ac3872084682884de19a6f92d` 로컬과 일치 · 아이콘·`/` 200 · 라이브 390×844 재확인 넘침 0·콘솔 오류 0.
 
 ## 완료 — v1.0.3 (2026-12-01) · 앱 아이콘 확정(3안)
 - **🎨 앱 아이콘을 3안(다크 + 골드·스틸 플랜지 엘보)으로 확정**: `play-store-assets/icon-opt-3.png`(512×512)를 `play-store-assets/icon-512.png`로 확정(512×512·알파 없음).

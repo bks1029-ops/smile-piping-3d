@@ -1934,8 +1934,7 @@ function bridgeFittingPlan(sh, e, c, A, ext, view, sel, rw) {
     const sg = s < 0 ? -1 : 1;
     const a = [c[0] + A[0] * ext * sg, c[1] + A[1] * ext * sg];
     // v127 — 심볼 가장자리 ↔ 접합면 틈은 **벽선만** 잇는다(중심선 조각이 밸브 기호 위를 가로질러
-    //  뭉개지던 것 제거). 아주 짧은 틈(2cm 미만)은 선을 더 얹지 않는다.
-    if (Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.02) return;
+    //  뭉개지던 것 제거).
     pipeWalls(sh, a, p, fw, sel);
   });
 }
@@ -1964,8 +1963,9 @@ function planFitting(sh, occ, e, sel, view, segs2d, opt) {
   const bore = e.bore1 || e.bore || '100A';
   const od = odOf(bore);
   // 도면 심볼은 실치수(면간거리)와 무관하게 작게 — CAD 심볼처럼
-  // v127 — 큰 관경(150A 이상)에서 배관 이중선(±od/2)보다 기호가 작아 묻히던 것을 키웠다.
-  const L = Math.max(0.05, Math.min((e.w || 0.2) / 2, 0.13));
+  // v127 — 큰 관경(150A 이상)에서 기호 높이가 배관 이중선(±od/2) 안에 묻히던 것을 키웠다.
+  //  (길이 L 은 예전 그대로 — 늘리면 접합면과 벽선이 벌어진다)
+  const L = Math.max(0.05, Math.min((e.w || 0.2) / 2, 0.115));
   const W = Math.max(0.03, Math.min(Math.max((e.d || od) / 2, od * 0.85), 0.11));
   const lay = LAYERS.FITTING;
   // 심볼이 유로 축으로 뻗는 반길이 — 접합면(±w/2)보다 짧으면 그 틈을 선으로 잇는다.
