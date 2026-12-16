@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=124';
+import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=125';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -23,6 +23,67 @@ function MAT(color, roughness, metalness) {
     matCache.set(key, m);
   }
   return m;
+}
+
+// ── 부속 도장색 (v125) ───────────────────────────────────────────────────────
+// 배관 직관은 사용자가 라인 색을 고르면 **도장한 관**처럼 그린다 — buildPipe 의
+// MAT(spec.color, 0.86, 0.02)(거칠게·금속 반사 없음). 그런데 엘보·티·레듀샤·캡·플랜지·니쁠은
+// 색만 갈아 끼우고 금속성(metalness 0.8)을 그대로 두어, 똑같은 파랑인데 직관은 밝은 파랑,
+// 부속은 어두운 남색으로 갈라져 보였다(2026-12-16 사용자 "색이 왜 달라?" · 캡처 34468).
+//  · 이제 색을 입힌 부속은 직관과 **완전히 같은 도장 재질**로 그린다.
+//  · 색을 고르지 않은 기본 금속 부속(EQUIP_TYPES[type].color 그대로)은 예전 금속 재질 그대로.
+const PAINT_ROUGHNESS = 0.86;     // buildPipe 도장값과 같은 값
+const PAINT_METALNESS = 0.02;
+const PAINT_BEAD_ROUGHNESS = 0.88;   // 테두리·비드도 같은 도장 톤
+
+// 색의 채도(가장 진한 채널 − 가장 연한 채널) — 회색·은색이면 작다.
+function chromaOf(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return 0;
+  const v = parseInt(m[1], 16);
+  const r = (v >> 16) & 255, g = (v >> 8) & 255, b = v & 255;
+  return (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+}
+
+// 은색·아연도 같은 **중성의 밝은 회색** — 색을 골라도 금속 그대로 둔다.
+// (사진에서 읽은 '은색' #c8ced4 를 부속에 입혀도 도금관처럼 보이게)
+function isNeutralMetalHex(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return false;
+  const v = parseInt(m[1], 16);
+  const r = (v >> 16) & 255, g = (v >> 8) & 255, b = v & 255;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return Math.max(r, g, b) - Math.min(r, g, b) <= 26 && lum >= 0.58;
+}
+
+// 이 부속이 **도장 상태**인가.
+//  · 은색·아연도 같은 중성 밝은 회색은 금속 그대로(사진에서 읽은 '은색' 포함).
+//  · 색을 고르지 않았어도 부속 **기본색 자체가 도장색**이면(파란 버터플라이·빨간 Y스트레이너
+//    처럼 주물에 칠한 색) 그 색도 도장으로 본다 — 기계 회색(#c9d0d6·#9aa3ab …)만 금속이다.
+//  · 그 밖의 색(파랑·초록·검정 …)은 사용자가 입힌 도장색.
+export function isPaintedFitting(spec) {
+  if (!spec) return false;
+  const c = String(spec.color || '').toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(c)) return false;
+  if (isNeutralMetalHex(c)) return false;
+  const base = String(((EQUIP_TYPES || {})[spec.type] || {}).color || '').toLowerCase();
+  if (base && c === base) return chromaOf(c) >= 0.25;   // 기본색이 곧 도장색인 부속
+  return true;
+}
+
+// 부속 몸통 재질 — 도장색이면 직관과 똑같은 도장 재질, 아니면 원래 금속 재질.
+function fittingMat(spec, rough, metal) {
+  return isPaintedFitting(spec)
+    ? MAT(spec.color, PAINT_ROUGHNESS, PAINT_METALNESS)
+    : MAT(spec.color, rough, metal);
+}
+
+// 부속의 테두리·비드·나사산(몸통보다 한 톤 어두운 같은 색) — 도장색이면 같은 도장 톤.
+function fittingShadeMat(spec, factor, rough, metal) {
+  const c = shade(spec.color, factor);
+  return isPaintedFitting(spec)
+    ? MAT(c, PAINT_BEAD_ROUGHNESS, PAINT_METALNESS)
+    : MAT(c, rough, metal);
 }
 
 function add(parent, geo, material, x, y, z, rx, ry, rz) {
@@ -690,7 +751,7 @@ function buildValve(spec) {
   // 단조(A105) 연결이면 실물 단조 글로브밸브 형상으로 (v95 · 사용자 `32750`·`32752`)
   if (isForged(spec)) return buildForgedValve(spec);
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.35, 0.9);
+  const bodyMat = fittingMat(spec, 0.35, 0.9);
   const darkMat = MAT('#2c3238', 0.65, 0.5);
 
   // 몸체 (흐름 방향 X)
@@ -925,8 +986,8 @@ function buildMPump(spec) {
 //  스템·기어박스·핸들은 몸체 위로 rise(외경비^0.65)만큼 세운다.
 function buildButterfly(spec) {
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.35, 0.72);
-  const gearMat = MAT(shade(spec.color, 0.78), 0.5, 0.65);
+  const bodyMat = fittingMat(spec, 0.35, 0.72);
+  const gearMat = fittingShadeMat(spec, 0.78, 0.5, 0.65);
   const steel = MAT('#9aa3ab', 0.35, 0.85);
   const dark = MAT('#2c3238', 0.65, 0.5);
 
@@ -982,7 +1043,7 @@ function buildButterfly(spec) {
 //    (50A 155 < 65A 175 < 80A 185 < 100A 210mm).
 function buildYValve(spec) {
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.42, 0.62);
+  const bodyMat = fittingMat(spec, 0.42, 0.62);
   const steel = MAT('#9aa3ab', 0.35, 0.85);
   const dark = MAT('#2c3238', 0.65, 0.5);
   const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
@@ -1055,7 +1116,7 @@ function buildBall(spec) {
   // 단조(A105) 볼밸브는 흑철 몸통 + 소켓 보스 + 레버 (v95)
   if (isForged(spec)) return buildForgedBall(spec);
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.35, 0.8);
+  const bodyMat = fittingMat(spec, 0.35, 0.8);
   const steel = MAT('#9aa3ab', 0.35, 0.85);
   const dark = MAT('#2c3238', 0.6, 0.5);
 
@@ -1222,7 +1283,7 @@ function buildForgedBall(spec) {
 // ── 체크밸브 (웨이퍼 · 스윙 바디) ──────────────────────────
 function buildCheck(spec) {
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.4, 0.78);
+  const bodyMat = fittingMat(spec, 0.4, 0.78);
   const steel = MAT('#9aa3ab', 0.35, 0.85);
   const dark = MAT('#2c3238', 0.6, 0.5);
 
@@ -1251,8 +1312,8 @@ function buildSafetyValve(spec) {
   const g = new THREE.Group();
   const S = safetyDims(spec);
   const { bore, od, T, Rf, Rb, yBot, neckTop, yb, bowlTop, bonnetT, bonnetTop, capH, yCap, springR, xOut } = S;
-  const bodyMat = MAT(spec.color, 0.42, 0.58);
-  const bonnetMat = MAT(shade(spec.color, 0.93), 0.46, 0.56);
+  const bodyMat = fittingMat(spec, 0.42, 0.58);
+  const bonnetMat = fittingShadeMat(spec, 0.93, 0.46, 0.56);
   const steel = MAT('#9aa3ab', 0.35, 0.82);
   const dark = MAT('#2c3238', 0.65, 0.5);
   const Y = new THREE.Vector3(0, 1, 0);
@@ -1327,7 +1388,7 @@ function buildBellows(spec) {
   const half = w / 2;
   const T = Math.min(flangeTh(bore), half * 0.35);        // KS 10K 판 두께
   const R = flangeOd(bore) / 2;                           // KS 10K 판 외경 반지름
-  const bodyMat = MAT(spec.color, 0.30, 0.88);
+  const bodyMat = fittingMat(spec, 0.30, 0.88);
   const steel = MAT('#8f979f', 0.40, 0.85);
   const neckLen = Math.min(0.045, Math.max(0.018, od * 0.30));
   const bodyLen = Math.max(0.02, w - 2 * T - 2 * neckLen);
@@ -1376,8 +1437,8 @@ function buildElbow(spec) {
   if (Math.abs(bend0 - 90) > 0.05) return buildElbowAny(spec);   // 임의 각도(v114)
   const dims = elbowDims('elbow', spec.bore || spec.bore1);
   const { r, R, Ls } = dims;
-  const bodyMat = MAT(spec.color, 0.4, 0.8);
-  const beadMat = MAT(shade(spec.color, 0.82), 0.5, 0.7);
+  const bodyMat = fittingMat(spec, 0.4, 0.8);
+  const beadMat = fittingShadeMat(spec, 0.82, 0.5, 0.7);
 
   const arc = new THREE.Mesh(
     G(`elbowarc|${R.toFixed(4)}|${r.toFixed(4)}`, () => new THREE.TorusGeometry(R, r, 14, 30, Math.PI / 2)), bodyMat);
@@ -1444,8 +1505,8 @@ function buildTee(spec) {
   const g = new THREE.Group();
   const forged = isForged(spec);
   // 단조 티는 ASME B16.11 단조/흑철 톤 — 사용자가 고른 어두운 색은 그대로 살린다.
-  const bodyMat = forged ? forgedBodyMat(spec) : MAT(spec.color, 0.4, 0.8);
-  const beadMat = MAT(shade(spec.color, 0.82), 0.5, 0.7);
+  const bodyMat = forged ? forgedBodyMat(spec) : fittingMat(spec, 0.4, 0.8);
+  const beadMat = fittingShadeMat(spec, 0.82, 0.5, 0.7);
   const darkMat = MAT('#20252b', 0.68, 0.42);
   const b1 = spec.bore1 || '100A';
   const b2 = spec.bore2 || b1;
@@ -1499,9 +1560,9 @@ function buildTee(spec) {
 // 100A→50A처럼 양단 지름이 실제로 다르게 그려진다. 1차는 −X, 2차는 +X.
 function buildReducer(spec) {
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.4, 0.8);
+  const bodyMat = fittingMat(spec, 0.4, 0.8);
   const steel = MAT('#9aa3ab', 0.35, 0.85);
-  const beadMat = MAT(shade(spec.color, 0.82), 0.5, 0.7);
+  const beadMat = fittingShadeMat(spec, 0.82, 0.5, 0.7);
   const b1 = spec.bore1 || '100A';
   const b2 = spec.bore2 || '50A';
   const r1 = boreOd(b1) / 2;
@@ -1538,8 +1599,8 @@ function buildReducer(spec) {
 //    수나사이고 반대쪽은 용접용 민자 끝단(베벨)이다.
 function buildNipple(spec) {
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.38, 0.84);
-  const threadMat = MAT(shade(spec.color, 0.86), 0.55, 0.7);
+  const bodyMat = fittingMat(spec, 0.38, 0.84);
+  const threadMat = fittingShadeMat(spec, 0.86, 0.55, 0.7);
   const edgeMat = MAT('#8b949c', 0.5, 0.7);
 
   const L = NIPPLE_LEN;                                    // 장니플 100mm
@@ -1581,8 +1642,8 @@ function buildElbow45(spec) {
   if (Math.abs(elbowBendOf(spec) - 45) > 0.05) return buildElbowAny(spec);   // 임의 각도(v114)
   const dims = elbowDims('elbow45', spec.bore || spec.bore1);
   const { r, R, T, Ls } = dims;
-  const bodyMat = MAT(spec.color, 0.4, 0.8);
-  const beadMat = MAT(shade(spec.color, 0.82), 0.5, 0.7);
+  const bodyMat = fittingMat(spec, 0.4, 0.8);
+  const beadMat = fittingShadeMat(spec, 0.82, 0.5, 0.7);
   const A = Math.PI / 4;
   const u = [-Math.SQRT1_2, Math.SQRT1_2];
 
@@ -1620,8 +1681,8 @@ function buildElbowAny(spec) {
   const g = new THREE.Group();
   const dims = elbowDims(spec.type, spec.bore || spec.bore1, bend);
   const { r, R, Ls, face: F } = dims;
-  const bodyMat = MAT(spec.color, 0.4, 0.8);
-  const beadMat = MAT(shade(spec.color, 0.82), 0.5, 0.7);
+  const bodyMat = fittingMat(spec, 0.4, 0.8);
+  const beadMat = fittingShadeMat(spec, 0.82, 0.5, 0.7);
   const th = bend * Math.PI / 180;
   const arc = new THREE.Mesh(
     G(`elbowany|${R.toFixed(4)}|${r.toFixed(4)}|${bend.toFixed(1)}`,
@@ -1660,8 +1721,8 @@ function buildCap(spec) {
   const E = Math.max(0.012, Number(spec.w) || dims.E);        // 전체 길이(입구 끝면 ~ 돔 꼭대기)
   const od = Math.max(0.012, Number(spec.h) || dims.od);      // 외경 = 배관 외경
   const r = od / 2;
-  const bodyMat = MAT(spec.color, 0.4, 0.8);
-  const beadMat = MAT(shade(spec.color, 0.82), 0.5, 0.7);
+  const bodyMat = fittingMat(spec, 0.4, 0.8);
+  const beadMat = fittingShadeMat(spec, 0.82, 0.5, 0.7);
   const x0 = -E / 2;                                          // 입구 끝면 = 접합면
   // 2:1 반타원 경판 깊이 = 반지름의 절반 — 단, 뒤쪽 반구가 입구면을 넘지 않게 길이의 50%까지
   const hd = Math.min(r * 0.5, E * 0.5);
@@ -1695,7 +1756,7 @@ function buildCap(spec) {
 // ── 유니온 (육각 조임 너트 3단 + 소켓 끝단) ─────────────
 function buildUnion(spec) {
   const g = new THREE.Group();
-  const nutMat = MAT(spec.color, 0.42, 0.82);
+  const nutMat = fittingMat(spec, 0.42, 0.82);
   const steel = MAT('#9aa3ab', 0.35, 0.88);
   const dark = MAT('#6f7880', 0.5, 0.7);
 
@@ -1716,7 +1777,7 @@ function buildUnion(spec) {
 // ── 유량계 (플랜지 바디 + 상부 트랜스미터 헤드) ──────────
 function buildFlow(spec) {
   const g = new THREE.Group();
-  const bodyMat = MAT(spec.color, 0.38, 0.75);
+  const bodyMat = fittingMat(spec, 0.38, 0.75);
   const steel = MAT('#9aa3ab', 0.35, 0.85);
   const dark = MAT('#2c3238', 0.6, 0.5);
   const face = MAT('#e9f2f7', 0.35, 0.15);
@@ -1754,7 +1815,7 @@ function buildFlange(spec) {
   const T = Math.max(0.008, Number(spec.w) || flangeTh(bore));
   const boreR = Math.min(R * 0.78, boreOd(bore) / 2 * 1.03);
   // 판은 로컬 X축(유로 축)으로 세운다 — 부속 자세(equipBasis)가 이 축을 돌린다.
-  flangeMesh(g, new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 0, 0), R, boreR, T, MAT(spec.color, 0.45, 0.8), bore);
+  flangeMesh(g, new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 0, 0), R, boreR, T, fittingMat(spec, 0.45, 0.8), bore);
   return g;
 }
 
@@ -2124,10 +2185,27 @@ function buildNozzles(spec) {
   return g;
 }
 
+// 도장색이 적용되는 부속 타입(v125) — 검증·2D 표시가 이 목록으로 판단한다.
+export const PAINT_FITTING_TYPES = new Set([
+  'elbow', 'elbow45', 'tee', 'reducer', 'nipple', 'cap', 'union', 'flange', 'flow',
+  'valve', 'bfly', 'yvalve', 'ball', 'check', 'safety_valve', 'bellows',
+]);
+
 export function buildEquipment(spec) {
   const build = EQUIP_BUILDERS[spec.type] || buildTank;
   const g = build(spec);
   g.position.set(spec.x, spec.y, spec.z);
+  // v125 — 이 부속이 사용자가 색을 입힌 도장 상태인지, 어떤 마감(거칠기·금속성)으로
+  // 그렸는지 남긴다. 배관 직관(buildPipe)의 도장값과 같은지 검증이 이 값으로 확인한다.
+  if (spec && PAINT_FITTING_TYPES.has(spec.type)) {
+    const painted = isPaintedFitting(spec);
+    g.userData.finish = {
+      painted,
+      color: spec.color ? String(spec.color).toLowerCase() : null,
+      roughness: painted ? PAINT_ROUGHNESS : null,
+      metalness: painted ? PAINT_METALNESS : null,
+    };
+  }
   // 자세 — 장비·부속 공통. 회전행렬 하나로 정한다:
   //   · 기본 자세(계기 법선 · 엘보 두 다리 · 진행 방향 dir · 수직 axis:'y' · rot)
   //   · 3축 회전 — 위·아래(pitch, 유로에 수직인 수평축) → 좌·우(yaw, 월드 Y)
