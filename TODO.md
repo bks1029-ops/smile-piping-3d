@@ -31,7 +31,8 @@
 - **빌드** `downloads/easypipe-v1.0.36.apk` 9,445,379 B (MD5 `bccec832e8bb89f60b53be0a887f54e7` · v2 서명 인증서 SHA-256 `89519bca…0f86` 동일 ·
   versionCode 38 / 1.0.36 · assets `?v=125`·`isPaintedFitting` 포함) · `downloads/easypipe-v1.0.36.aab` 7,048,604 B.
   **Play Console 업로드는 하지 않음**(사용자 지시대로 로컬 APK/AAB만).
-- **배포** 라이브 `?v=125` · `download.html` · `downloads/easypipe-v1.0.36.apk` — `tools/verify-v125-live.py` 결과는 아래 '배포 결과'에.
+- **배포** 라이브 `?v=125` · `download.html` · `downloads/easypipe-v1.0.36.apk` 모두 HTTP 200 — `tools/verify-v125-live.py` **11/11 PASS**
+  (라이브에서 파란 라인 부속 7종 전부 0.86/0.02 · 무도장 은색 밸브 0.35/0.9 유지 · 콘솔 오류 0), `tools/verify-download.py` **114/114**.
 
 ## 완료 — v124 (2026-12-16) · v1.0.35 — 부속(엘보) 색 이어받기 · 엘보 모서리까지 장애물 회피
 
