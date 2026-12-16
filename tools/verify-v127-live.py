@@ -86,7 +86,7 @@ async () => {
     const eq = a.state.equipment;
     const pump = eq.find((e) => e.name === 'P-101');
     const hx = eq.find((e) => e.type === 'hx');
-    const c = dxf.projectPoint({ x: pump.x - 0.26 * (pump.w / 1.15), y: pump.h * 0.40, z: pump.z }, view);
+    const c = dxf.projectPoint({ x: pump.x - 0.26 * (pump.w / 1.15), y: (pump.y || 0) + 0.40 * (pump.h / 0.85), z: pump.z }, view);
     const R = Math.max(0.15, Math.min(0.268 * (pump.w / 1.15), 2.2));
     const circle = prims.filter((p) => p.k === 'c' && p.layer === 'EQUIP'
       && Math.hypot(p.c[0] - c[0], p.c[1] - c[1]) < 0.02 && Math.abs(p.r - R) < R * 0.06).length;
@@ -144,8 +144,9 @@ def main():
           ver.get('versionName') == VER and ver.get('webVersion') == WEB and ver.get('versionCode') == CODE, str(ver))
     st, body = http(LIVE + 'index.html')
     html = body.decode('utf-8', 'ignore')
-    check(f'라이브 index.html — main.js?v={WEB} · ?v=126 없음',
-          f'main.js?v={WEB}' in html and f'?v={WEB}' in html and '?v=126' not in html, str(st))
+    Q = '?v=' + WEB[1:]
+    check(f'라이브 index.html — main.js{Q} · ?v=126 없음',
+          f'main.js{Q}' in html and Q in html and '?v=126' not in html, str(st))
     st, body = http(LIVE + 'js/dxf.js?v=127')
     js = body.decode('utf-8', 'ignore')
     check('라이브 dxf.js — pidSymConnect()·isoEquipDetailed()·짧은 중심선 제외',
@@ -169,7 +170,7 @@ def main():
         errs = []
         page.on('pageerror', lambda e: errs.append(str(e)))
         page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
-        page.goto(LIVE + f'?v={WEB}', wait_until='networkidle')
+        page.goto(LIVE + '?v=' + WEB[1:], wait_until='networkidle')
         page.evaluate("()=>{localStorage.setItem('smilePiping3D.companyAsked','1');localStorage.setItem('smilePiping3D.tutorialSeen','1');localStorage.setItem('smilePiping3D.dirFrame','plan');}")
         page.reload(wait_until='networkidle')
         page.wait_for_timeout(1000)

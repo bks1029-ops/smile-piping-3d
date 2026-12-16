@@ -2380,7 +2380,8 @@ export function buildPid(state, opt) {
   // 장비 도형 자리도 글자 금지 구역으로 먼저 잡는다 — 치수 숫자가 장비 도형을 가로지르지 않게
   // (v127 — 심볼 중심을 몸통 가운데 pidMid3 로 옮겼다: 예전에는 바닥 원점이라 우대각에서 어긋났다)
   eqs.forEach((e) => {
-    if (!e || isFittingType(e.type)) return;
+    if (!e) return;
+    if (isFittingType(e.type)) return;
     const c = P(pidMid3(e));
     const sx = view === 'side' ? Math.max(0.1, e.d || 0.4) : Math.max(0.1, e.w || 0.4);
     const sy = view === 'top' ? Math.max(0.1, e.d || 0.4) : Math.max(0.1, e.h || 0.4);
@@ -2400,9 +2401,12 @@ export function buildPid(state, opt) {
   const nozzleUsed = (n) => !!n && !!n.tip && endTips.some((q) => dist3(n.tip, q) <= 0.16);
   // v127 — 장비마다 짧은 태그(P-101 · E-101 …)를 붙인다. 이름에 태그가 없으면 종류별 번호(101~).
   const tagSeq = new Map();
+  const tagList = [];
+  const tagHook = (t) => { tagList.push(t); };
   eqs.forEach((e) => {
     if (!e) return;
     const sel = e.id === o.selId;
+    const primStart = sh.prims.length;
     if (isFittingType(e.type)) {
       pidFittingSym(sh, occ, e, sel, segs2d, view, pipeEnds, joins.done);
     } else {
@@ -2411,13 +2415,42 @@ export function buildPid(state, opt) {
         tagSeq.set(e.type, (tagSeq.get(e.type) || 100) + 1);
         tag = pidTagOf(e, tagSeq);
       }
-      pidBodySym(sh, occ, e, sel, view, tag, nozzleUsed);
+      pidBodySym(sh, occ, e, sel, view, tag, nozzleUsed, tagHook);
+    }
+    // v127 — 방금 그린 기호의 실제 경계를 글자 금지 구역으로 (태그가 밸브 기호 위에 얹히지 않게)
+    {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = primStart; i < sh.prims.length; i += 1) {
+        const pr = sh.prims[i];
+        const pts = pr.k === 'l' ? [pr.a, pr.b] : (pr.pts || (pr.c ? [[pr.c[0] - pr.r, pr.c[1] - pr.r], [pr.c[0] + pr.r, pr.c[1] + pr.r]] : []));
+        pts.forEach((q) => {
+          if (!Number.isFinite(q[0]) || !Number.isFinite(q[1])) return;
+          x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]);
+          y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]);
+        });
+      }
+      if (Number.isFinite(x0)) {
+        const pad = 0.012;
+        occ.add({ x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad, w: x1 - x0, h: y1 - y0 });
+      }
     }
     sh.item({
       kind: 'equipment', id: e.id,
       p: P(pidMid3(e)),
       r: Math.max(0.16, Math.hypot((e.w || 0.3) / 2, (e.d || 0.3) / 2)),
     });
+  });
+
+  // ── ②′ 장비 태그 — 기호·배관·치수 자리를 피해 마지막에 놓는다 ────────────────
+  tagList.forEach((t) => {
+    const h = PID_TAG_H;
+    const cands = [
+      [0, 0], [0, h * 1.7], [0, -h * 1.7], [0, h * 3.4], [0, -h * 3.4],
+      [h * 1.4, 0], [-h * 1.4, 0], [h * 1.4, h * 1.7], [-h * 1.4, h * 1.7],
+      [0, h * 5.2], [0, -h * 5.2], [h * 2.2, -h * 1.7], [-h * 2.2, -h * 1.7],
+    ];
+    const wrote = putText(sh, occ, LAYERS.TEXT, t.p, t.tag, h, { al: t.al, sel: t.sel, cands });
+    if (!wrote) sh.t(LAYERS.TEXT, t.p, t.tag, h, { al: t.al, sel: t.sel });
   });
 
   // ── ③ 배관 끝 ↔ 접합면·노즐의 작은 틈 메우기 ────────────────────────────
@@ -2529,6 +2562,7 @@ function pidSymConnect(sh, e, edge, view, usedFn) {
 function pidTagAt(sh, occ, c, tag, al, opt) {
   if (!tag) return;
   const o = opt || {};
+  if (o.hook) { o.hook({ p: c, tag, al, sel: !!o.sel }); return; }
   const h = o.h || PID_TAG_H;
   const cands = [
     [0, 0], [0, h * 1.7], [0, -h * 1.7], [0, h * 3.4], [0, -h * 3.4],
@@ -2544,7 +2578,7 @@ function pidTagAt(sh, occ, c, tag, al, opt) {
  *  · 열교환기: 둥근 쉘 윤곽 + 양끝 관판 + 내부 지그재그 코일
  *  · 탱크·사각탱크·헤더·제어반: 표준 기호, 모두 짧은 태그.
  */
-function pidBodySym(sh, occ, e, sel, view, tag, usedFn) {
+function pidBodySym(sh, occ, e, sel, view, tag, usedFn, tagHook) {
   const v = normView(view);
   const t = e.type;
   const lay = LAYERS.EQUIP;
@@ -2622,7 +2656,7 @@ function pidBodySym(sh, occ, e, sel, view, tag, usedFn) {
     }
     // ⑤ 노즐 연결 + ⑥ 태그
     pidSymConnect(sh, e, circleEdgeFn(c, R), v, usedFn);
-    pidTagAt(sh, occ, [c[0] + R * 1.36, c[1] + R * 0.42], tag, 'l', { sel });
+    pidTagAt(sh, occ, [c[0] + R * 1.36, c[1] + R * 0.42], tag, 'l', { sel, hook: tagHook });
     occ.add({
       x0: c[0] - R * 1.3, y0: c[1] - R * 1.3, x1: c[0] + R * 1.3, y1: c[1] + R * 1.45, w: R * 2.6, h: R * 2.75,
     });
@@ -2670,7 +2704,7 @@ function pidBodySym(sh, occ, e, sel, view, tag, usedFn) {
     sh.a(lay, at(xs, 0), hh * 0.92, -90, 90, { thin: true, sel });
     // ⑤ 노즐 연결 + ⑥ 태그
     pidSymConnect(sh, e, rectEdgeFn(c, hw, hh, basis), v, usedFn);
-    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.095], tag, 'c', { sel });
+    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.095], tag, 'c', { sel, hook: tagHook });
     const ex = Math.max(hw, hh);
     occ.add({ x0: c[0] - ex, y0: c[1] - ex, x1: c[0] + ex, y1: c[1] + ex + 0.09, w: ex * 2, h: ex * 2 });
     return;
@@ -2682,7 +2716,7 @@ function pidBodySym(sh, occ, e, sel, view, tag, usedFn) {
     sh.c(lay, c, r, { sel, thick: 2 });
     if (t === 'stank') sh.c(lay, c, r * 0.84, { thin: true, sel });
     pidSymConnect(sh, e, circleEdgeFn(c, r), v, usedFn);
-    pidTagAt(sh, occ, [c[0] + r * 0.95, c[1] + r * 0.9], tag, 'l', { sel });
+    pidTagAt(sh, occ, [c[0] + r * 0.95, c[1] + r * 0.9], tag, 'l', { sel, hook: tagHook });
     occ.add({ x0: c[0] - r, y0: c[1] - r, x1: c[0] + r, y1: c[1] + r, w: r * 2, h: r * 2 });
     return;
   }
@@ -2699,7 +2733,7 @@ function pidBodySym(sh, occ, e, sel, view, tag, usedFn) {
     // 맨홀 — 안쪽 모서리 근처 작은 원
     sh.c(lay, at(hw * 0.55, -hh * 0.55), Math.max(0.04, Math.min(hw, hh) * 0.13), { thin: true, sel });
     pidSymConnect(sh, e, rectEdgeFn(c, hw, hh, basis), v, usedFn);
-    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.085], tag, 'c', { sel });
+    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.085], tag, 'c', { sel, hook: tagHook });
     occ.add({ x0: c[0] - hw, y0: c[1] - hh, x1: c[0] + hw, y1: c[1] + hh + 0.09, w: hw * 2, h: hh * 2 });
     return;
   }
@@ -2724,7 +2758,7 @@ function pidBodySym(sh, occ, e, sel, view, tag, usedFn) {
     // 가운데 축선 — 가는 점선 대신 얇은 실선
     sh.l(lay, at(-hw + rEnd * 0.4, 0), at(hw - rEnd * 0.4, 0), { thin: true, sel });
     pidSymConnect(sh, e, rectEdgeFn(c, hw, hh, basis), v, usedFn);
-    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.085], tag, 'c', { sel });
+    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.085], tag, 'c', { sel, hook: tagHook });
     occ.add({ x0: c[0] - hw, y0: c[1] - hh, x1: c[0] + hw, y1: c[1] + hh + 0.09, w: hw * 2, h: hh * 2 });
     return;
   }
@@ -2736,7 +2770,7 @@ function pidBodySym(sh, occ, e, sel, view, tag, usedFn) {
     sh.p(lay, [at(-hw, -hh), at(hw, -hh), at(hw, hh), at(-hw, hh)], { closed: true, sel, thick: 2 });
     sh.l(lay, at(0, -hh), at(0, hh), { thin: true, sel });
     pidSymConnect(sh, e, rectEdgeFn(c, hw, hh, basis), v, usedFn);
-    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.085], tag, 'c', { sel });
+    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.085], tag, 'c', { sel, hook: tagHook });
     occ.add({ x0: c[0] - hw, y0: c[1] - hh, x1: c[0] + hw, y1: c[1] + hh + 0.09, w: hw * 2, h: hh * 2 });
     return;
   }
@@ -2751,7 +2785,7 @@ function pidBodySym(sh, occ, e, sel, view, tag, usedFn) {
   const r = Math.max(0.12, Math.min(w, d) / 2);
   sh.c(lay, c, r, { sel, thick: 2 });
   pidSymConnect(sh, e, circleEdgeFn(c, r), v, usedFn);
-  pidTagAt(sh, occ, [c[0] + r * 0.95, c[1] + r * 0.9], tag, 'l', { sel });
+  pidTagAt(sh, occ, [c[0] + r * 0.95, c[1] + r * 0.9], tag, 'l', { sel, hook: tagHook });
   occ.add({ x0: c[0] - r, y0: c[1] - r, x1: c[0] + r, y1: c[1] + r, w: r * 2, h: r * 2 });
 }
 
