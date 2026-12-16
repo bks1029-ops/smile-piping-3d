@@ -1,3 +1,31 @@
+## 완료 — v123 (2026-12-16) · v1.0.34 — 🔗 자동 잇기 장애물 우회 · 배관 색상 이어받기
+
+사용자 제보(2026-12-16 저녁 캡처 `34456`): 80A 배관 끝과 다른 배관 끝을 자동 연결(🔗 잇기)했을 때
+중간에 지나가는 굵은 메인 배관을 그대로 관통해 뚫고 지나갔고, 파란색 배관에서 자동 잇기를 하면
+새로 이어진 배관이 기본 회색으로 생성됐다. 사용자 승인 후 구현.
+
+- **① 장애물 우회 경로** — `linkRoutes` 후보마다 `routeCollision` 으로 기존 배관(원통 반지름 + 새 배관 반지름 + 여유 50mm)·
+  장비(메시 AABB + 새 배관 반지름 + 50mm)와의 선분 충돌을 잰다(엘보 자리를 비운 직관 구간 `runs` 기준, 출발·도착 접속부는
+  엘보 반경만큼 구형 제외). 충돌 후보는 크게 감점해 충돌 0 후보가 항상 1순위. 1순위가 막히면 막은 장애물 상자의
+  ±X·±Y·±Z 바깥 1cm 우회 평면으로 꺾는 직교 U자·계단 후보를 생성(최대 2라운드, 위(+Y) 우회 우선).
+  모두 걸리면 최소 충돌·겹침 후보 + 미리보기 바 `⚠ 장애물 N곳 겹침`·토스트 경고.
+- **② 색 이어받기** — 자동 잇기: 출발쪽 배관 color → 없으면 도착쪽 배관 color를 새 배관·엘보에 그대로.
+  일반 이어 그리기(execOps `seg`·`connect`)도 커서에 닿은 색 배관의 color를 이어받고(`pipeColorNear`), `newpipe` 에서 초기화.
+  색 없는 배관은 기본 재질색 유지.
+- **검증** `tools/verify-v123.py` **38/38 PASS** — 200A 메인 배관 가로지름: 1순위 충돌 0 · +Y 우회(maxY 0.813 > 메인 상단 0.708) ·
+  엘보 4개 · 생성 배관 중심 간격 0.213m(≥ 반지름 합 0.153m) · 새 배관·엘보 전부 `#1f5fd0` / 도착쪽 색만 있을 때 빨강 · 둘 다면 출발 우선 ·
+  일반 이어 그리기 파랑 · 색 없는 배관은 색 없음 / 탱크(AABB) 위로 우회 · 충돌 0 · 표면 간격 0.34m / 전부 충돌 시 최소 겹침 후보 + 토스트 ·
+  모바일 390×844 · 콘솔 오류 0.
+  회귀: verify-v116 35/35 · verify-v114 55/55 · verify-v122 48/50(버전 항목 2개만) · verify-v115 28/29(카메라 확대 항목 1개 — v122 zoomSpeed 1.7 영향).
+- **스크린샷** `/workspace/shots-v123/` — `v123-01-cross-preview.png` · `v123-02-cross-done.png` · `v123-03-color-target-only.png` ·
+  `v123-04-color-priority.png` · `v123-05-normal-draw-color.png` · `v123-06-tank-preview.png` · `v123-07-tank-done.png` ·
+  `v123-08-all-collide-toast.png` · `v123-09-mobile-preview.png` · `v123-10-mobile-done.png` (저장소 `preview-v123-*.png`).
+- **빌드** `downloads/easypipe-v1.0.34.apk` 9,431,311 B (MD5 `9ab16297612082f51a881581f5812119` · v2 서명 SHA-256 `89519bca…0f86` 동일 ·
+  versionCode 36/1.0.34 · assets `?v=123`·`linkObstacles`·`routeCollision`·`pipeColorNear` 포함) · `downloads/easypipe-v1.0.34.aab` 7,044,314 B.
+  **Play Console 업로드는 하지 않음**.
+- **배포** 라이브 `?v=123` · `download.html` · `downloads/easypipe-v1.0.34.apk` 모두 HTTP 200 — `tools/verify-v123-live.py` **9/9 PASS**,
+  `tools/verify-download.py` **114/114**.
+
 ## 완료 — v122 (2026-12-16) · v1.0.33 — 🚰 펌프 모양 선택 · 확대/이동 속도 · 2D·P&ID 어긋남 · 치수 말풍선 보기 전용
 
 사용자 요청(2026-12-16 18:51): "펌프 모양도 선택할 수 있게 해줘 사진처럼 모터가 위로 있기도 하고 뒤에 달린
