@@ -23,8 +23,8 @@ android {
         minSdk = 26
         // Play 스토어: 2026-08-31 부터 신규 앱은 API 36(Android 16) 이상이어야 제출된다.
         targetSdk = 36
-        versionCode = 32
-        versionName = "1.0.30"
+        versionCode = 33
+        versionName = "1.0.31"
         // v1.0.25: AdMob 앱 ID — 매니페스트의 APPLICATION_ID 는 placeholder 로 받는다.
         //   debug 빌드는 Google 공식 테스트 앱 ID, release 빌드는 이지배관 실제 앱 ID.
         manifestPlaceholders["admobAppId"] = "ca-app-pub-9123903300166101~1214628170"
@@ -93,8 +93,6 @@ dependencies {
     // 로컬 웹앱을 https://appassets.androidplatform.net 으로 안전하게 띄우는 WebViewAssetLoader
     implementation("androidx.webkit:webkit:1.11.0")
     // v1.0.25: 보상형 광고 (Google AdMob) — 출력·내보내기·공유를 광고 보고 무료로 연다
+    // v1.0.31(33): 광고 제거 월정액(Google Play Billing) 제거 — 무료 + 보상형 광고 전용
     implementation("com.google.android.gms:play-services-ads:23.6.0")
-    // v1.0.25: 광고 제거 월정액 (Google Play Billing — 정기결제)
-    // Play Console 검증: Play 결제 라이브러리 8.0.0 이상 필수(2026-12-16 v1.0.30 스토어 제출 때 7.1.1 → 8.3.0)
-    implementation("com.android.billingclient:billing:8.3.0")
 }

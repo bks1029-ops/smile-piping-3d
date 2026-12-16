@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""이지배관 v119 라이브 확인 — 배포된 GitHub Pages 에서 45° 티·부속 자리 수정이 실제로 도는지.
+"""이지배관 v120 라이브 확인 — 배포된 GitHub Pages 에서 45° 티·부속 자리 수정이 실제로 도는지.
 
-  https://bks1029-ops.github.io/smile-piping-3d/?v=119
+  https://bks1029-ops.github.io/smile-piping-3d/?v=120
 
-  · version.json 이 v1.0.30 / v119 / versionCode 32 / APK 경로를 가리키는지
-  · 라이브 index.html 이 `main.js?v=119`·`style.css?v=119` 로 부르고, main.js 에 `dvDir` 수정이 있는지
+  · version.json 이 v1.0.31 / v120 / versionCode 33 / APK 경로를 가리키는지
+  · 라이브 index.html 이 `main.js?v=120`·`style.css?v=120` 로 부르고, main.js 에 `dvDir` 수정이 있는지
   · 라이브에서 45° 엘보 → `50` → `티` : 티 입구 접합면이 배관 끝에 맞물리고(겹침 ≤5mm · 옆 ≤1mm)
     중심축이 45° 인지 · 티 뒤 `300` 이 45° 로 이어지고 엘보가 더 앉지 않는지
   · 라이브 90° · 수직은 예전 자리 그대로인지
   · APK·AAB 다운로드 URL HTTP 200 · APK 크기 = version.json apkBytes
 
   LD_LIBRARY_PATH=/workspace/projects/smile-piping-3d/.pwlibs:/workspace/.libs/x86_64-linux-gnu:/workspace/.libs/usr/lib/x86_64-linux-gnu \\
-    python3 tools/verify-v119-live.py
+    python3 tools/verify-v120-live.py
 """
 import json
 import os
@@ -21,7 +21,7 @@ import urllib.request
 from playwright.sync_api import sync_playwright
 
 LIVE = 'https://bks1029-ops.github.io/smile-piping-3d/'
-OUT = '/workspace/shots-v119'
+OUT = '/workspace/shots-v120'
 os.makedirs(OUT, exist_ok=True)
 results = []
 C45 = 0.70710678
@@ -35,7 +35,7 @@ def check(name, ok, detail=''):
 SETUP = r"""
 async () => {
   const a = window.__app;
-  a.__store = await import('./js/store.js?v=119');
+  a.__store = await import('./js/store.js?v=120');
   try { a.closeModal(); } catch (e) {}
   try { a.setTutorial(false); } catch (e) {}
   try { a.setDrawerOpen(false); } catch (e) {}
@@ -115,16 +115,16 @@ def main():
         page = ctx.new_page()
         page.on('pageerror', lambda e: errs.append('pageerror: ' + str(e)))
         page.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' else None)
-        page.goto(LIVE + '?v=119', wait_until='networkidle')
+        page.goto(LIVE + '?v=120', wait_until='networkidle')
         page.evaluate("()=>{localStorage.setItem('smilePiping3D.companyAsked','1');localStorage.setItem('smilePiping3D.tutorialSeen','1');}")
         page.reload(wait_until='networkidle')
         page.wait_for_timeout(1200)
         s = page.evaluate(SETUP)
         print('  ', json.dumps(s, ensure_ascii=False))
-        check('라이브 index.html 이 main.js?v=119 로 부름', 'v=119' in (s['mainSrc'] or ''), str(s['mainSrc']))
-        check('라이브 style.css?v=119', 'v=119' in (s['css'] or ''), str(s['css']))
+        check('라이브 index.html 이 main.js?v=120 로 부름', 'v=120' in (s['mainSrc'] or ''), str(s['mainSrc']))
+        check('라이브 style.css?v=120', 'v=120' in (s['css'] or ''), str(s['css']))
 
-        msrc = page.request.get(LIVE + 'js/main.js?v=119').text()
+        msrc = page.request.get(LIVE + 'js/main.js?v=120').text()
         check('라이브 main.js — dvDir(진행 벡터로 전진) 수정 포함', 'dvDir' in msrc and 'spec.dir' in msrc,
               f'{len(msrc)}자')
 
@@ -147,7 +147,7 @@ def main():
         check('라이브 — 티 중심축 45°', d['dir'] is not None and abs(d['dir'][0] - C45) < 2e-3
               and abs(d['dir'][1] - C45) < 2e-3, str(d['dir']))
         page.wait_for_timeout(500)
-        page.screenshot(path=f'{OUT}/v119-live-tee-45deg.png')
+        page.screenshot(path=f'{OUT}/v120-live-tee-45deg.png')
 
         # ② 라이브 — 티 뒤 이어 그리기
         d2 = page.evaluate("""() => { const a = window.__app; a.__clear();
@@ -181,13 +181,13 @@ def main():
 
     with urllib.request.urlopen(LIVE + 'version.json', timeout=20) as fh:
         v = json.load(fh)
-    check('라이브 version.json versionName 1.0.30', v.get('versionName') == '1.0.30', str(v.get('versionName')))
-    check('라이브 version.json webVersion v119', v.get('webVersion') == 'v119', str(v.get('webVersion')))
-    check('라이브 version.json versionCode 32', v.get('versionCode') == 32, str(v.get('versionCode')))
-    check('라이브 version.json APK 경로', v.get('apk') == 'downloads/easypipe-v1.0.30.apk', str(v.get('apk')))
+    check('라이브 version.json versionName 1.0.31', v.get('versionName') == '1.0.31', str(v.get('versionName')))
+    check('라이브 version.json webVersion v120', v.get('webVersion') == 'v120', str(v.get('webVersion')))
+    check('라이브 version.json versionCode 33', v.get('versionCode') == 33, str(v.get('versionCode')))
+    check('라이브 version.json APK 경로', v.get('apk') == 'downloads/easypipe-v1.0.31.apk', str(v.get('apk')))
 
-    for path in ('', 'download.html', 'downloads/easypipe-v1.0.30.apk', 'downloads/easypipe-v1.0.30.aab',
-                 'version.json', 'js/main.js?v=119'):
+    for path in ('', 'download.html', 'downloads/easypipe-v1.0.31.apk', 'downloads/easypipe-v1.0.31.aab',
+                 'version.json', 'js/main.js?v=120'):
         url = LIVE + path
         try:
             req = urllib.request.Request(url, method='HEAD')

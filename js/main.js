@@ -20,19 +20,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=119';
-import { buildScene } from './builders.js?v=119';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=119';
-import { buildOBJ } from './obj.js?v=119';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=119';
-import { parseCommand, CMD_HELP } from './cmd.js?v=119';
-import { buildDimItems } from './dims.js?v=119';
-import { buildAiImageParts } from './zoom.js?v=119';
-import { TwoD } from './twod.js?v=119';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=119';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=119';
-// v114 — 광고·구독 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=119';
+} from './store.js?v=120';
+import { buildScene } from './builders.js?v=120';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=120';
+import { buildOBJ } from './obj.js?v=120';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=120';
+import { parseCommand, CMD_HELP } from './cmd.js?v=120';
+import { buildDimItems } from './dims.js?v=120';
+import { buildAiImageParts } from './zoom.js?v=120';
+import { TwoD } from './twod.js?v=120';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=120';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=120';
+// v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
+import { gateOutput } from './monetize.js?v=120';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -13378,7 +13378,7 @@ class App {
       this.toast('도면을 지웠습니다.');
     });
 
-    // 파일 — 인쇄·내보내기·공유는 앱에서 광고/구독 게이트를 거친다(v114)
+    // 파일 — 인쇄·내보내기·공유는 앱에서 광고 게이트를 거친다(v114)
     $('#btnSave').addEventListener('click', () => gateOutput('JSON 저장', () => this.saveJson()));
     $('#btnLoad').addEventListener('click', () => $('#loadFile').click());
     $('#loadFile').addEventListener('change', (e) => {

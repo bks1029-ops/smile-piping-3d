@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `28` · versionName `1.0.27`** (2026-12-14) |
+| 최신 버전 | **versionCode `33` · versionName `1.0.31`** (2026-12-16 · 광고 전용/구독 제외) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.27.apk` · `downloads/easypipe-v1.0.27.aab` |
+| 결과물 | `downloads/easypipe-v1.0.31.apk` · `downloads/easypipe-v1.0.31.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -49,11 +49,11 @@ cd projects/smile-piping-3d/android-app
 4. **음성 명령** — 🎤 버튼이 안드로이드 음성 인식(ko-KR)을 열고 인식 문장을 `runCommandLine()`으로 실행한다.
 5. 그 밖에: 뒤로가기 = 웹앱 창 닫기 → 앱 종료, 화면 회전 시 WebView 재생성 방지, edge-to-edge 처리,
    앱 전환 시 도면 즉시 저장(`flushPendingSave`).
-6. **광고·구독 (v1.0.25)** — 보상형 광고와 정기결제 브리지. 아래 「광고·구독」 절 참고.
+6. **광고 (v1.0.25 → v1.0.31)** — AdMob 보상형 광고 전용(구독·Google Play Billing 제거). 아래 「광고」 절 참고.
 
-## 광고·구독 (v1.0.25)
+## 광고 (v1.0.25 → v1.0.31 구독 제외)
 
-인쇄(PDF 저장)·내보내기(PNG·JSON·`.py`·`.obj`·DXF·DWG)·공유는 앱에서 **광고를 보거나 구독**해야 열린다(웹앱은 그대로).
+인쇄(PDF 저장)·내보내기(PNG·JSON·`.py`·`.obj`·DXF·DWG)·공유는 앱에서 **보상형 광고 1편**을 끝까지 보면 30분 동안 열린다(웹앱은 그대로). v1.0.31(33)부터 광고 제거 월정액 구독과 Google Play Billing을 완전히 뺐다 — `com.android.vending.BILLING` 권한 없음.
 
 | 항목 | 값 |
 | --- | --- |
@@ -61,30 +61,26 @@ cd projects/smile-piping-3d/android-app
 | AdMob 앱 ID | `ca-app-pub-9123903300166101~1214628170` (AdMob 콘솔 `이지배관 - 3D 배관 도면`, 2026-12-14 등록) |
 | 보상형 광고 단위 | `ca-app-pub-9123903300166101/3970598117` (`이지배관_보상형_출력무료`, 리워드 1 · "도면 출력 무료 이용") |
 | debug 분기 | 앱 ID `ca-app-pub-3940256099942544~3347511713` · 보상형 `.../5224354917` (Google 공식 테스트) |
-| 구독 상품 ID | `easypipe_ad_free_monthly` (월 4,900원 · 1개월 정기결제) |
 | 무료 이용 시간 | 보상형 1편 → **30분**(`FREE_PASS_MS`) — 앱을 꺼도 유지(`easypipe_ads` SharedPreferences) |
-| SDK | `com.google.android.gms:play-services-ads:23.6.0` · `com.android.billingclient:billing:7.1.1` |
+| SDK | `com.google.android.gms:play-services-ads:23.6.0` (v1.0.31부터 billing 라이브러리 없음) |
 
 ### 웹 ↔ 네이티브 브리지 (`window.EasyPipe` + `window.EasyPipeAds`)
 
 | 호출 | 방향 | 내용 |
 | --- | --- | --- |
-| `getAdsState()` | 웹 → 앱 (동기) | `{native, subscribed, adFreeUntil, priceLabel, productId, testMode, adReady}` JSON |
+| `getAdsState()` | 웹 → 앱 (동기) | `{native, adFreeUntil, testMode, adReady}` JSON |
 | `showRewarded(id)` | 웹 → 앱 | 보상형 광고 로드·표시. 끝까지 보면 `adFreeUntil = now + 30분` 저장 |
-| `purchaseAdFree(id)` | 웹 → 앱 | `queryProductDetailsAsync(SUBS)` → `launchBillingFlow` (첫 offer token) |
-| `restorePurchase(id)` | 웹 → 앱 | `queryPurchasesAsync(SUBS)` 로 구독 확인 |
-| `manageSubscription()` | 웹 → 앱 | Play 스토어 구독 관리 화면(`?sku=…&package=…`) |
-| `onReward/onPurchase/onRestore(id, 성공, 안내문)` | 앱 → 웹 | `window.EasyPipeAds` 콜백 — 웹 게이트가 결과를 받아 원래 작업 실행 |
+| `onReward(id, 성공, 안내문)` | 앱 → 웹 | `window.EasyPipeAds.onReward` 콜백 — 웹 게이트가 결과를 받아 원래 작업 실행 |
 
 - 웹 쪽 구현: `js/monetize.js` (`gateOutput(라벨, 실행)`). 앱이 아니면(브라우저) 그대로 실행한다.
-- 앱 시작 시 `MobileAds.initialize` + 보상형 미리 로드(실패하면 30초 뒤 재시도), `BillingClient` 연결 후 `queryPurchasesAsync` 로 구독 재확인(앱 복귀 `onResume` 때도).
-- 정기결제는 3일 안에 `acknowledgePurchase` 해야 자동 갱신이 이어진다(구매·복원 양쪽에서 처리).
-- 광고 단위가 비어 있으면 창에서 "지금은 광고가 준비되지 않았습니다"만 안내하고 구독·복원은 그대로 쓸 수 있다.
+- 앱 시작 시 `MobileAds.initialize` + 보상형 미리 로드(실패하면 30초 뒤 재시도).
+- 광고 단위가 비어 있으면 창에서 "지금은 광고가 준비되지 않았습니다"만 안내한다.
 
 ## 릴리스 이력
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.31** | **33** | 2026-12-16 | 9,351,687 B | **광고 전용(구독 제외)** — 광고 제거 월정액(`easypipe_ad_free_monthly`)·Google Play Billing 라이브러리·`com.android.vending.BILLING` 권한·구독 UI/복원 제거, AdMob 보상형 광고(30분 무료)만 유지. 웹 v120(`js/monetize.js` 광고 보상 게이트만) · `privacy.html` 결제 조항 삭제 |
 | **1.0.26** | **27** | 2026-12-14 | 9,604,687 B | ① **카메라 확대가 1.2m에서 막히던 문제** — 최소 거리 0.08m(80mm) ② **회전 중심을 물체 표면에 앉힘** — 앞이 트였으면 시선 방향으로 계속 파고들고, 배관을 뚫기 직전에 표면으로 당김 ③ **화면 이동(Pan) 속도 보정** — 0.5m 이하에서 최대 2배(8cm에서 손가락 120px→화면 99px) ④ **톡·투톡 중심 맞춤** ⑤ **`🔗 잇기` 원점(0,0) 튐** — 음수 좌표 경로가 원점 축 삼각대까지 날아가던 버그, 불필요한 꺾임 제거(L·U자) (웹 v115) |
 | **1.0.25** | **26** | 2026-12-14 | 9,589,807 B | ① **광고·구독** — 인쇄·내보내기·공유에 AdMob 보상형 광고(30분 무료) 또는 광고 제거 월정액(월 4,900원, Play Billing `easypipe_ad_free_monthly`) 게이트. APK가 5.8MB→9.5MB로 늘어난 것은 광고·결제 SDK 때문 ② **레듀샤 2차 관경 연동**(출구 밸브·배관까지 함께) ③ **엘보 각도 직접 입력·±5°/±1° 미세 회전·🎯 자동 조준**(임의 각도 곡관) ④ **`🔗 잇기` 정석 경로·엘보 자동 삽입·미리보기/다른 길** ⑤ **티 `분기구로 붙이기`** ⑥ **`연결된 것 모두` 10mm 정밀화** ⑦ **배관 색상 구분** ⑧ **메모(부속 메모·독립 말풍선)** (웹 v114) |
 | **1.0.24** | **25** | 2026-12-10 | 3D 접합부 3건 — ① 용접형 부속(엘보·티·레듀샤·캡) 끝면 안쪽 경계선 띠 + 배관·부속 원통 28각 통일(접합부 톱니 제거) ② 인라인 부속 조이스틱 방향 반영·막힌 접합면 건너뛰기(레듀샤가 배관 속으로 박히던 문제) ③ `🔗 연결된 것 모두` 정밀 판정(스쳐 지나가는 별개 계통 제외) (웹 v113) |

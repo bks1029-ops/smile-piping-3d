@@ -1,3 +1,12 @@
+## 스토어 — v1.0.31 · versionCode 33 · 구독 제외(광고 전용) (2026-12-16)
+
+사용자 결정(2026-12-16 18:04): "이지배관 통신판매업 나중에 할래 우선 광고넣자" — 월정액 구독을 빼고 AdMob 보상형 광고만 넣어 심사 제출.
+
+- **앱 코드**: `MainActivity.kt` Google Play Billing 전체 삭제(`BillingClient`·`purchaseAdFree`·`restorePurchase`·`manageSubscription`·`subscribed`·`SUBS_PRODUCT_ID`), `build.gradle.kts` billing 의존성 제거·`versionCode 33 / versionName 1.0.31`, `AndroidManifest.xml` `com.android.vending.BILLING` 권한 제거. AdMob 보상형(`showRewarded`/`getAdsState`, 30분 무료)은 그대로.
+- **웹 v120**: `js/monetize.js` 광고 보상 게이트만 남김(구독·복원 UI 삭제), `privacy.html` 정기결제·결제 위탁 조항 삭제. `index.html`·`js/*.js` `?v=120`.
+- **빌드**: `downloads/easypipe-v1.0.31.aab` 7,021,025 B · `downloads/easypipe-v1.0.31.apk` 9,351,687 B (MD5 `8fd8286081512a374a00b838498b74ad`, v2 서명 SHA-256 `89519bca…0f86` 동일, versionCode 33/1.0.31, BILLING 권한 없음, billingclient 클래스 없음, RewardedAd·AdMob ID 유지).
+- **Play Console**: 구독 `easypipe_ad_free_monthly` 비활성화 → 프로덕션 트랙 임시 버전 32(1.0.30)을 33(1.0.31)로 교체 → 게시 개요 `계정 세부정보 업데이트` 차단 해소 여부 확인 → 가능하면 검토 제출.
+
 ## 스토어 — v1.0.30 · versionCode 32 · 구독 등록 (2026-12-16)
 
 웹 변경 없음(라이브 `?v=119` 그대로). 스토어 제출을 위해 앱 빌드만 다시 만들었다.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""이지배관 v119 검증 — 45° 경사 배관 끝에 명령창으로 놓는 인라인 부속(티·밸브·레듀샤·플랜지)의 자리.
+"""이지배관 v120 검증 — 45° 경사 배관 끝에 명령창으로 놓는 인라인 부속(티·밸브·레듀샤·플랜지)의 자리.
 
 사용자 제보(2026-12-15 `34406`·`34418`):
   "45도에 티를 그리니까 이렇게 그려지네" / "지우고 다시 그리니까 그려졌어"
@@ -18,14 +18,14 @@
   ③ 45° 경로 3가지(명령 `45엘보`+`50`, 조이스틱 45°+↑, `45도 오른쪽`)에서 같은 결과
   ④ 부속 뒤 이어 그리기 — 45° 방향 유지 · 엘보가 더 앉지 않음 · 출구 접합면에 맞물림
   ⑤ 90°·수직 기준값 그대로(회귀) — 자리·커서·겹침이 예전과 같다
-  ⑥ 파일·버전 — v119 · 1.0.30 · versionCode 32 · ?v=119 · download.html
+  ⑥ 파일·버전 — v120 · 1.0.31 · versionCode 33 · ?v=120 · download.html
   ⑦ 모바일 390×844 — 같은 겹침·같은 방향
-  ⑧ 스크린샷 `/workspace/shots-v119/v119-tee-45deg.png` (+ 넓은 컷)
+  ⑧ 스크린샷 `/workspace/shots-v120/v120-tee-45deg.png` (+ 넓은 컷)
   ⑨ 콘솔 오류 0
 
 로컬:
   LD_LIBRARY_PATH=/workspace/projects/smile-piping-3d/.pwlibs:/workspace/.libs/x86_64-linux-gnu:/workspace/.libs/usr/lib/x86_64-linux-gnu \\
-    python3 tools/verify-v119.py
+    python3 tools/verify-v120.py
 """
 import functools
 import http.server
@@ -40,7 +40,7 @@ from playwright.sync_api import sync_playwright
 
 PORT = 8899
 ROOT = '/workspace/projects/smile-piping-3d'
-OUT = '/workspace/shots-v119'
+OUT = '/workspace/shots-v120'
 os.makedirs(OUT, exist_ok=True)
 results = []
 C45 = 0.70710678
@@ -63,7 +63,7 @@ class H(http.server.SimpleHTTPRequestHandler):
 SETUP = r"""
 async () => {
   const a = window.__app;
-  a.__store = await import('./js/store.js?v=119');
+  a.__store = await import('./js/store.js?v=120');
   try { a.closeModal(); } catch (e) {}
   try { a.setTutorial(false); } catch (e) {}
   try { a.setDrawerOpen(false); } catch (e) {}
@@ -188,7 +188,7 @@ def boot(pw, w=900, h=780, dpr=2):
     b = pw.chromium.launch()
     ctx = b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=dpr)
     page = ctx.new_page()
-    page.goto(f'http://127.0.0.1:{PORT}/index.html?v=119', wait_until='networkidle')
+    page.goto(f'http://127.0.0.1:{PORT}/index.html?v=120', wait_until='networkidle')
     page.evaluate("()=>{localStorage.setItem('smilePiping3D.companyAsked','1');localStorage.setItem('smilePiping3D.tutorialSeen','1');}")
     page.reload(wait_until='networkidle')
     page.wait_for_timeout(700)
@@ -354,39 +354,39 @@ def main():
         page.evaluate("""(p) => { const a = window.__app;
           a.__cam([p.x - 0.42, p.y + 0.34, 0.62], [p.x - 0.02, p.y - 0.02, 0]); }""", pos)
         page.wait_for_timeout(500)
-        page.screenshot(path=f'{OUT}/v119-tee-45deg.png')
+        page.screenshot(path=f'{OUT}/v120-tee-45deg.png')
         page.evaluate("""(p) => { const a = window.__app;
           a.__cam([p.x - 0.95, p.y + 0.55, 1.35], [p.x - 0.12, p.y - 0.18, 0]); }""", pos)
         page.wait_for_timeout(400)
-        page.screenshot(path=f'{OUT}/v119-tee-45deg-wide.png')
-        check('⑥ 스크린샷 저장', os.path.exists(f'{OUT}/v119-tee-45deg.png'),
-              f'{OUT}/v119-tee-45deg.png · {OUT}/v119-tee-45deg-wide.png')
+        page.screenshot(path=f'{OUT}/v120-tee-45deg-wide.png')
+        check('⑥ 스크린샷 저장', os.path.exists(f'{OUT}/v120-tee-45deg.png'),
+              f'{OUT}/v120-tee-45deg.png · {OUT}/v120-tee-45deg-wide.png')
 
         # ── ⑦ 파일·버전
-        print('\n# ⑦ 파일·버전 — v119 · 1.0.30 · versionCode 32')
+        print('\n# ⑦ 파일·버전 — v120 · 1.0.31 · versionCode 33')
         vj = json.loads(page.request.get(f'http://127.0.0.1:{PORT}/version.json').text())
-        check('version.json — webVersion v119', vj.get('webVersion') == 'v119', str(vj.get('webVersion')))
-        check('version.json — versionName 1.0.30', vj.get('versionName') == '1.0.30', str(vj.get('versionName')))
-        check('version.json — versionCode 32', vj.get('versionCode') == 32, str(vj.get('versionCode'))) # 2026-12-16 스토어 제출 때 31 이 Play 번들 라이브러리에 남아 32 로 재빌드
-        check('version.json — APK/AAB 경로 v1.0.30',
-              vj.get('apk') == 'downloads/easypipe-v1.0.30.apk' and vj.get('aab') == 'downloads/easypipe-v1.0.30.aab',
+        check('version.json — webVersion v120', vj.get('webVersion') == 'v120', str(vj.get('webVersion')))
+        check('version.json — versionName 1.0.31', vj.get('versionName') == '1.0.31', str(vj.get('versionName')))
+        check('version.json — versionCode 33', vj.get('versionCode') == 33, str(vj.get('versionCode'))) # 2026-12-16 스토어 제출 때 31 이 Play 번들 라이브러리에 남아 32 로 재빌드
+        check('version.json — APK/AAB 경로 v1.0.31',
+              vj.get('apk') == 'downloads/easypipe-v1.0.31.apk' and vj.get('aab') == 'downloads/easypipe-v1.0.31.aab',
               f"{vj.get('apk')} · {vj.get('aab')}")
         check('version.json — apkBytes·md5 있음',
-              isinstance(vj.get('apkBytes'), int) and len(str(vj.get('apkMd5'))) == 32,
+              isinstance(vj.get('apkBytes'), int) and len(str(vj.get('apkMd5'))) == 33,
               f"{vj.get('apkBytes')} B · {vj.get('apkMd5')}")
         idx = page.request.get(f'http://127.0.0.1:{PORT}/index.html').text()
-        check('index.html — main.js?v=119', 'js/main.js?v=119' in idx, 'main.js')
-        check('index.html — style.css?v=119', 'css/style.css?v=119' in idx, 'style.css')
+        check('index.html — main.js?v=120', 'js/main.js?v=120' in idx, 'main.js')
+        check('index.html — style.css?v=120', 'css/style.css?v=120' in idx, 'style.css')
         bad = []
         for f in ('main', 'builders', 'store', 'cmd', 'dxf', 'fusion', 'twod'):
             src = page.request.get(f'http://127.0.0.1:{PORT}/js/{f}.js').text()
             for v in set(re.findall(r'\?v=(\d+)', src)):
                 if v != '119':
                     bad.append(f'{f}.js → v{v}')
-        check('js — 모든 모듈 import 캐시버스터 ?v=119', not bad, json.dumps(bad[:5], ensure_ascii=False))
+        check('js — 모든 모듈 import 캐시버스터 ?v=120', not bad, json.dumps(bad[:5], ensure_ascii=False))
         dl = page.request.get(f'http://127.0.0.1:{PORT}/download.html').text()
-        check('download.html — APK 직링크 easypipe-v1.0.30.apk', 'easypipe-v1.0.30.apk' in dl, 'APK 링크')
-        check('download.html — 최신 v1.0.30 표기', '최신 v1.0.30' in dl, '메타 줄')
+        check('download.html — APK 직링크 easypipe-v1.0.31.apk', 'easypipe-v1.0.31.apk' in dl, 'APK 링크')
+        check('download.html — 최신 v1.0.31 표기', '최신 v1.0.31' in dl, '메타 줄')
         check('download.html — 예전 v1.0.29 링크 없음', 'v1.0.29' not in dl, 'v1.0.29')
 
         # ── ⑧ 모바일
@@ -402,7 +402,7 @@ def main():
         mp.bring_to_front()
         mp.on('pageerror', lambda e: errs.append('mobile pageerror: ' + str(e)))
         mp.on('console', lambda m: errs.append('mobile console: ' + m.text) if m.type == 'error' else None)
-        mp.goto(f'http://127.0.0.1:{PORT}/index.html?v=119', wait_until='networkidle')
+        mp.goto(f'http://127.0.0.1:{PORT}/index.html?v=120', wait_until='networkidle')
         mp.evaluate("()=>{localStorage.setItem('smilePiping3D.companyAsked','1');localStorage.setItem('smilePiping3D.tutorialSeen','1');}")
         mp.reload(wait_until='networkidle')
         mp.wait_for_timeout(1200)
@@ -422,7 +422,7 @@ def main():
         check('모바일 — 티 중심축 45°', abs(md['dir'][0] - C45) < 2e-3 and abs(md['dir'][1] - C45) < 2e-3,
               str(md['dir']))
         mp.wait_for_timeout(600)
-        mp.screenshot(path=f'{OUT}/v119-mobile.png')
+        mp.screenshot(path=f'{OUT}/v120-mobile.png')
 
         # ── ⑨ 콘솔
         print('\n# ⑨ 콘솔 오류')
