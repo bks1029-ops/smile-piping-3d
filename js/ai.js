@@ -77,6 +77,12 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
 - 카메라가 비스듬히 본 사진에서 뒤로 갈수록 작게 보이는 것을 원근으로 판단하라 — 작게 보이는 쪽이 먼 쪽(Z가 큰 쪽)이다.
 - 바닥에 그은 앞뒤 간격은 equipment의 z 값과 배관 points의 z 값에 모두 반영하라(배관만 앞에 두지 말 것).
 
+[펌프 모양(pumpType) — v122]
+- pump는 모양을 pumpType으로 함께 적는다: "horizontal"(횡형 엔드석션: 앞 흡입·위 토출, 뒤쪽 수평 모터 — 기본),
+  "vertical"(입형 다단 인라인: 하부 양옆 일직선 흡입·토출, 위쪽 수직 모터), "side"(예전 측면 모터 모양).
+- 사진·도면·말에 근거가 있으면 그것을 따른다: 세로로 길고 모터가 위에 있으면 vertical, 모터가 뒤에 붙어 있으면 horizontal.
+- 모양을 모르면 pumpType을 빼도 된다(기본 horizontal).
+
 [펌프 방향(rot)]
 - pump는 흡입·토출 배관이 붙는 방향에 맞춰 rot를 정하라. 모터가 뒤쪽, 흡입구가 앞쪽 배관을 보는 것이 기본이다.
 - 흡입 배관이 −X에서 오면 rot 180, +X에서 오면 rot 0, +Z에서 오면 rot 90, −Z에서 오면 rot 270 으로 두어
@@ -130,7 +136,7 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
 - type: 아래 26종 중 하나를 정확히 골라 쓸 것
   · "header" 스팀/배관 헤더 — 가로로 누운 원통형 배관 분배기. 위/아래로 여러 수직 배관이 꽂히는 설비.
   · "hx" 열교환기(쉘앤튜브)
-  · "pump" 가로형 원심펌프
+  · "pump" 원심펌프(모양은 pumpType: horizontal 횡형 엔드석션 / vertical 입형 다단 / side 측면 모터)
   · "vpump" 입형 인라인 펌프(수직 모터 일체형, 하부 흡입·상부 토출)
   · "mpump" 입형 다단 부스터 펌프(스테인리스 받침 프레임 + 세로 다단 스테이지 + 검은 모터, 하부 양옆 수평 흡입·토출)
   · "tank" 소형 탱크·드럼
@@ -467,7 +473,7 @@ const COMMAND_PROMPT = `너는 배관 3D 앱의 명령 변환기다.
 - {"op":"undo"} | {"op":"reset"}
 
 [type 값]
-header(스팀·배관 헤더·매니폴드), hx, pump, vpump, mpump(입형 다단 부스터), tank, stank, rtank, panel, valve(게이트밸브), bfly(버터플라이),
+header(스팀·배관 헤더·매니폴드), hx, pump(펌프 — pumpType으로 모양 선택), vpump, mpump(입형 다단 부스터), tank, stank, rtank, panel, valve(게이트밸브), bfly(버터플라이),
 yvalve(경사형·스트레이너), ball(볼밸브), check(체크밸브), safety_valve(안전·감압밸브), bellows(플렉시블 조인트·신축관),
 elbow(90도 엘보), elbow45(45도 엘보), tee(티), reducer(레듀샤), nipple(니쁠), cap(캡·마개), union(유니온·소켓),
 flange(플랜지), support(서포트), gauge(압력계), thermometer(온도계), flow(유량계)

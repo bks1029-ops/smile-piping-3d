@@ -23,8 +23,8 @@ android {
         minSdk = 26
         // Play 스토어: 2026-08-31 부터 신규 앱은 API 36(Android 16) 이상이어야 제출된다.
         targetSdk = 36
-        versionCode = 34
-        versionName = "1.0.32"
+        versionCode = 35
+        versionName = "1.0.33"
         // v1.0.25: AdMob 앱 ID — 매니페스트의 APPLICATION_ID 는 placeholder 로 받는다.
         //   debug 빌드는 Google 공식 테스트 앱 ID, release 빌드는 이지배관 실제 앱 ID.
         manifestPlaceholders["admobAppId"] = "ca-app-pub-9123903300166101~1214628170"

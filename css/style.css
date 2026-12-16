@@ -237,14 +237,12 @@ html, body {
   white-space: nowrap;
   will-change: transform;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
-  /* 라벨을 누르면 길이(mm)를 정확한 숫자로 고칠 수 있다 */
-  pointer-events: auto;
-  cursor: pointer;
+  /* v122 — 말풍선은 **보기 전용**: 터치·클릭이 아래 3D로 그대로 통과한다.
+     (예전에는 라벨이 배관 위를 덮어 터치를 가로채고 "치수 수정" 창만 열렸다 — 사용자 선택:
+      "말풍선은 보기만 하고, 치수 수정은 속성 창에서만"). */
+  pointer-events: none;
+  cursor: default;
 }
-.dim-label:hover { background: rgba(38, 29, 12, 0.92); border-color: rgba(245, 166, 35, 0.7); }
-/* 손가락으로도 누르기 쉽게 라벨 둘레에 투명한 탭 영역을 둔다 */
-.dim-label::after { content: ''; position: absolute; inset: -7px; }
-.dim-label:active { background: rgba(245, 166, 35, 0.9); color: #1f1503; border-color: #f5a623; }
 
 /* ── ✏️ 손 그리기 안내 · 미리보기 치수 ─────────────────── */
 .hand-badge {
@@ -731,6 +729,36 @@ canvas.move-drag:active { cursor: grabbing; }
 .pt-row .del:hover { color: var(--danger); background: #2a1a19; }
 .pt-head { display: grid; grid-template-columns: 18px 1fr 1fr 1fr 24px; gap: 4px; font-size: 9.5px; color: var(--dim2); text-align: center; margin-bottom: 3px; }
 .pipe-summary { font-size: 11.5px; color: var(--dim2); margin: 4px 0 10px; }
+
+/* v122 — 속성 창 맨 위 ✂️ 치수 수정 (가장 많이 쓰는 기능 — 스크롤 없이 바로) */
+.dim-quick-title { margin-top: 2px; }
+.dim-quick {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px; border-radius: 9px;
+  background: rgba(245, 166, 35, 0.07);
+  border: 1px solid rgba(245, 166, 35, 0.35);
+  margin: 0 0 4px;
+}
+.dim-quick-seg {
+  flex: 0 1 auto; min-width: 0; max-width: 44%;
+  padding: 3px 5px; border-radius: 6px;
+  font: inherit; font-size: 11.5px; color: var(--text);
+  background: rgba(0, 0, 0, 0.28); border: 1px solid var(--line-soft);
+}
+.dim-quick-seg.one { font-size: 11px; color: var(--dim2); border-color: transparent; background: none; padding-left: 2px; }
+.dim-quick-in {
+  flex: 1 1 auto; display: inline-flex; align-items: center; gap: 3px; min-width: 0;
+  font-size: 11px; color: var(--dim2);
+}
+.dim-quick-in input {
+  flex: 1 1 auto; min-width: 0; width: 100%; padding: 4px 6px; text-align: right;
+  font: inherit; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--text); background: rgba(0, 0, 0, 0.32);
+  border: 1px solid var(--line-soft); border-radius: 6px;
+}
+.dim-quick-in input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(255, 179, 64, 0.18); }
+.dim-quick-apply { flex: 0 0 auto; }
+.dim-quick-sub { margin: 0 0 8px; font-size: 10.5px; color: var(--dim2); }
 
 /* ✂️ 직관 절단 길이 (v84) — 배관 속성 패널의 구간별 목록 */
 .cut-list { display: flex; flex-direction: column; gap: 3px; margin: 0 0 6px; }

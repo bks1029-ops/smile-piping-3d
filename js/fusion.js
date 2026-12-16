@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen } from './store.js?v=121';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen, pumpTypeOf } from './store.js?v=122';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -35,6 +35,8 @@ export function buildFusionScript(state) {
         w: e.w, h: e.h, d: e.d, rot: e.rot, axis: e.axis || null,
         bore1: e.bore1 || null, bore2: e.bore2 || null,
         conn: e.conn === 'forged' ? 'forged' : 'flange',
+        // 펌프 모양(v122) — 퓨전360도 같은 모양으로 그린다.
+        pumpType: e.type === 'pump' ? pumpTypeOf(e) : null,
         // 이 관경의 KS 10K 플랜지 외경·두께(m) — 부속 자기 플랜지도 배관 끝 플랜지와 같은 크기로.
         // (yvalve는 v69에서 HANDLE_TYPES에서 빠졌지만 플랜지 부속이므로 FLANGE_MATE_TYPES로 잡는다)
         fod: e.bore && (HANDLE_TYPES.has(e.type) || FLANGE_MATE_TYPES.has(e.type)
@@ -493,6 +495,73 @@ def build_heat_exchanger(comp, e, tag):
 
 
 def build_pump(comp, e, tag):
+    """원심펌프 — 모양(pumpType: vertical/horizontal/side)별 근사 형상 (v122).
+    웹 builders.js 와 같은 로컬 좌표·배율을 쓴다(퓨전 내보내기도 같은 모양으로 보이게).
+    노즐 목록이 있으면 목·플랜지는 build_nozzles() 가 그린다."""
+    pt = e.get('pumpType') or 'side'
+    if pt == 'vertical':
+        return build_pump_vertical(comp, e, tag)
+    if pt == 'horizontal':
+        return build_pump_horizontal(comp, e, tag)
+    return build_pump_side(comp, e, tag)
+
+
+def build_pump_vertical(comp, e, tag):
+    """입형 다단 인라인(그룬포스 CR형) — 발판 · 하부 헤드 · 다단 슬리브 · 상부 수직 모터"""
+    made = 0
+    sx, sy, sz = _scaled(e, 0.44, 1.12, 0.44)
+    rot = e.get('rot', 0)
+
+    def P(lx, ly, lz):
+        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
+
+    p = P(0, 0, 0)
+    if add_box(comp, p[0], p[1], p[2], 0.30 * sx, 0.03 * sy, 0.30 * sz, rot, tag + '_Base'):
+        made += 1
+    if add_cylinder(comp, P(0, 0.03, 0), P(0, 0.19, 0), 0.11 * sx, tag + '_Head'):
+        made += 1
+    if add_cylinder(comp, P(0, 0.21, 0), P(0, 0.60, 0), 0.086 * sx, tag + '_Stack'):
+        made += 1
+    if add_cylinder(comp, P(0, 0.60, 0), P(0, 0.70, 0), 0.075 * sx, tag + '_Stool'):
+        made += 1
+    if add_cylinder(comp, P(0, 0.70, 0), P(0, 1.06, 0), 0.098 * sx, tag + '_Motor'):
+        made += 1
+    if add_cylinder(comp, P(0, 1.06, 0), P(0, 1.12, 0), 0.062 * sx, tag + '_FanCap'):
+        made += 1
+    tb = P(0, 0.84, 0.112)
+    if add_box(comp, tb[0], tb[1], tb[2], 0.085 * sx, 0.075 * sy, 0.06 * sz, rot, tag + '_TerminalBox'):
+        made += 1
+    return made
+
+
+def build_pump_horizontal(comp, e, tag):
+    """횡형 엔드석션(KSB 에타놈형) — 베이스 · 앞 볼류트 · 커플링 가드 · 뒤쪽 수평 모터"""
+    made = 0
+    sx, sy, sz = _scaled(e, 1.15, 0.85, 0.6)
+    rot = e.get('rot', 0)
+
+    def P(lx, ly, lz):
+        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
+
+    p = P(0.25, 0, 0)
+    if add_box(comp, p[0], p[1], p[2], 1.58 * sx, 0.075 * sy, 0.40 * sz, rot, tag + '_Base'):
+        made += 1
+    if add_cylinder(comp, P(-0.41, 0.40, 0), P(-0.11, 0.40, 0), 0.24 * sx, tag + '_Casing'):
+        made += 1
+    if add_cylinder(comp, P(-0.10, 0.40, 0), P(0.10, 0.40, 0), 0.07 * sx, tag + '_BearingBracket'):
+        made += 1
+    cg = P(0.19, 0.40, 0)
+    if add_box(comp, cg[0], cg[1], cg[2], 0.20 * sx, 0.19 * sy, 0.20 * sz, rot, tag + '_CouplingGuard'):
+        made += 1
+    if add_cylinder(comp, P(0.34, 0.40, 0), P(0.92, 0.40, 0), 0.165 * sx, tag + '_Motor'):
+        made += 1
+    tb = P(0.60, 0.78, 0)
+    if add_box(comp, tb[0], tb[1], tb[2], 0.20 * sx, 0.12 * sy, 0.16 * sz, rot, tag + '_TerminalBox'):
+        made += 1
+    return made
+
+
+def build_pump_side(comp, e, tag):
     made = 0
     sx = e.get('w', 1.15) / 1.15
     sy = e.get('h', 0.85) / 0.85

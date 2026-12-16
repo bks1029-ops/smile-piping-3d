@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims } from './store.js?v=121';
+import { BORES, MATERIALS, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=122';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -458,7 +458,155 @@ function buildHX(spec) {
 }
 
 // ── 원심펌프 + 모터 ──────────────────────────────────────────────────────────
+// v122 — 펌프 **모양 선택**(pumpType). 저장 도면(pumpType 없음)은 예전 모양(side) 그대로.
 function buildPump(spec) {
+  const t = pumpTypeOf(spec);
+  if (t === 'vertical') return buildPumpVertical(spec);
+  if (t === 'horizontal') return buildPumpHorizontal(spec);
+  return buildPumpSide(spec);
+}
+
+// ── 입형(수직 다단) 인라인 펌프 — 그룬포스 CR형 ───────────────────────────────
+// 사용자 사진(2·3번: 모터가 위로 꽂힌 펌프): 하부 주철 펌프 헤드의 **좌·우 일직선(180°)**
+// 흡입·토출 + 그 위로 스테인리스 다단 슬리브(세로 타이로드 4줄) + 모터 스툴 + 위쪽 수직 모터
+// (핀 몸통 · 팬 캡 · 옆 단자함). 로컬 상자: x·z ±0.22, y 0 ~ 1.12.
+// 노즐은 buildNozzles()가 store.js nozzleAnchors()의 자리(헤드 양옆 · y 0.17)에 그린다.
+function buildPumpVertical(spec) {
+  const g = new THREE.Group();
+  const cast = MAT(spec.color, 0.42, 0.5);                       // 하부 주물 헤드
+  const steel = MAT('#c8d0d7', 0.25, 0.9);                       // 스테인리스 다단 슬리브
+  const steelDk = MAT('#9aa3ab', 0.35, 0.82);
+  const motorMat = MAT('#2b3138', 0.5, 0.55);                    // 어두운 모터
+  const dark = MAT('#1d2228', 0.7, 0.4);
+
+  // ① 바닥 발판 + 앙카 볼트
+  add(g, box(0.30, 0.028, 0.30), steelDk, 0, 0.014, 0);
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => {
+    add(g, cyl(0.012, 0.03, 8), steel, sx * 0.12, 0.042, sz * 0.12);
+  });
+
+  // ② 하부 펌프 헤드(주물) — 양옆으로 흡입·토출 플랜지가 일직선으로 뽑힌다
+  add(g, cyl2(0.105, 0.118, 0.15, 30), cast, 0, 0.105, 0);       // 헤드 몸통
+  add(g, cyl(0.115, 0.03, 30), cast, 0, 0.195, 0);               // 상부 플랜지 링
+  [-1, 1].forEach((sx) => {
+    add(g, cyl(0.072, 0.10, 24), cast, sx * 0.095, 0.17, 0, 0, 0, Math.PI / 2);   // 노즐 목(헤드 보스)
+  });
+  // 헤드 둘레 볼트 6개
+  for (let i = 0; i < 6; i += 1) {
+    const a = (Math.PI * 2 * i) / 6 + 0.26;
+    add(g, cyl(0.011, 0.03, 6), steelDk, Math.cos(a) * 0.10, 0.213, Math.sin(a) * 0.10);
+  }
+  // 명판
+  add(g, box(0.075, 0.045, 0.006), MAT('#e4ebf1', 0.4, 0.3), 0, 0.115, 0.118);
+
+  // ③ 다단 슬리브(스테인리스) + 단별 링 + 타이로드 4줄
+  const stackBot = 0.21;
+  const stackTop = 0.60;
+  add(g, cyl(0.086, stackTop - stackBot, 30), steel, 0, (stackBot + stackTop) / 2, 0);
+  const stages = 6;
+  for (let i = 0; i <= stages; i += 1) {
+    const y = stackBot + ((stackTop - stackBot) * i) / stages;
+    add(g, cyl(0.090, 0.008, 30), steelDk, 0, y, 0);
+  }
+  [45, 135, 225, 315].forEach((deg) => {
+    const a = (deg * Math.PI) / 180;
+    add(g, cyl(0.006, stackTop - stackBot, 8), steelDk, Math.cos(a) * 0.094, (stackBot + stackTop) / 2, Math.sin(a) * 0.094);
+    add(g, cyl(0.011, 0.014, 6), steelDk, Math.cos(a) * 0.094, stackTop + 0.005, Math.sin(a) * 0.094);
+  });
+
+  // ④ 모터 스툴(커플링 브래킷) + 커플링
+  add(g, cyl2(0.055, 0.088, 0.075, 24), motorMat, 0, stackTop + 0.038, 0);
+  add(g, cyl(0.032, 0.05, 16), steelDk, 0, stackTop + 0.08, 0);
+
+  // ⑤ 상부 수직 모터 — 핀 몸통 · 상단 팬 캡 · 옆 단자함 · 리프팅 아이
+  const mBot = stackTop + 0.105;
+  const mTop = mBot + 0.36;
+  add(g, cyl(0.098, mTop - mBot, 30), motorMat, 0, (mBot + mTop) / 2, 0);
+  const fins = 9;
+  for (let i = 0; i < fins; i += 1) {
+    const y = mBot + ((mTop - mBot) * (i + 0.5)) / fins;
+    add(g, cyl(0.102, 0.007, 30), dark, 0, y, 0);
+  }
+  add(g, cyl2(0.100, 0.102, 0.045, 26), motorMat, 0, mTop + 0.022, 0);   // 팬 카울
+  add(g, cyl(0.062, 0.028, 20), dark, 0, mTop + 0.058, 0);              // 팬 캡
+  add(g, torus(0.022, 0.007), steelDk, 0.055, mTop - 0.02, 0, 0, 0, Math.PI / 2);   // 아이볼트
+  add(g, box(0.085, 0.075, 0.06), motorMat, 0, mBot + 0.14, 0.112);     // 단자함
+  add(g, box(0.062, 0.05, 0.008), dark, 0, mBot + 0.14, 0.146);
+  add(g, cyl(0.016, 0.05, 10), dark, 0.045, mBot + 0.05, 0.09);         // 케이블 그랜드
+
+  g.scale.set(spec.w / 0.44, spec.h / 1.12, spec.d / 0.44);
+  return g;
+}
+
+// ── 횡형 엔드석션 원심펌프 — KSB 에타놈형 ───────────────────────────────────────
+// 사용자 사진(4번: 모터가 뒤에 달린 펌프): **정면(축방향) 흡입 · 위 토출** + 뒤쪽 수평 모터.
+// 공용 베이스 프레임 · 볼류트 케이싱(앞) · 베어링 브래킷 · 밝은 커플링 가드 · 모터(핀·단자함·팬 커버).
+// 로컬 상자: x -0.55 ~ 1.06 (기존 측면 펌프와 같은 기준 — w/1.15 로 배율).
+// 노즐은 store.js nozzleAnchors()의 자리(흡입 x -0.41 앞 · 토출 케이싱 위)에 그린다.
+function buildPumpHorizontal(spec) {
+  const g = new THREE.Group();
+  const blue = MAT(spec.color, 0.4, 0.55);
+  const motorMat = MAT('#33526f', 0.45, 0.65);
+  const steel = MAT('#9aa3ab', 0.35, 0.85);
+  const dark = MAT('#252b31', 0.7, 0.45);
+  const guard = MAT('#d9b33a', 0.45, 0.5);            // 노란 커플링 가드(사진 그대로)
+
+  // ① 공용 베이스 프레임 — 채널 두줄 + 바닥판 + 앙카판
+  add(g, box(1.58, 0.075, 0.40), dark, 0.25, 0.037, 0);
+  add(g, box(1.62, 0.022, 0.46), dark, 0.25, 0.011, 0);
+  [-1, 1].forEach((sz) => add(g, box(1.58, 0.05, 0.05), dark, 0.25, 0.10, sz * 0.175));
+  [-0.44, 0.95].forEach((x) => add(g, box(0.16, 0.02, 0.40), steel, x, 0.012, 0));
+
+  // ② 볼류트 케이싱(앞 · -X) — 원형 몸통 + 앞판 + 중심 보스(흡입)
+  const cx = -0.26;
+  const cy = 0.40;
+  add(g, cyl(0.24, 0.26, 30), blue, cx, cy, 0, 0, 0, Math.PI / 2);       // 케이싱 몸통
+  add(g, cyl(0.255, 0.035, 30), blue, cx - 0.14, cy, 0, 0, 0, Math.PI / 2); // 앞 뚜껑 링
+  add(g, cyl(0.15, 0.045, 26), blue, cx - 0.175, cy, 0, 0, 0, Math.PI / 2); // 흡입 보스
+  // 케이싱 발 — 베이스에서 케이싱으로
+  add(g, box(0.26, 0.14, 0.30), blue, cx, 0.15, 0);
+  // 토출 목(케이싱 위) — 플랜지와 배관은 노즐쪽이 그린다
+  add(g, cyl(0.10, 0.10, 22), blue, cx, cy + 0.24, 0);
+  add(g, cyl(0.105, 0.02, 22), steel, cx, cy + 0.30, 0);
+  // 케이싱 볼트 둘레
+  for (let i = 0; i < 10; i += 1) {
+    const a = (Math.PI * 2 * i) / 10;
+    add(g, cyl(0.010, 0.03, 6), steel, cx - 0.15, cy + Math.cos(a) * 0.20, Math.sin(a) * 0.20, 0, 0, Math.PI / 2);
+  }
+  // 명판 · 배수 플러그
+  add(g, box(0.10, 0.06, 0.006), MAT('#e4ebf1', 0.4, 0.3), cx + 0.05, cy + 0.12, 0.245);
+  add(g, cyl(0.018, 0.05, 10), steel, cx, cy - 0.25, 0);
+
+  // ③ 베어링 브래킷 · 축 · 커플링 가드
+  add(g, cyl2(0.075, 0.105, 0.20, 24), blue, -0.055, cy, 0, 0, 0, Math.PI / 2);
+  add(g, cyl(0.032, 0.16, 16), steel, 0.065, cy, 0, 0, 0, Math.PI / 2);
+  add(g, box(0.20, 0.19, 0.20), guard, 0.19, cy, 0);                       // 커플링 가드(노랑)
+  add(g, box(0.205, 0.022, 0.205), guard, 0.19, cy + 0.10, 0);
+
+  // ④ 뒤쪽 수평 모터 — 핀 몸통 · 단자함 · 아이볼트 · 뒤 팬 커버
+  const mBot = 0.315;
+  const mR = 0.165;
+  add(g, cyl2(mR, mR, 0.05, 26), motorMat, 0.34, mBot + mR, 0, 0, 0, Math.PI / 2);   // 앞 플랜지
+  add(g, cyl(mR, 0.52, 28), motorMat, 0.625, mBot + mR, 0, 0, 0, Math.PI / 2);       // 몸통
+  const mFins = 8;
+  for (let i = 0; i < mFins; i += 1) {
+    const x = 0.40 + (0.45 * i) / mFins;
+    add(g, cyl(mR * 1.035, 0.012, 28), dark, x, mBot + mR, 0, 0, 0, Math.PI / 2);
+  }
+  add(g, cyl(mR * 0.96, 0.06, 26), motorMat, 0.915, mBot + mR, 0, 0, 0, Math.PI / 2);  // 팬 커버
+  add(g, cyl(mR * 0.62, 0.02, 20), dark, 0.952, mBot + mR, 0, 0, 0, Math.PI / 2);
+  add(g, box(0.20, 0.12, 0.16), motorMat, 0.60, mBot + mR * 2 + 0.02, 0);               // 단자함(위)
+  add(g, box(0.15, 0.02, 0.12), dark, 0.60, mBot + mR * 2 + 0.085, 0);
+  add(g, torus(0.028, 0.009), steel, 0.50, mBot + mR * 2 + 0.02, 0, 0, 0, Math.PI / 2); // 아이볼트
+  [-0.34, 0.34].forEach((dxx) => add(g, box(0.10, 0.10, 0.18), motorMat, 0.62 + dxx, mBot - 0.05, 0));  // 모터 발
+  add(g, cyl(0.03, 0.05, 10), steel, 0.44, mBot - 0.06, 0.10);                          // 드레인
+
+  g.scale.set(spec.w / 1.15, spec.h / 0.85, spec.d / 0.6);
+  return g;
+}
+
+// ── 기존 측면 모터 펌프 (예전 저장 도면 그대로) ────────────────────────────────
+function buildPumpSide(spec) {
   const g = new THREE.Group();
   const blue = MAT(spec.color, 0.4, 0.55);
   const motorMat = MAT('#33526f', 0.45, 0.65);

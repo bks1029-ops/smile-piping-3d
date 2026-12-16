@@ -527,6 +527,41 @@ export const EQUIP_CATEGORIES = [
   { id: 'instr', label: '계기' },
 ];
 
+// ── 원심펌프 모양 ─────────────────────────────────────────────────────
+// 사용자 요청(2026-12-16): "펌프 모양도 선택할 수 있게 해줘 사진처럼 모터가 위로 있기도 하고
+//  뒤에 달린 것도 있거든 기본적으로 많이 쓰는 건 입형·횡형 펌프를 많이 써".
+//  · vertical   : 입형(수직 다단) 인라인 — 하부 펌프 헤드 양옆 **일직선(180°) 흡입·토출** +
+//                 스테인리스 다단 슬리브·타이로드 + 위쪽 수직 모터 (그룬포스 CR형)
+//  · horizontal : 횡형 엔드석션 원심펌프 — **앞 흡입·위 토출** + 뒤쪽 수평 모터 (KSB 에타놈형)
+//  · side       : 기존(모터가 축 옆으로 붙은) 원심펌프 — 예전 저장 도면 호환용
+//  저장 도면에 pumpType 이 없으면 'side' 로 본다(그때 그려 둔 모양 그대로).
+export const PUMP_TYPES = ['vertical', 'horizontal', 'side'];
+export const PUMP_TYPE_LABELS = {
+  vertical: '입형 다단 (수직)',
+  horizontal: '횡형 엔드석션',
+  side: '측면 모터 (기존)',
+};
+export const PUMP_TYPE_DESC = {
+  vertical: '하부 양옆 일직선 흡입·토출 + 위쪽 수직 모터 — 부스터·급수에 많이 씀',
+  horizontal: '앞에서 빨아 위로 토출 + 뒤쪽 수평 모터 — 현장에서 가장 흔한 원심펌프',
+  side: '예전에 그리던 모양 (모터가 옆으로) — 기존 도면 그대로 보존',
+};
+// 새로 놓는 펌프의 기본 모양 — 현장에서 가장 흔한 횡형 엔드석션.
+export const PUMP_DEFAULT_TYPE = 'horizontal';
+
+// 모양별 기본 크기(m) — 모양을 바꾸면 이 값으로 다시 잡아 준다(찌그러진 모양 방지).
+//  · 입형은 세로로 길고 좌우로 가날아야 하고, 횡형은 기존 원심펌프와 같은 비율이다.
+export const PUMP_DEFAULT_SIZE = {
+  vertical: { w: 0.44, h: 1.12, d: 0.44 },
+  horizontal: { w: 1.15, h: 0.85, d: 0.6 },
+  side: { w: 1.15, h: 0.85, d: 0.6 },
+};
+
+export function pumpTypeOf(spec) {
+  const t = spec && spec.pumpType;
+  return PUMP_TYPES.includes(t) ? t : 'side';
+}
+
 // 표준 부속 라이브러리 (2026-11-20 현장 사진 기준)
 export const EQUIP_TYPES = {
   // ── 장비 ──
@@ -1021,6 +1056,15 @@ export function makeEquipment(type, opts) {
     spec.nozList = hxNozzlesOf({
       type, nozList: o.nozList, nozzles: o.nozzles,
     });
+  } else if (type === 'pump') {
+    // 펌프 모양(v122) — 새로 놓는 펌프는 횡형 엔드석션이 기본. 저장 도면은 불러오기에서 따로 살린다.
+    spec.pumpType = PUMP_TYPES.includes(o.pumpType) ? o.pumpType : PUMP_DEFAULT_TYPE;
+    // 모양별 기본 크기 — 사용자가 크기를 직접 주지 않았으면 그 모양의 비율로 놓는다.
+    const pd = PUMP_DEFAULT_SIZE[spec.pumpType] || PUMP_DEFAULT_SIZE.side;
+    if (o.w == null) spec.w = pd.w;
+    if (o.h == null) spec.h = pd.h;
+    if (o.d == null) spec.d = pd.d;
+    spec.nozzles = nozzlesOf({ type, nozzles: o.nozzles, pumpType: spec.pumpType });
   } else if (TANK_NOZ_TYPES.has(type)) {
     // 탱크 3종도 자유 노즐 목록이 정본 — 예전 방향별 관경은 같은 자리의 자유 노즐로 옮긴다.
     spec.nozList = tankNozzlesOf({
@@ -1203,6 +1247,7 @@ const NOZZLE_DEFAULTS = {
   tank: { up: '25A', left: '50A' },
   stank: { up: '100A', left: '100A' },
   rtank: { left: '150A', right: '100A' },
+  // 펌프 — 모양별 기본 노즐(v122). 예전 측면 모터 펌프는 그대로 200A/150A(=저장 도면과 같은 값).
   pump: { in: '200A', out: '150A' },
   // 다단 부스터 펌프 — 하부 양옆 수평 흡입·토출. 실물 부스터는 50~100A가 흔하다.
   mpump: { in: '100A', out: '100A' },
@@ -1214,8 +1259,17 @@ export function nozzleDirsOf(type) {
   return NOZZLE_TYPES.has(type) ? NOZZLE_DIRS.slice() : [];
 }
 
-export function nozzleDefaults(type) {
-  const src = NOZZLE_DEFAULTS[type] || {};
+// 모양별 펌프 기본 노즐(v122) — 입형 다단·횡형 엔드석션은 실물처럼 작은 관경으로 놓는다.
+// (예전 측면 모터 펌프는 위 NOZZLE_DEFAULTS 그대로 200A/150A — 저장 도면과 같은 값)
+const PUMP_NOZZLE_DEFAULTS = {
+  vertical: { in: '100A', out: '100A' },
+  horizontal: { in: '150A', out: '100A' },
+  side: { in: '200A', out: '150A' },
+};
+
+export function nozzleDefaults(type, spec) {
+  let src = NOZZLE_DEFAULTS[type] || {};
+  if (type === 'pump') src = PUMP_NOZZLE_DEFAULTS[pumpTypeOf(spec)] || src;
   const out = {};
   nozzleDirsOf(type).forEach((d) => { out[d] = src[d] || NOZZLE_NONE; });
   return out;
@@ -1240,7 +1294,7 @@ export function nozzlesOf(spec) {
   if (!dirs.length) return out;
   const src = spec && spec.nozzles;
   const has = !!(src && typeof src === 'object');
-  const base = has ? {} : nozzleDefaults(spec.type);
+  const base = has ? {} : nozzleDefaults(spec.type, spec);
   dirs.forEach((d) => {
     const v = has ? src[d] : base[d];
     out[d] = NOZZLE_SIZE_SET.has(v) ? v : NOZZLE_NONE;
@@ -1619,7 +1673,7 @@ export function tankNozzlesOf(spec) {
     return out;
   }
   const legacy = (spec.nozzles && typeof spec.nozzles === 'object')
-    ? spec.nozzles : nozzleDefaults(spec.type);
+    ? spec.nozzles : nozzleDefaults(spec.type, spec);
   const G = tankDims(spec);
   const span = Math.max(1e-6, G.top - G.bottom);
   const sideH = round3(Math.max(0, Math.min(1, (tankLegacySideY(spec) - G.bottom) / span)));
@@ -1855,11 +1909,29 @@ function nozzleAnchors(spec) {
     return g;
   }
   if (t === 'pump') {
-    // 원심펌프 — 흡입은 케이싱 앞(+Z), 토출은 위(+Y). 끝점은 펌프 도면 그대로 고정이라
-    // 관경을 바꿔도 스냅 자리가 움직이지 않는다(목 굵기만 바뀐다).
+    // 원심펌프 — 모양(pumpType)에 따라 노즐 자리·방향이 다르다 (v122).
+    //  끝점은 모델 그대로 고정이라 관경을 바꿔도 스냅 자리가 움직이지 않는다.
     const sx = Math.max(0.2, num(spec.w, 1.15) / 1.15);
     const sy = Math.max(0.2, num(spec.h, 0.85) / 0.85);
     const sz = Math.max(0.2, num(spec.d, 0.6) / 0.6);
+    const pt = pumpTypeOf(spec);
+    if (pt === 'vertical') {
+      // 입형 다단 인라인(x·z 0.44 · y 1.12 로컬) — 하부 헤드 양옆에서 **일직선(180°)**:
+      //  흡입 왼쪽 · 토출 오론쪽. builders.js buildPumpVertical() 의 헤드 벽(±0.10 · y 0.17)과 같은 자리.
+      const svx = Math.max(0.2, num(spec.w, 0.44) / 0.44);
+      const svy = Math.max(0.2, num(spec.h, 1.12) / 1.12);
+      g.in = { p: [-0.10 * svx, 0.17 * svy, 0], axis: [-1, 0, 0] };
+      g.out = { p: [0.10 * svx, 0.17 * svy, 0], axis: [1, 0, 0] };
+      return g;
+    }
+    if (pt === 'horizontal') {
+      // 횡형 엔드석션 — **앞(축방향 -X) 흡입 · 위(+Y) 토출** (KSB 에타놈 같은 실제 배치).
+      //  흡입 보스 앞면 x -0.435 · 토출 목 위 y 0.70 — buildPumpHorizontal() 의 그 자리.
+      g.in = { p: [-0.435 * sx, 0.40 * sy, 0], axis: [-1, 0, 0] };
+      g.out = { p: [-0.26 * sx, 0.70 * sy, 0], axis: [0, 1, 0] };
+      return g;
+    }
+    // 기존(측면 모터) — 흡입은 케이싱 앞(+Z), 토출은 위(+Y).
     g.in = {
       p: [0.12 * sx, 0.42 * sy, 0.2 * sz], axis: [0, 0, 1],
       tip: [0.12 * sx, 0.42 * sy, 0.39 * sz],
@@ -3344,6 +3416,8 @@ export function normalizeState(raw) {
         });
       }
       else if (NOZZLE_TYPES.has(type)) item.nozzles = nozzlesOf({ type, nozzles: e.nozzles });
+      // 펌프 모양(v122) — 저장된 모양을 살린다. 예전 도면(pumpType 없음)은 'side' 로 그대로 둔다.
+      if (type === 'pump') item.pumpType = PUMP_TYPES.includes(e.pumpType) ? e.pumpType : 'side';
       if (type === 'elbow' || type === 'elbow45') {
         item.bore = BORES[e.bore] ? e.bore : (BORES[e.bore1] ? e.bore1 : (t.bore || '100A'));
         const dims = elbowDims(type, item.bore);

@@ -12,6 +12,7 @@ import {
   hxNozzlesOf, hxBody, hxNozzleLabel, setHxNozzle, addHxNozzle, removeHxNozzle, applyHxPreset,
   HX_AT, HX_AT_LABELS, HX_NOZ_DIRS, HX_NOZ_DIR_LABELS, HX_PRESETS,
   HX_TYPES, HX_TYPE_LABELS, HX_TYPE_DESC, hxTypeOf,
+  PUMP_TYPES, PUMP_TYPE_LABELS, PUMP_TYPE_DESC, PUMP_DEFAULT_TYPE, PUMP_DEFAULT_SIZE, pumpTypeOf,
   TANK_NOZ_TYPES, TANK_NOZ_FACES, TANK_NOZ_FACE_LABELS, TANK_TYPE_LABELS, TANK_HPOS, TANK_PRESETS,
   tankDims, tankNozzlesOf, tankNozzleLabel, setTankNozzle, addTankNozzle, removeTankNozzle,
   applyTankPreset, tankWallFit, tankHeightSpan, tankLatScale, tankDepthScale,
@@ -20,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=121';
-import { buildScene } from './builders.js?v=121';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=121';
-import { buildOBJ } from './obj.js?v=121';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=121';
-import { parseCommand, CMD_HELP } from './cmd.js?v=121';
-import { buildDimItems } from './dims.js?v=121';
-import { buildAiImageParts } from './zoom.js?v=121';
-import { TwoD } from './twod.js?v=121';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=121';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=121';
+} from './store.js?v=122';
+import { buildScene } from './builders.js?v=122';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=122';
+import { buildOBJ } from './obj.js?v=122';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=122';
+import { parseCommand, CMD_HELP } from './cmd.js?v=122';
+import { buildDimItems } from './dims.js?v=122';
+import { buildAiImageParts } from './zoom.js?v=122';
+import { TwoD } from './twod.js?v=122';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=122';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=122';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=121';
+import { gateOutput } from './monetize.js?v=122';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -654,7 +655,10 @@ class App {
     this.controls.maxDistance = 80;
     this.controls.maxPolarAngle = Math.PI * 0.495;
     this.controls.screenSpacePanning = true;
-    this.controls.zoomSpeed = 0.9;
+    // v122 — 확대 속도 0.9 → 1.7 (사용자 2026-12-16 영상: "영상 보면 확대하는 속도 보이지?
+    //  이렇게 느려질 때가 많아"). 휠 한 칸 8.4%(예전 4.5%)·핀치 두 손가락 1.5배 벌리면 2배
+    //  확대 — 1m 에서 0.15m 까지 29칸 → 21칸.
+    this.controls.zoomSpeed = 1.7;
     // v117 — 두 손가락 화면 이동(Pan) 기본 속도 1.0 → 1.6.
     //  사용자 제보(2026-12-15): "좌우 위아래는 팍팍 잘 돌아가는데 조금 확대하고 화면을 다른쪽으로
     //  움직이려고 두손가락으로 밀면 너무 느리게 움직여서 한참 밀어야 돼".
@@ -665,7 +669,10 @@ class App {
     //  v117 — 보정 시작 0.5m → 2.0m(조금만 확대해도 바로), 최대 2배 → 4.5배.
     this.nearTargetDist = 0.55;   // 이보다 가까워지면 중심을 화면 가운데 물체 표면으로 당긴다
     this.panGainRef = 2.0;        // 이 거리보다 가까우면 화면 이동을 조금(최대 panGainMax 배) 보정
-    this.panGainMax = 4.5;
+    // v122 — 보정 상한 4.5 → 13 (사용자 2026-12-16 영상: "이렇게 느려지면 다른 쪽으로 움직이는
+    //  것도 느려져"). 예전에는 카메라-중심 거리 0.44m 아래로는 상한에 막히,
+    //  8~30cm 로 붙어서는 두 손가락으로 밀어도 화면이 끔찍끔찍 움직였다.
+    this.panGainMax = 13;
     this.controls.update();
 
     // 환경광 (금속 재질 반사)
@@ -1988,13 +1995,10 @@ class App {
     try { saved = localStorage.getItem('smilePiping3D.dimsAll'); } catch (e) { /* ignore */ }
     this.dimsAll = saved === 'on';   // 기본 꺼짐 — 한 개만
     this.applyDimToggle();
-    // 치수 라벨을 탭하면 길이(mm)를 정확한 숫자로 고칠 수 있다.
-    this.dimLayer.addEventListener('click', (ev) => {
-      const el = ev.target && ev.target.closest ? ev.target.closest('.dim-label') : null;
-      if (!el || el.style.display === 'none') return;
-      const item = this.dimItems.find((it) => it.key === el.dataset.key);
-      if (item) this.openDimEditor(item);
-    });
+    // v122 — 말풍선은 **보기 전용**이다: 탭 이벤트를 받지 않고(pointer-events:none) 3D 픽으로 통과한다.
+    //  예전에는 라벨을 탭하면 '치수 수정' 창이 열려, 몰려 있는 배관을 터치할 때 자꾸 그 창만 떴다
+    //  (사용자 선택: "말풍선은 보기만 하고, 치수 수정은 속성 창에서만 하기").
+    //  치수 수정은 속성 창 맨 위의 입력칸(_dimQuickHtml)과 하단 직관 절단 목록에서 한다.
   }
 
   // 📏 치수 버튼 — 전체 치수 켜기/끄기 (끄면 선택한 배관 1개만)
@@ -2059,7 +2063,7 @@ class App {
       const el = this.dimNodes[i];
       el.textContent = it.text;
       el.dataset.key = it.key;
-      el.title = '눌러서 길이(mm) 수정';
+      el.title = '';                       // v122 — 보기 전용(누를 수 없다)
     });
     this.updateDims();
   }
@@ -2844,6 +2848,8 @@ class App {
     this.selection = { kind, id };
     this.multiSel = [];
     this.multiMode = false;
+    // v122 — 새로 고르면 속성 창 맨 위 치수 입력은 그 배관의 **탭한 구간**으로 다시 잡는다
+    if (this.dimQuickPipe !== id) { this.dimQuickPipe = id; this.dimQuickSeg = null; }
     // 3D에서 탭한 자리 — 집중 보기(주변만 보기)의 중심 구간을 정하는 데 쓴다 (v121)
     this.selTap = (tapAt && Number.isFinite(tapAt.x))
       ? { kind, id, point: { x: tapAt.x, y: tapAt.y, z: tapAt.z } } : null;
@@ -6016,6 +6022,14 @@ class App {
           </select></label>
           <label class="field">지금<span class="readonly">${HX_TYPE_DESC[hxTypeOf(spec)]}</span></label>
         </div>` : ''}
+        ${spec.type === 'pump' ? `
+        <div class="prop-section">펌프 모양</div>
+        <div class="field-row">
+          <label class="field">모양<select data-f="pumpType">
+            ${PUMP_TYPES.map((k) => `<option value="${k}"${pumpTypeOf(spec) === k ? ' selected' : ''}>${PUMP_TYPE_LABELS[k]}</option>`).join('')}
+          </select></label>
+          <label class="field">지금<span class="readonly">${PUMP_TYPE_DESC[pumpTypeOf(spec)]}</span></label>
+        </div>` : ''}
         ${this.nozzleFields(spec)}
         ${this.teeFields(spec)}
         ${this.portFields(spec)}
@@ -6068,6 +6082,7 @@ class App {
         </div>`).join('');
       body.innerHTML = `
         ${this.selToolsRow()}
+        ${this.dimQuickHtml(spec)}
         <label class="field">이름<input type="text" data-f="name" value="${esc(spec.name)}"></label>
         <div class="field-row">
           <label class="field">구경<select data-f="bore">
@@ -6111,9 +6126,90 @@ class App {
     this.focusSelectedInView();
   }
 
+  // ── ✂️ 치수 수정 (속성 창 맨 위 · v122) ────────────────────────────────
+  //  사용자 요청(2026-12-16): "배관을 선택했을 때 맨 위에서 바로 치수(mm)를 고칠 수 있게" —
+  //  현장에서 가장 많이 쓰는 기능인데 지금까지는 창을 내려야 했다.
+  //  · 3D 치수 말풍선은 보기 전용이 되었으므로(탭 통과), 치수 수정은 여기와 직관 절단 목록에서 한다.
+  //  · 지금 탭한 구간(selTap)을 기본으로 고른다 — 긴 배관에서 고치려는 구간이 바로 뜼다.
+  dimQuickSegIndex(spec) {
+    const pts = (spec && spec.points) || [];
+    if (pts.length < 2) return 0;
+    const n = pts.length - 1;
+    const chosen = Number(this.dimQuickSeg);
+    if (this.dimQuickPipe === spec.id && Number.isInteger(chosen) && chosen >= 1 && chosen <= n) return chosen;
+    const t = this.selTap && this.selTap.kind === 'pipe' && this.selTap.id === spec.id ? this.selTap.point : null;
+    if (!t || pts.length < 3) return 1;
+    let best = 1;
+    let bd = Infinity;
+    for (let i = 1; i <= n; i += 1) {
+      const a = pts[i - 1], b = pts[i];
+      const vx = b.x - a.x, vy = b.y - a.y, vz = b.z - a.z;
+      const L2 = vx * vx + vy * vy + vz * vz;
+      let u = L2 > 1e-9 ? ((t.x - a.x) * vx + (t.y - a.y) * vy + (t.z - a.z) * vz) / L2 : 0;
+      u = Math.max(0, Math.min(1, u));
+      const d = Math.hypot(t.x - (a.x + vx * u), t.y - (a.y + vy * u), t.z - (a.z + vz * u));
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+
+  dimQuickHtml(spec) {
+    const pts = (spec && spec.points) || [];
+    if (pts.length < 2) return '';
+    const n = pts.length - 1;
+    const seg = this.dimQuickSegIndex(spec);
+    const a = pts[seg - 1], b = pts[seg];
+    if (!a || !b) return '';
+    const cen = Math.round(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) * 1000);
+    const s = this.segCutInfo(spec, seg);
+    const cut = s && s.cut > 0.0005 ? Math.round(s.cut * 1000) : null;
+    const fits = (s && s.fa && s.fb && s.fa.label === s.fb.label && Math.abs(s.fa.std - s.fb.std) < 0.0005)
+      ? `${s.fa.label} ${Math.round(s.fa.std * 1000)}×2`
+      : [s && s.fa, s && s.fb].filter(Boolean).map((f) => `${f.label} ${Math.round(f.std * 1000)}`).join(' + ');
+    const opts = [];
+    for (let i = 1; i <= n; i += 1) {
+      const p0 = pts[i - 1], p1 = pts[i];
+      const mm = Math.round(Math.hypot(p1.x - p0.x, p1.y - p0.y, p1.z - p0.z) * 1000);
+      opts.push(`<option value="${i}"${i === seg ? ' selected' : ''}>${i}구간 · ${mm.toLocaleString()}mm</option>`);
+    }
+    return `
+        <div class="prop-section dim-quick-title">✂️ 치수 수정 (mm)</div>
+        <div class="dim-quick">
+          ${n > 1 ? `<select class="dim-quick-seg" data-dimsel title="고칠 구간을 고릅니다">${opts.join('')}</select>` : '<span class="dim-quick-seg one">1구간</span>'}
+          <label class="dim-quick-in">
+            <input type="number" inputmode="numeric" step="10" min="50" data-dimseg="${seg}"
+              value="${cen}" aria-label="${seg}번 구간 치수(mm)">
+            <span>mm</span>
+          </label>
+          <button class="btn small accent dim-quick-apply" data-act="dimapply">적용</button>
+        </div>
+        <p class="hint dim-quick-sub">중심선 ${cen.toLocaleString()}mm${cut != null ? ` · 직관 ${cut.toLocaleString()}mm` : ''}${fits ? ` · ${fits}` : ''}</p>`;
+  }
+
+  // 속성 창 맨 위 입력값을 적용 — 그 구간 끝과 뒤로 이어진 배관·장비가 따라 움직인다.
+  applyDimQuick(input) {
+    const spec = this.getSelectedSpec();
+    if (!spec || !Array.isArray(spec.points)) return;
+    const el = input || $('#propBody [data-dimseg]');
+    if (!el) return;
+    const seg = Number(el.dataset.dimseg);
+    const mm = parseFloat(el.value);
+    const r = this.resizeSegment(spec.id, seg, mm);
+    if (!r || !r.ok) {
+      this.toast(r && r.reason === 'range'
+        ? '길이는 50 ~ 100000mm 사이 숫자로 넣어 주세요.'
+        : '길이를 잴 수 없는 구간입니다.', { type: 'err' });
+      if (r && r.reason === 'range') el.focus();
+      return;
+    }
+    this.dimQuickPipe = spec.id;
+    this.dimQuickSeg = seg;
+    if (r.changed) this.toast(`치수 수정 · ${r.oldMm} → ${r.newMm}mm${r.fit ? ` · ${r.fit}` : ''}`);
+    this.renderProps();
+  }
+
   // ☑️ 여러 개 선택 · 🔗 연결된 것 모두 · 👁️ 집중 보기 — 속성 창 맨 위 (v73 · v121)
-  selToolsRow() {
-    const n = this.selectionList().length;
+  selToolsRow() {    const n = this.selectionList().length;
     const f = this.focusView;
     const focusBtns = n > 1
       ? `<button class="noz-chip${f && f.mode === 'picked' ? ' on' : ''}" data-act="focuspicked"
@@ -7569,8 +7665,7 @@ class App {
   addEquipment(type, opts) {
     const t = EQUIP_TYPES[type];
     if (!t) return;
-    const extra = opts || {};
-    // 커서가 배관 끝에 찍혀 있으면 그 끝에 접합면을 정확히 맞춰 놓는다 —
+    const extra = opts || {};    // 커서가 배관 끝에 찍혀 있으면 그 끝에 접합면을 정확히 맞춰 놓는다 —
     // 예전에는 화면 가운데(카메라 중심)에 놓여 배관과 떨어져 '엘보가 안 이어진다'고 보였다.
     if (this.cmdMarked && (type === 'elbow' || type === 'elbow45' || INLINE_TYPES.has(type))) {
       this.addFittingAtCursor(type);
@@ -7591,6 +7686,7 @@ class App {
       bore1: boreIn,
       conn: this.cmdConn,
       ...(extra.hxType ? { hxType: extra.hxType } : {}),
+      ...(extra.pumpType ? { pumpType: extra.pumpType } : {}),
     });
     if (boreIn !== this.cmdBore && (isBoreSized(type) || type === 'tee' || type === 'reducer')) this.setCmdBore(boreIn, true);
     this.pushUndo(t.label + ' 추가');
@@ -7608,7 +7704,7 @@ class App {
     } else if (this.twoD) {
       this.twoD.schedule();
     }
-    this.toast(`${t.label}${extra.hxType ? ` (${HX_TYPE_LABELS[extra.hxType]})` : ''}을(를) 추가했습니다. 속성 패널에서 위치·크기를 조정하세요.`);
+    this.toast(`${t.label}${extra.hxType ? ` (${HX_TYPE_LABELS[extra.hxType]})` : ''}${extra.pumpType ? ` (${PUMP_TYPE_LABELS[extra.pumpType]})` : ''}을(를) 추가했습니다. 속성 패널에서 위치·크기를 조정하세요.`);
   }
 
   // ── ☰ → 장비 탭에서 놓은 직후 (v91) ─────────────────────────
@@ -7632,8 +7728,9 @@ class App {
     }
   }
 
-  // 열교환기는 타입이 여러 가지 — 배치 전에 무엇을 쓸지 먼저 고른다.
+  // 열교환기·펌프는 타입이 여러 가지 — 배치 전에 무엇을 쓸지 먼저 고른다.
   chooseAndAdd(type, fromPalette) {
+    if (type === 'pump') { this.choosePumpType(fromPalette); return; }
     if (type !== 'hx') {
       this.addEquipment(type);
       if (fromPalette) this.revealNewPlacement();
@@ -7660,6 +7757,28 @@ class App {
         const k = b.dataset.hx;
         this.closeModal();
         this.addEquipment('hx', { hxType: k });
+        if (fromPalette) this.revealNewPlacement();
+      }));
+    }
+  }
+
+  // 펌프 모양 고르기 (v122) — "기본적으로 많이 쓰는 건 입형·횡형 펌프를 많이 써"(사용자 2026-12-16)
+  choosePumpType(fromPalette) {
+    this.openModal({
+      title: '펌프 모양 선택',
+      body: `<p class="hint">현장에서 많이 쓰는 모양을 고르세요. 배치한 뒤 속성 패널에서 언제든 바꿀 수 있습니다.</p>
+        <div class="hx-type-list">
+          ${PUMP_TYPES.map((k) => `<button class="hx-type${k === PUMP_DEFAULT_TYPE ? ' on' : ''}" data-pump="${k}">
+            <b>${PUMP_TYPE_LABELS[k]}</b><span>${PUMP_TYPE_DESC[k]}</span></button>`).join('')}
+        </div>`,
+      actions: [{ label: '취소', cls: 'ghost' }],
+    });
+    const root = $('#modalBody');
+    if (root) {
+      root.querySelectorAll('[data-pump]').forEach((b) => b.addEventListener('click', () => {
+        const k = b.dataset.pump;
+        this.closeModal();
+        this.addEquipment('pump', { pumpType: k });
         if (fromPalette) this.revealNewPlacement();
       }));
     }
@@ -9479,6 +9598,17 @@ class App {
           ? { bore, conn: pieceConn }
           : (op.size1 && op.size2 ? { bore1: op.size1, bore2: op.size2, conn: pieceConn } : { conn: pieceConn });
         if (op.type === 'hx' && hxType) extra.hxType = hxType;
+        // 펌프 모양(v122) — 명령·AI가 말한 모양(입형·수직·다단 / 횡형·엔드석션 / 측면)을 그대로 쓴다.
+        if (op.type === 'pump') {
+          let pumpType = op.pumpType && PUMP_TYPES.includes(op.pumpType) ? op.pumpType : null;
+          if (!pumpType) {
+            const rawTxt = String(this.lastRawCommand || '');
+            if (/입형|수직|다단|인라인|부스터/.test(rawTxt)) pumpType = 'vertical';
+            else if (/측면|옆\s*모터|기존\s*모양/.test(rawTxt)) pumpType = 'side';
+            else if (/횡형|엔드석션|수평|end\s*suction/i.test(rawTxt)) pumpType = 'horizontal';
+          }
+          extra.pumpType = pumpType || PUMP_DEFAULT_TYPE;
+        }
         // 니쁠 — 이 명령에 붙은 나사산(양나사·편나사)이나 마지막으로 고른 기본값을 따른다(v96)
         if (op.type === 'nipple') {
           const th = op.thread === 'one' || op.thread === 'both' ? op.thread : this.cmdNippleThread;
@@ -10667,7 +10797,7 @@ class App {
     const dl = Math.hypot(dx, dy, dz);
     if (dl > 1e-7) {
       const d = cam.position.distanceTo(c.target);
-      const gain = Math.max(1, Math.min(this.panGainMax || 4.5, (this.panGainRef || 2.0) / Math.max(0.05, d)));
+      const gain = Math.max(1, Math.min(this.panGainMax || 13, (this.panGainRef || 2.0) / Math.max(0.05, d)));
       if (gain > 1.001) {
         const k = gain - 1;
         c.target.x += dx * k; c.target.y += dy * k; c.target.z += dz * k;
@@ -10675,6 +10805,16 @@ class App {
       }
     }
     // ② 중심을 물체 표면으로 — 허공 중심에 걸려 확대가 막히지 않게.
+    //  v122 — **멀어지는 중(확대 풀기)에는 앉히지 않는다**. 예전에는 확대를 풀 때마다 중심이
+    //  코앞 표면에 다시 붙어 카메라-중심 거리가 순간 절반으로 줄었다(실측 0.15m → 0.08m).
+    //  사용자가 보기에는 "확대가 풀리다 말고 다시 붙는" 느림이었다(2026-12-16 영상).
+    const dNow = cam.position.distanceTo(c.target);
+    const prev = this._orbitD;
+    this._orbitD = dNow;
+    // v122 — **다가가는 중일 때만** 중심을 표면에 앉힌다. 멀어지거나(확대 풀기) 그대로면
+    //  손대지 않는다 — 예전에는 확대를 풀 때마다/가만히 있을 때도 중심이 코앞 표면에 다시 붙어
+    //  카메라-중심 거리가 0.15m → 0.089m 로 순간 줄었다(실측). 그게 "확대가 안 풀리는 느림"이었다.
+    if (!(prev != null && dNow < prev - 1e-6)) return;
     this.anchorOrbitTarget();
   }
 
@@ -13342,6 +13482,20 @@ class App {
         this.renderProps();
         return;
       }
+      // 펌프 모양 — 입형 다단 ↔ 횡형 엔드석션 ↔ 측면 모터(기존). 노즐 자리도 모양에 맞춰 바뀐다.
+      if (t.dataset.f === 'pumpType') {
+        const next = PUMP_TYPES.includes(t.value) ? t.value : PUMP_DEFAULT_TYPE;
+        if (pumpTypeOf(spec) === next) return;
+        this.pushUndo('펌프 모양');
+        spec.pumpType = next;
+        // 모양별 기본 비율로 다시 잡는다 — 세로로 긴 입형이 납작하게 찌그러지지 않게.
+        const pd = PUMP_DEFAULT_SIZE[next] || PUMP_DEFAULT_SIZE.side;
+        spec.w = pd.w; spec.h = pd.h; spec.d = pd.d;
+        this.refreshScene();
+        this.renderProps();
+        this.toast(`펌프 모양 — ${PUMP_TYPE_LABELS[next]} · 노즐 자리 ${next === 'vertical' ? '좌·우 일직선' : (next === 'horizontal' ? '앞 흡입·위 토출' : '앞 흡입·위 토출(측면 모터)')}`);
+        return;
+      }
       // 티 분기 방향 — 위·아래·앞·뒤로 90°씩 돌리고 분기 접속구 좌표를 다시 계산한다.
       if (t.dataset.f === 'branch') {
         this.pushUndo('분기 방향');
@@ -13491,6 +13645,37 @@ class App {
       if (!t || !t.dataset) return;
       // 3축 회전 각도(도) 직접 입력 (v114)
       if (t.dataset.rotf) { this.setRotField(t.dataset.rotf, t.value); return; }
+      // v122 — 속성 창 맨 위 치수(mm) 입력 · 구간 고르기
+      if (t.dataset.dimseg) { this.applyDimQuick(t); return; }
+      if ('dimsel' in t.dataset) {
+        const spec = this.getSelectedSpec();
+        const seg = Number(t.value);
+        if (!spec || !Array.isArray(spec.points)) return;
+        this.dimQuickPipe = spec.id;
+        this.dimQuickSeg = seg;
+        // 다시 그리지 않고 제자리에서 숫자만 바꾼다 — 입력 중 포커스·스크롤을 잃지 않게
+        const inp = body.querySelector('[data-dimseg]');
+        const pts = spec.points;
+        const a = pts[seg - 1], b = pts[seg];
+        if (inp && a && b) {
+          inp.dataset.dimseg = String(seg);
+          inp.value = String(Math.round(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) * 1000));
+        }
+        // 아래 설명줄도 그 구간 값으로 바꾼다(다시 그리지 않고 제자리에서)
+        const sub = body.querySelector('.dim-quick-sub');
+        if (sub && a && b) {
+          const s = this.segCutInfo(spec, seg);
+          const cen = Math.round(Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) * 1000);
+          const cut = s && s.cut > 0.0005 ? Math.round(s.cut * 1000) : null;
+          const fits = (s && s.fa && s.fb && s.fa.label === s.fb.label && Math.abs(s.fa.std - s.fb.std) < 0.0005)
+            ? `${s.fa.label} ${Math.round(s.fa.std * 1000)}×2`
+            : [s && s.fa, s && s.fb].filter(Boolean).map((f) => `${f.label} ${Math.round(f.std * 1000)}`).join(' + ');
+          sub.textContent = `중심선 ${cen.toLocaleString()}mm`
+            + (cut != null ? ` · 직관 ${cut.toLocaleString()}mm` : '')
+            + (fits ? ` · ${fits}` : '');
+        }
+        return;
+      }
       if (!t.dataset.cutseg) return;
       const spec = this.getSelectedSpec();
       if (!spec) return;
@@ -13499,7 +13684,7 @@ class App {
     body.addEventListener('keydown', (ev) => {
       const t = ev.target;
       if (!t || !t.dataset) return;
-      if (!t.dataset.cutseg && !t.dataset.rotf) return;
+      if (!t.dataset.cutseg && !t.dataset.rotf && !t.dataset.dimseg) return;
       if (ev.key === 'Enter') { ev.preventDefault(); t.blur(); }
     });
     body.addEventListener('click', (ev) => {
@@ -13541,6 +13726,7 @@ class App {
       if (act === 'copyall') { this.copyAllSelected(); return; }
       if (act === 'delall') { this.deleteSelected(); return; }
       if (act === 'del') this.deleteSelected();
+      else if (act === 'dimapply') { this.applyDimQuick(btn.closest('.dim-quick') ? btn.closest('.dim-quick').querySelector('[data-dimseg]') : null); return; }
       else if (act === 'from') this.fromHere();
       else if (act === 'fromend') this.togglePipeEnd();
       else if (act === 'insert') this.openInsertPicker();
