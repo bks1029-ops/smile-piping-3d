@@ -34,9 +34,9 @@
   말풍선 pointer-events none·✂ 없음·탭해도 모달 안 뜸(3D 픽으로 전달)·손 모드 통과 · 속성 맨 위 치수 적용(2,000→2,600mm, 뒤 구간 1,500 유지) ·
   구간 선택 · 모바일 390×844 넘침 0 · 콘솔 오류 0.
   회귀: `verify-v112.py` 51/51 · `verify-v121.py` 55/67(버전 항목 12개만 실패) · `verify-v119.py` 68/78(버전 10개만) · `verify-download.py` 112/114(라이브 반영 전 2개).
-- **빌드** `downloads/easypipe-v1.0.33.apk` 9,410,135 B (MD5 `2f467cfc68571047defa477350356b01` · v2 서명 SHA-256 `89519bca…0f86` 동일 ·
+- **빌드** `downloads/easypipe-v1.0.33.apk` 9,413,075 B (MD5 `05378db6d86fc21a7e92dfaeeb274e0f` · v2 서명 SHA-256 `89519bca…0f86` 동일 ·
   versionCode 35/1.0.33 · assets `?v=122`·`pumpType`·`dimQuickHtml`·`zoomSpeed = 1.7`·`panGainMax = 13` 포함) ·
-  `downloads/easypipe-v1.0.33.aab` 7,037,702 B. **Play Console 업로드는 하지 않음**(통신판매업 신고번호 대기).
+  `downloads/easypipe-v1.0.33.aab` 7,038,353 B. **Play Console 업로드는 하지 않음**(통신판매업 신고번호 대기).
 - **배포** 라이브 `?v=122` · `download.html` · `downloads/easypipe-v1.0.33.apk` 모두 HTTP 200 — `tools/verify-v122-live.py` **15/15 PASS**, `tools/verify-download.py` **114/114**(라이브 포함).
 
 ## 완료 — v121 (2026-12-16) · v1.0.32 — 👁️ 배관 집중 보기(부분 수정)

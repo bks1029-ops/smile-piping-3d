@@ -6024,12 +6024,10 @@ class App {
         </div>` : ''}
         ${spec.type === 'pump' ? `
         <div class="prop-section">펌프 모양</div>
-        <div class="field-row">
-          <label class="field">모양<select data-f="pumpType">
-            ${PUMP_TYPES.map((k) => `<option value="${k}"${pumpTypeOf(spec) === k ? ' selected' : ''}>${PUMP_TYPE_LABELS[k]}</option>`).join('')}
-          </select></label>
-          <label class="field">지금<span class="readonly">${PUMP_TYPE_DESC[pumpTypeOf(spec)]}</span></label>
-        </div>` : ''}
+        <label class="field">모양<select data-f="pumpType">
+          ${PUMP_TYPES.map((k) => `<option value="${k}"${pumpTypeOf(spec) === k ? ' selected' : ''}>${PUMP_TYPE_LABELS[k]}</option>`).join('')}
+        </select></label>
+        <p class="hint">지금 — <b>${PUMP_TYPE_LABELS[pumpTypeOf(spec)]}</b> · ${PUMP_TYPE_DESC[pumpTypeOf(spec)]}</p>` : ''}
         ${this.nozzleFields(spec)}
         ${this.teeFields(spec)}
         ${this.portFields(spec)}
