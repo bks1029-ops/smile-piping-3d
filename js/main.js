@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=123';
-import { buildScene } from './builders.js?v=123';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=123';
-import { buildOBJ } from './obj.js?v=123';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=123';
-import { parseCommand, CMD_HELP } from './cmd.js?v=123';
-import { buildDimItems } from './dims.js?v=123';
-import { buildAiImageParts } from './zoom.js?v=123';
-import { TwoD } from './twod.js?v=123';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=123';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=123';
+} from './store.js?v=124';
+import { buildScene } from './builders.js?v=124';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=124';
+import { buildOBJ } from './obj.js?v=124';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=124';
+import { parseCommand, CMD_HELP } from './cmd.js?v=124';
+import { buildDimItems } from './dims.js?v=124';
+import { buildAiImageParts } from './zoom.js?v=124';
+import { TwoD } from './twod.js?v=124';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=124';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=124';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=123';
+import { gateOutput } from './monetize.js?v=124';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -5413,9 +5413,11 @@ class App {
         take(n.tip, `${e.name} ${n.label || NOZZLE_LABELS[n.dir] || ''}`.trim(), n.bore,
           n.seat ? { seat: n.seat, portAxis: n.axis, axis: n.axis } : { axis: n.axis });
       });
-      // 엘보·레듀샤 같은 용접 접합면도 대상 — 그 면의 관경을 물려준다 (v74).
+      // 엘보·레듀샤 같은 용접 접합면도 대상 — 그 면의 관경을 물려준다 (v74)
+      //  v124 — 부속에 입힌 색도 함께 넘긴다(파란 엘보에 잇기 → 새 배관·엘보도 파랑)
       equipConnectFaces(e).forEach((n) => {
-        take(n.tip, `${e.name} ${TEE_PORT_LABELS[n.nid] || '접합면'}`.trim(), this.faceBore(e, n), { axis: n.axis });
+        take(n.tip, `${e.name} ${TEE_PORT_LABELS[n.nid] || '접합면'}`.trim(), this.faceBore(e, n),
+          { axis: n.axis, color: this.equipLineColor(e), equipId: e.id, portNid: n.nid });
       });
     });
     this.state.pipes.forEach((p) => {
@@ -5579,8 +5581,9 @@ class App {
         len += Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y, P[i].z - P[i - 1].z);
       }
       // 점수 — 도착 방향이 대상 면 법선과 같은 쪽일수록, 꺾임이 적을수록, 짧을수록 좋다.
-      // v123 — 기존 배관·장비를 관통하는지도 잰다 (엘보 자리를 비운 직관 구간 pe.runs 로 잰다)
-      const col = this.routeCollision(pe.runs, bore, A, B, obstacles);
+      // v123 — 기존 배관·장비를 관통하는지도 잰다
+      // v124 — 직관 구간(pe.runs)뿐 아니라 **경로 전체(P)** 를 재 꺾이는 엘보 모서리까지 본다
+      const col = this.routeCollision(pe.runs, bore, A, B, obstacles, { points: P });
       let score = 0;
       const dirv = unitOf(P[P.length - 2], P[P.length - 1]);
       let al = null;
@@ -5748,18 +5751,88 @@ class App {
         pushRoute(b, bias);
       });
     };
+    // v124 — 우회를 3차까지 돌린다. 엘보 모서리까지 재면 1차 우회(가장 얕은 높이)가 다시
+    //  다른 배관·엘보에 걸리는 일이 생기므로, 걸린 장애물이 나올 때마다 그 상자 밖 높이·방향을
+    //  더 넓게 탐색해 **모든 장애물을 피하는 길**이 나오게 한다.
     const triedLevels = new Set();
-    for (let round = 0; round < 2; round += 1) {
-      const top = ranked()[0];
-      if (!top || !top.colCount) break;           // 1순위가 이미 충돌 없음 — 우회 후보 필요 없음
+    // v124 — 두 단 우회. 메인 배관 **위를 또 다른 배관이 덮고 있으면** 한 축만 비켜서는
+    //  (높이만 올라가는) 길이 윗 배관에 걸린다. 걸린 장애물들의 y 윗면·x·z 옆면을 짝지어
+    //  "옆으로 비켜 → 위로 올라 → 건너간다" 식의 두 단 우회로도 만든다.
+    const emitLadder = (ax1, L1, ax2, L2, T, tail, bias) => {
+      const base = [];
+      let cur = { ...A };
+      const add = (ax, sg, len) => {
+        if (!(len > 1e-4)) return;
+        base.push({ axis: ax, sg, len });
+        cur = { ...cur, [ax]: r3(cur[ax] + sg * len) };
+      };
+      if (startA) add(startA.ax, startA.sg, stub);
+      [[ax1, L1], [ax2, L2]].forEach(([ax, L]) => {
+        const rem = L - cur[ax];
+        if (Math.abs(rem) > 1e-4) add(ax, Math.sign(rem), Math.abs(rem));
+      });
+      const ax3 = all.filter((q) => q !== ax1 && q !== ax2)[0];
+      const orders = [[ax1, ax2, ax3], [ax2, ax1, ax3], [ax1, ax3, ax2], [ax2, ax3, ax1]];
+      orders.forEach((seq) => {
+        const mv = base.slice();
+        let c = { ...cur };
+        seq.forEach((ax) => {
+          const rem = T[ax] - c[ax];
+          if (Math.abs(rem) < eps) return;
+          mv.push({ axis: ax, sg: Math.sign(rem), len: Math.abs(rem) });
+          c = { ...c, [ax]: T[ax] };
+        });
+        if (tail) mv.push({ ...tail });
+        pushRoute(mv, bias);
+      });
+    };
+    for (let round = 0; round < 3; round += 1) {
+      const pool0 = ranked();
+      const top = pool0[0];
+      if (!top) break;
+      // 아직 충돌이 남은 후보들의 장애물을 모은다. 1순위가 이미 뚫려 있어도 **다른 후보가 걸린
+      //  장애물**의 우회 높이·방향을 한 번 더 넓게 본다 — 그러면 짧고 깔끔한 우회로가 뒤늦게
+      //  나와도 후보에 올라 점수로 고를 수 있다 (v124).
+      const src = (top.colCount ? pool0.slice(0, 4) : pool0.filter((c) => c.colCount).slice(0, 4));
+      if (!src.length) break;
       const blk = [];
       const seenIds = new Set();
-      ranked().slice(0, 3).forEach((c) => {
+      src.forEach((c) => {
         (c.colHits || []).forEach((h) => {
           if (!seenIds.has(h.id)) { seenIds.add(h.id); blk.push(h); }
         });
       });
       let added = 0;
+      // 두 단 우회 재료 — 이번 라운드에 걸린 장애물들의 위(+Y) 윗면과 x·z 옆면
+      const yLevels = [];
+      const hLevels = [];
+      blk.forEach((h) => {
+        if (!h.box) return;
+        const yL = r3(h.box.max.y + 0.01);
+        if (yL > 0.02 && !yLevels.includes(yL)) yLevels.push(yL);
+        ['x', 'z'].forEach((ax) => {
+          [-1, 1].forEach((sg) => {
+            const L = r3((sg > 0 ? h.box.max[ax] : h.box.min[ax]) + sg * 0.01);
+            const lo = Math.min(A[ax], B[ax]), hi = Math.max(A[ax], B[ax]);
+            if (sg > 0 ? L <= lo + 1e-4 : L >= hi - 1e-4) return;
+            if (!hLevels.some((q) => q.ax === ax && Math.abs(q.L - L) < 1e-4)) hLevels.push({ ax, L });
+          });
+        });
+      });
+      let ladderCount = 0;
+      yLevels.forEach((Ly) => {
+        hLevels.forEach(({ ax: axH, L: Lh }) => {
+          if (ladderCount >= 32) return;
+          const key = `L:${axH}:${Lh.toFixed(3)}:y:${Ly.toFixed(3)}`;
+          if (triedLevels.has(key)) return;
+          triedLevels.add(key);
+          ladderCount += 1;
+          const before = out.length;
+          emitLadder(axH, Lh, 'y', Ly, B, null, 0.15);
+          if (preOk) emitLadder(axH, Lh, 'y', Ly, Bpre, { axis: endA.ax, sg: endA.sg, len: entryLen }, 0.15);
+          if (out.length > before) added += out.length - before;
+        });
+      });
       blk.forEach((h) => {
         if (!h.box) return;
         all.forEach((ax) => {
@@ -5867,63 +5940,120 @@ class App {
     return out;
   }
 
-  // 후보 경로의 직관 구간(runs)이 기존 배관·장비와 겹치는지 잰다.
-  //  · 출발점 A·도착점 B 주변(엘보·플랜지가 맞물리는 반경)은 접속 부위라 제외한다.
+  // 후보 경로가 기존 배관·장비와 겹치는지 잰다.
+  //  · v124 — 엘보 자리를 비운 직관 구간(runs)만 재던 것을 **경로 전체(points)** 로 넓혀, 우회로가
+  //    꺾이는 자리에 서는 **엘보 모서리**까지 장애물과 겹치지 않는지 본다 (사용자 제보: 우회로의
+  //    엘보가 뒤쪽 검은 배관·은색 엘보에 겹쳐 박혔다 — runs 는 꺾임마다 엘보 face(80A 114mm)만큼
+  //    비워 두므로 정작 엘보가 앉는 자리는 아무도 재지 않았다).
+  //  · 출발점 A·도착점 B 주변은 **그 자리에 실제로 맞물려 연결되는 대상(배관·부속)** 만 빼고 검사한다.
+  //    예전에는 반경(약 230mm) 안의 장애물을 통째로 빼 버려, 접속구 바로 옆을 지나가는 다른 배관을
+  //    그대로 관통하는 길이 '충돌 0'으로 뽑혔다.
   //  · 반환: { count: 걸린 장애물 수, overlap: 겹친 길이 합(m), hits: [{ id, kind, name, box, overlap }] }
-  routeCollision(runs, bore, A, B, obstacles) {
+  //  · extra: { points } — 경로 꼭짓점 전체(없으면 예전처럼 runs 만 검사한다).
+  routeCollision(runs, bore, A, B, obstacles, extra) {
+    const ex = extra || {};
     const newBore = BORES[bore] ? bore : this.cmdBore;
     const newMat = MATERIALS[this.cmdMaterial] || MATERIALS.carbon;
     const newR = boreOd(newBore) / 2 + (newMat.jacket || 0);
     const margin = 0.05;
     const face = elbowDims('elbow', newBore).face;
     const zone = Math.max(face, 0.05) + newR + margin + 0.02;
-    const zones = [{ c: A, r: zone }, { c: B, r: zone }];
-    const segs = [];
-    (runs || []).forEach((r) => {
-      if (!r || !r[0] || !r[1]) return;
-      outsideZones(r[0], r[1], zones).forEach((s) => {
-        if (Math.hypot(s[1].x - s[0].x, s[1].y - s[0].y, s[1].z - s[0].z) > 0.01) segs.push(s);
+    const zones = [A, B];
+    const zoneOf = (p) => {
+      let k = -1;
+      zones.forEach((z, i) => {
+        if (!z) return;
+        if (Math.hypot(p.x - z.x, p.y - z.y, p.z - z.z) <= zone) k = i;
+      });
+      return k;
+    };
+    // 접속부에서 뺄 대상 — 접속구에 **닿아 있는** 배관·부속만. (지나가는 배관은 닿지 않으므로 검사한다)
+    const tol = 0.03;
+    const touch = (ob, p) => {
+      if (!ob || !p) return false;
+      if (ob.kind === 'pipe') {
+        for (let i = 0; i < ob.segs.length; i += 1) {
+          if (segSegDist(p, p, ob.segs[i][0], ob.segs[i][1]) <= ob.r + tol) return true;
+        }
+        return false;
+      }
+      return Math.sqrt(pointBoxDist2(p, ob.box.min, ob.box.max)) <= tol;
+    };
+    const exemptA = new Set();
+    const exemptB = new Set();
+    obstacles.forEach((ob) => {
+      if (touch(ob, A)) exemptA.add(ob.id);
+      if (touch(ob, B)) exemptB.add(ob.id);
+    });
+    // 엘보·티·밸브·레듀샤 끝에서 잇기 시작하면 그 부속의 **다른 쪽 접속구에 물린 배관·부속**도
+    //  접속부의 일부다 — 새 엘보가 그 바로 옆에 서므로 오탐으로 우회로를 만들지 않게 함께 뺀다.
+    this.state.equipment.forEach((e) => {
+      const ports = [];
+      equipPorts(e).forEach((n) => { if (n && n.tip) ports.push(n.tip); });
+      equipConnectFaces(e).forEach((n) => { if (n && n.tip) ports.push(n.tip); });
+      if (!ports.length) return;
+      const dist = (c, q) => Math.hypot(q.x - c.x, q.y - c.y, q.z - c.z);
+      const dA = A ? Math.min(...ports.map((q) => dist(A, q))) : Infinity;
+      const dB = B ? Math.min(...ports.map((q) => dist(B, q))) : Infinity;
+      if (dA > tol && dB > tol) return;
+      const set = dA <= tol ? exemptA : exemptB;
+      ports.forEach((q) => {
+        obstacles.forEach((ob) => { if (touch(ob, q)) set.add(ob.id); });
       });
     });
+    // 검사할 선분 — 경로 전체(꺾임 모서리까지). points 가 없으면 예전처럼 직관 구간만 쓴다.
+    const path = (ex.points || []).filter((q) => q && Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z));
+    const segs = [];
+    if (path.length >= 2) {
+      for (let i = 1; i < path.length; i += 1) {
+        const a = path[i - 1], b = path[i];
+        if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) > 0.002) segs.push([a, b]);
+      }
+    } else {
+      (runs || []).forEach((r) => {
+        if (!r || !r[0] || !r[1]) return;
+        if (Math.hypot(r[1].x - r[0].x, r[1].y - r[0].y, r[1].z - r[0].z) > 0.01) segs.push([r[0], r[1]]);
+      });
+    }
     if (!segs.length) return { count: 0, overlap: 0, hits: [] };
-    const hitMap = new Map();
-    const overlapOf = (seg, inside, thr) => {
-      const len = Math.hypot(seg[1].x - seg[0].x, seg[1].y - seg[0].y, seg[1].z - seg[0].z);
-      const n = Math.max(4, Math.min(80, Math.ceil(len / 0.02)));
-      let k = 0;
+    // 선분마다 20mm 간격으로 점을 찍는다 — 그 점이 출발·도착 접속부 반경 안이면 그 끝의 접속 대상만 뺀다.
+    const probes = [];
+    segs.forEach((s) => {
+      const len = Math.hypot(s[1].x - s[0].x, s[1].y - s[0].y, s[1].z - s[0].z);
+      const n = Math.max(4, Math.min(150, Math.ceil(len / 0.02)));
       for (let i = 0; i <= n; i += 1) {
         const u = i / n;
         const p = {
-          x: seg[0].x + (seg[1].x - seg[0].x) * u,
-          y: seg[0].y + (seg[1].y - seg[0].y) * u,
-          z: seg[0].z + (seg[1].z - seg[0].z) * u,
+          x: s[0].x + (s[1].x - s[0].x) * u,
+          y: s[0].y + (s[1].y - s[0].y) * u,
+          z: s[0].z + (s[1].z - s[0].z) * u,
         };
-        if (inside(p)) k += 1;
+        const k = zoneOf(p);
+        probes.push({ p, len: len / (n + 1), skip: k === 0 ? exemptA : (k === 1 ? exemptB : null) });
       }
-      return len * k / (n + 1);
-    };
+    });
+    const hitMap = new Map();
     obstacles.forEach((ob) => {
       const thr = (ob.kind === 'pipe' ? ob.r : 0) + newR + margin;
       let hit = false;
       let overlap = 0;
-      segs.forEach((s) => {
-        const a = s[0], b = s[1];
-        // 빠른 상자 걸러내기 — 부풀린 장애물 상자와 선분 상자가 안 만나면 멀리 있다.
-        if (Math.max(a.x, b.x) < ob.box.min.x || Math.min(a.x, b.x) > ob.box.max.x) return;
-        if (Math.max(a.y, b.y) < ob.box.min.y || Math.min(a.y, b.y) > ob.box.max.y) return;
-        if (Math.max(a.z, b.z) < ob.box.min.z || Math.min(a.z, b.z) > ob.box.max.z) return;
+      probes.forEach((pr) => {
+        if (pr.skip && pr.skip.has(ob.id)) return;
+        const p = pr.p;
+        // 빠른 상자 걸러내기 — 장애물 상자는 이미 (반지름+여유)만큼 부풀려 두었다.
+        if (p.x < ob.box.min.x || p.x > ob.box.max.x) return;
+        if (p.y < ob.box.min.y || p.y > ob.box.max.y) return;
+        if (p.z < ob.box.min.z || p.z > ob.box.max.z) return;
+        let d = Infinity;
         if (ob.kind === 'pipe') {
           for (let i = 0; i < ob.segs.length; i += 1) {
-            const c = ob.segs[i][0], d = ob.segs[i][1];
-            if (segSegDist(a, b, c, d) < thr - 1e-4) {
-              hit = true;
-              overlap += overlapOf(s, (p) => segSegDist(p, p, c, d) < thr, thr);
-            }
+            const q = segSegDist(p, p, ob.segs[i][0], ob.segs[i][1]);
+            if (q < d) d = q;
           }
-        } else if (segBoxDist(a, b, ob.box.min, ob.box.max) < thr - 1e-4) {
-          hit = true;
-          overlap += overlapOf(s, (p) => Math.sqrt(pointBoxDist2(p, ob.box.min, ob.box.max)) < thr, thr);
+        } else {
+          d = Math.sqrt(pointBoxDist2(p, ob.box.min, ob.box.max));
         }
+        if (d < thr - 1e-4) { hit = true; overlap += pr.len; }
       });
       if (hit) hitMap.set(ob.id, { id: ob.id, kind: ob.kind, name: ob.name, box: ob.box, overlap });
     });
@@ -5931,18 +6061,62 @@ class App {
     return { count: hits.length, overlap: hits.reduce((s, h) => s + h.overlap, 0), hits };
   }
 
-  // 커서 자리 근처(접속 끝·몸통)에 있는 색 지정 배관의 색 — 없으면 null.
+  // 부속(엘보·45°엘보·티·밸브·레듀샤·플랜지 …)에 **사용자가 입힌** 라인 색 — 기본 재질색이면 null.
+  //  · 부속 spec.color 는 EQUIP_TYPES 기본색(은색·회색)으로 늘 채워져 있어, 그대로 이어받으면
+  //    색 없는 라인이 은색으로 변한다. 기본색과 다를 때만 '색 지정'으로 본다.
+  equipLineColor(e) {
+    if (!e) return null;
+    const c = String(e.color || '').toLowerCase();
+    if (!/^#[0-9a-f]{6}$/.test(c)) return null;
+    const base = String((EQUIP_TYPES[e.type] || {}).color || '').toLowerCase();
+    if (base && c === base) return null;
+    return c;
+  }
+
+  // 커서 자리 근처(접속 끝·몸통)에 있는 색 지정 배관·부속의 색 — 없으면 null.
+  //  v124 — 부속(엘보·45°엘보·티·밸브·레듀샤·플랜지 …) 끝에서 잇기·이어 그리기를 시작해도 색을 잇는다.
+  //   · 예전에는 this.state.pipes 중심선 50mm 안만 보아, **파란 엘보 끝**에서 시작하면(면까지 114mm)
+  //     색을 못 찾아 새 배관이 기본 재질색으로 그려졌다(사용자 제보).
+  //   · 이제 ⓐ 그 부속에 색이 입혀 있으면 그 색, ⓑ 아니면 그 부속의 **다른 쪽 접속구에 물린 배관**의 색.
   pipeColorNear(p, tol) {
     const t = tol == null ? 0.05 : tol;
     let best = null;
+    const take = (color, d) => { if (color && (!best || d < best.d)) best = { d, color }; };
+    const d3 = (q) => Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z);
+    const d3to = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
     this.state.pipes.forEach((pl) => {
       if (!pl.color) return;
       const pts = pl.points || [];
       if (!pts.length) return;
       for (let i = 1; i < pts.length; i += 1) {
         const d = segSegDist(p, p, pts[i - 1], pts[i]);
-        if (d <= t && (!best || d < best.d)) best = { d, color: pl.color };
+        if (d <= t) take(pl.color, d);
       }
+    });
+    // 부속 — 커서가 그 부속의 접속구(용접 접합면·플랜지 면·노즐)에 닿아 있으면 부속도 본다.
+    const boreRef = BORES[this.cmdBore] ? this.cmdBore : '50A';
+    const attach = Math.max(elbowDims('elbow', boreRef).face, t);   // 다른 쪽 면에 물린 배관까지
+    this.state.equipment.forEach((e) => {
+      const ports = [];
+      equipPorts(e).forEach((n) => { if (n && n.tip) ports.push(n.tip); });
+      equipConnectFaces(e).forEach((n) => { if (n && n.tip) ports.push(n.tip); });
+      if (!ports.length) return;
+      let dPort = Infinity;
+      ports.forEach((q) => { dPort = Math.min(dPort, d3(q)); });
+      if (dPort > t + 1e-3) return;                // 이 부속 끝에 커서가 서 있지 않다
+      const own = this.equipLineColor(e);
+      if (own) { take(own, dPort); return; }
+      // 부속에 색이 없을 때 — 그 부속의 접속구에 **물려 있는** 색 배관의 색을 이어받는다
+      //  (지나가는 배관이 아니라 끝이 접속구에 닿아 있는 배관만 — 먼 배관 색을 끌어오지 않게)
+      ports.forEach((q) => {
+        this.state.pipes.forEach((pl) => {
+          if (!pl.color) return;
+          const pts = pl.points || [];
+          if (pts.length < 2) return;
+          const dEnd = Math.min(d3to(pts[0], q), d3to(pts[pts.length - 1], q));
+          if (dEnd <= Math.max(attach, 0.05)) take(pl.color, dEnd + dPort);
+        });
+      });
     });
     return best ? best.color : null;
   }
