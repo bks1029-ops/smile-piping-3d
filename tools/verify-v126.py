@@ -288,6 +288,30 @@ SCENE_REDUCER = r"""
 }
 """
 
+# ── 씬 ⑦: 사용자 캡처 그대로 — 단조(50A) 게이트밸브 + 커서 관경은 80A ─────
+SCENE_FORGED = r"""
+() => {
+  const a = window.__app, S = a.__store;
+  a.cancelLinkRoute(); a.__clear();
+  // 사용자 캡처(2026-12-16 10:09 · 캡처 34471): 수직관 위 **단조 50A 게이트밸브**, 그 위로 80A 배관.
+  const gv = S.makeEquipment('valve', { name: 'GV-50A-단조', x: 0, y: 0.6, z: 0, bore: '50A', axis: 'y', conn: 'forged' });
+  const below = S.makePipe({ name: 'BELOW-50A', bore: '50A', material: 'carbon',
+    points: [{ x: 0, y: 0.0, z: 0 }, { x: 0, y: 0.4, z: 0 }] });
+  const dst = S.makePipe({ name: 'UP-80A', bore: '80A', material: 'carbon',
+    points: [{ x: 1.3, y: 1.7, z: 0 }, { x: 0.5, y: 1.7, z: 0 }] });
+  a.state.equipment.push(gv); a.state.pipes.push(below, dst);
+  a.rebuild();
+  const faces = S.equipConnectFaces(gv);
+  const out = faces.find((f) => f.nid === 'faceB') || faces[faces.length - 1];
+  a.setCmdBore('80A');                    // 커서 관경은 80A 로 남아 있는 상태
+  a.setCmdCursor({ ...out.tip }, true);
+  a.__look(0.8, 1.4, 2.3, 0.5, 1.1, 0);
+  a.setLinkMode(true);
+  return { A: { ...out.tip }, B: { x: 0.5, y: 1.7, z: 0 },
+           faces: faces.map((f) => ({ nid: f.nid, tip: f.tip, bore: f.bore || null, hasBore: !!f.bore })) };
+}
+"""
+
 # ── 씬 ⑥: 회귀 — 색 이어받기(파란 50A 배관 끝 → 80A 배관) + 부속 도장 재질 ─────
 SCENE_REGRESS = r"""
 () => {
@@ -505,6 +529,28 @@ def case_reducer(page):
           and all(x == '50A' for x in c.get('elbowBores', [])), json.dumps({'p': c.get('pipeBores'), 'e': c.get('elbowBores')}, ensure_ascii=False))
 
 
+def case_forged(page):
+    print('\n# ⑦ 사용자 캡처 그대로 — 단조 50A 게이트밸브(커서 관경은 80A)')
+    s = page.evaluate(SCENE_FORGED)
+    page.wait_for_timeout(200)
+    print('  단조 밸브 접합면:', json.dumps(s['faces'], ensure_ascii=False))
+    page.evaluate("(p) => window.__app.__tap(p)", s['B'])
+    page.wait_for_timeout(300)
+    r = page.evaluate("() => window.__app.__route()")
+    shot(page, 'v126-10-forged-preview')
+    check('단조 밸브도 그 부속 관경(50A)이 출발 관경', r.get('bore') == '50A',
+          json.dumps({'bore': r.get('bore'), 'from': r.get('boreFrom'), 'to': r.get('boreTo')}, ensure_ascii=False))
+    c = page.evaluate("() => window.__app.__commit()")
+    page.wait_for_timeout(250)
+    check('단조 밸브 위 배관·엘보가 50A (캡처의 80A 재현 안 됨)', all(x == '50A' for x in c.get('pipeBores', []))
+          and all(x == '50A' for x in c.get('elbowBores', [])), json.dumps({'p': c.get('pipeBores'), 'e': c.get('elbowBores')}, ensure_ascii=False))
+    rad = page.evaluate("(id) => window.__app.__pipeRadius(id)", c['pipeIds'][0]) if c.get('pipeIds') else None
+    check('밸브 바로 위 원통 반지름 = 50A 외경', rad is not None and abs(rad - 0.03025) < 0.006, str(rad))
+    page.evaluate("() => { const a = window.__app; a.__look(0.9, 1.0, 1.15, 0.35, 0.95, 0); }")
+    page.wait_for_timeout(250)
+    shot(page, 'v126-11-forged-closeup')
+
+
 def case_regress(page):
     print('\n# ⑦ 회귀 — 색 이어받기 · 장애물 회피 · 부속 도장 재질')
     s = page.evaluate(SCENE_REGRESS)
@@ -599,6 +645,7 @@ def main():
         case_pipe_departure(page)
         case_same_bore(page)
         case_reducer(page)
+        case_forged(page)
         case_regress(page)
         real = [e for e in errs if 'releasePointerCapture' not in e]
         check('데스크톱 콘솔 오류 0', len(real) == 0, str(real[:3]))
