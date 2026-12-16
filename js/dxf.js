@@ -8,8 +8,8 @@
 import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
-  pumpTypeOf,
-} from './store.js?v=126';
+  pumpTypeOf, hxBody,
+} from './store.js?v=127';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -714,7 +714,7 @@ function planCloseGaps(sh, pts, rw, targets, sel, p3) {
     });
     if (!best) return;
     pipeWalls(sh, q, best.t, rw, sel);
-    sh.l(LAYERS.PIPE_C, q, best.t, { dash: [0.22, 0.14], sel, thin: true });
+    sh.l(LAYERS.PIPE_C, q, best.t, { dash: [0.30, 0.20], sel, thin: true });
   });
 }
 
@@ -982,7 +982,8 @@ function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets, fa
   // v1.0.21 — 엘보에 물린 끝은 접합면 자리로 정확히 자른다(관통·엇갈림 방지)
   // v122 — 3D 좌표(pts3)를 같이 넘긴다: 화면에서만 가까운 엉뚱한 엘보로 끝을 끌어당기지 않게
   const drawn = trimPipeEndsToFaces(pts, facesEl, blockers2D, { p3: pts3 });
-  sh.p(LAYERS.PIPE_C, drawn, { dash: [0.22, 0.14], sel });
+  // v127 — 아주 짧은 구간(25cm 미만)의 중심선은 점선 몇 토막만 남아 밀집 구간을 지저분하게 만든다: 벽선만.
+  if (planLen >= 0.25) sh.p(LAYERS.PIPE_C, drawn, { dash: [0.30, 0.20], sel, thin: true });
   sh.p(layerW, offsetPolyline(drawn, r), { sel });
   sh.p(layerW, offsetPolyline(drawn, -r), { sel });
 
@@ -1200,10 +1201,294 @@ function isoBox(sh, ring, y0, y1, view, sel, opt) {
   const lo = ring.map(([x, z]) => projectPoint({ x, y: y0, z }, view));
   const hi = ring.map(([x, z]) => projectPoint({ x, y: y1, z }, view));
   sh.p(lay, lo, { closed: true, sel, thin: !!o.thin });
-  sh.p(lay, hi, { closed: true, sel, thick: 2 });
+  sh.p(lay, hi, { closed: true, sel, ...(o.topThin ? { thin: true } : { thick: 2 }) });
   const n = ring.length;
   const step = n <= 4 ? 1 : Math.round(n / 4);
   for (let i = 0; i < n; i += step) sh.l(lay, lo[i], hi[i], { thin: true, sel });
+}
+
+// ── v127 2D 등각(대각) 장비 선화 도우미 ─────────────────────────────────────
+//  사용자 지적(2026-12-17): "펌프랑 열교환기 모양 못알아보겠다" — 예전에는 단순 상자(isoBox) 2~3개뿐이라
+//  등각 2D 에서 무슨 장비인지 읽히지 않았다. 이제 3D build* 와 같은 치수(로컬 좌표)로 부품을 하나씩 그린다.
+
+/** 로컬 좌표(장비 축) → 월드 3D. 3D 빌더의 g.scale(sx,sy,sz) 와 같은 배율을 곱한다. */
+function isoLocalMap(e, pb, sx, sy, sz) {
+  const y0 = e.y || 0;
+  return (lx, ly, lz) => ({
+    x: e.x + pb.ax[0] * lx * sx + pb.az[0] * lz * sz,
+    y: y0 + ly * sy,
+    z: e.z + pb.ax[1] * lx * sx + pb.az[1] * lz * sz,
+  });
+}
+
+/** 로컬 좌표 원기둥 — 두 끝 원(투영 타원) + 실루엣 모선 2줄 */
+function isoCylLocal(sh, W, view, a, b, r, sel, opt) {
+  const o = opt || {};
+  const lay = LAYERS.EQUIP;
+  const ax = b[0] - a[0], ay = b[1] - a[1], az = b[2] - a[2];
+  const la = Math.hypot(ax, ay, az) || 1;
+  const lx = ax / la, ly = ay / la, lz = az / la;
+  let u, v;
+  if (Math.abs(lx) > 0.9) { u = [0, 1, 0]; v = [0, 0, 1]; }
+  else if (Math.abs(ly) > 0.9) { u = [1, 0, 0]; v = [0, 0, 1]; }
+  else { u = [1, 0, 0]; v = [0, 1, 0]; }
+  const n = o.seg || 14;
+  const ringAt = (P) => {
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      const th = (i / n) * Math.PI * 2;
+      const cu = Math.cos(th) * r, sv = Math.sin(th) * r;
+      out.push(projectPoint(W(P[0] + u[0] * cu + v[0] * sv, P[1] + u[1] * cu + v[1] * sv, P[2] + u[2] * cu + v[2] * sv), view));
+    }
+    return out;
+  };
+  const r0 = ringAt(a), r1 = ringAt(b);
+  sh.p(lay, r0, { closed: true, thin: true, sel });
+  sh.p(lay, r1, { closed: true, sel, ...(o.endThick ? { thick: 2 } : (o.endThin ? { thin: true } : {})) });
+  const c0 = projectPoint(W(a[0], a[1], a[2]), view);
+  const c1 = projectPoint(W(b[0], b[1], b[2]), view);
+  const ex = c1[0] - c0[0], ey = c1[1] - c0[1];
+  const el = Math.hypot(ex, ey);
+  if (el > 0.004) {
+    const px = -ey / el, py = ex / el;
+    const pick = (ring, c) => {
+      let iM = 0, im = 0, vM = -Infinity, vm = Infinity;
+      ring.forEach((q, i) => {
+        const dd = (q[0] - c[0]) * px + (q[1] - c[1]) * py;
+        if (dd > vM) { vM = dd; iM = i; }
+        if (dd < vm) { vm = dd; im = i; }
+      });
+      return [iM, im];
+    };
+    const [aM, am] = pick(r0, c0);
+    const [bM, bm] = pick(r1, c1);
+    sh.l(lay, r0[aM], r1[bM], { sel });
+    sh.l(lay, r0[am], r1[bm], { sel });
+  }
+}
+
+/** 로컬 좌표 원(고리) — 축에 수직인 원 하나 (모터 냉각핀·플랜지 링·단별 링) */
+function isoRingLocal(sh, W, view, kind, c3, r, sel, opt) {
+  const o = opt || {};
+  const lay = LAYERS.EQUIP;
+  const n = o.seg || 16;
+  const pts = [];
+  for (let i = 0; i < n; i += 1) {
+    const th = (i / n) * Math.PI * 2;
+    const ca = Math.cos(th) * r, sa = Math.sin(th) * r;
+    let q;
+    if (kind === 'x') q = W(c3[0], c3[1] + ca, c3[2] + sa);
+    else if (kind === 'y') q = W(c3[0] + ca, c3[1], c3[2] + sa);
+    else q = W(c3[0] + ca, c3[1] + sa, c3[2]);
+    pts.push(projectPoint(q, view));
+  }
+  sh.p(lay, pts, { closed: true, thin: !o.thick, sel, ...(o.thick ? { thick: 2 } : {}) });
+}
+
+/**
+ * 2D 등각 장비 — 종류별 실루엣 선화.
+ *  로컬 좌표는 builders.js 의 3D build*(spec) 와 같다(스케일 sx·sy·sz 를 곱해 월드로).
+ *  그린 것이 있으면 true, 이 함수가 다루지 않는 종류면 false.
+ */
+function isoEquipDetailed(sh, e, sel, view, pb) {
+  const w = Math.max(0.1, e.w || 0.4), d = Math.max(0.1, e.d || 0.4), ht = Math.max(0.1, e.h || 0.4);
+  const lay = LAYERS.EQUIP;
+  const mkBox = (W, x0, x1, yy0, yy1, z0, z1) => {
+    const rg = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([lx, lz]) => {
+      const q = W(lx, yy0, lz); return [q.x, q.z];
+    });
+    isoBox(sh, rg, W(0, yy0, 0).y, W(0, yy1, 0).y, view, sel, { topThin: true });
+  };
+  const mkLine = (W, a, b, opt) => sh.l(lay,
+    projectPoint(W(a[0], a[1], a[2]), view), projectPoint(W(b[0], b[1], b[2]), view),
+    Object.assign({ sel }, opt || {}));
+  const mkCyl = (W, a, b, r, opt) => isoCylLocal(sh, W, view, a, b, r, sel, opt);
+  const mkRing = (W, kind, c3, r, opt) => isoRingLocal(sh, W, view, kind, c3, r, sel, opt);
+
+  // ── 펌프: 횡형 엔드석션 (KSB 에타놈형) ─────────────────────────────────
+  if (e.type === 'pump' && pumpTypeOf(e) === 'horizontal') {
+    const sx = w / 1.15, sy = ht / 0.85, sz = d / 0.6;
+    const W = isoLocalMap(e, pb, sx, sy, sz);
+    // ① 공용 베이스 프레임 + 채널 날개 · 가로 보강 리브 · 앙카판
+    mkBox(W, -0.56, 1.06, 0, 0.10, -0.23, 0.23);
+    [-0.175, 0.175].forEach((zz) => mkLine(W, [-0.54, 0.10, zz], [1.04, 0.10, zz], { thin: true }));
+    [-0.44, 0.25, 0.95].forEach((xx) => mkLine(W, [xx, 0.10, -0.22], [xx, 0.10, 0.22], { thin: true }));
+    // ② 볼류트 케이싱(앞 -X) + 앞 뚜껑 링 + 흡입 보스 + 토출 목·플랜지
+    mkCyl(W, [-0.39, 0.40, 0], [-0.13, 0.40, 0], 0.24, { endThick: true, seg: 16 });
+    mkCyl(W, [-0.415, 0.40, 0], [-0.38, 0.40, 0], 0.255, { endThin: true, seg: 16 });
+    mkCyl(W, [-0.475, 0.40, 0], [-0.40, 0.40, 0], 0.15, { endThin: true, seg: 14 });
+    mkCyl(W, [-0.26, 0.62, 0], [-0.26, 0.745, 0], 0.10, { endThin: true, seg: 14 });
+    mkRing(W, 'y', [-0.26, 0.745, 0], 0.105, { seg: 14 });
+    mkBox(W, -0.39, -0.13, 0.10, 0.22, -0.15, 0.15);
+    // ③ 베어링 브래킷 · 축 · 커플링 가드
+    mkCyl(W, [-0.155, 0.40, 0], [0.045, 0.40, 0], 0.095, { seg: 14 });
+    mkCyl(W, [0.045, 0.40, 0], [0.16, 0.40, 0], 0.032, { endThin: true, seg: 10 });
+    mkBox(W, 0.09, 0.29, 0.305, 0.495, -0.10, 0.10);
+    // ④ 뒤쪽 수평 모터 — 몸통 + 냉각 핀 + 팬 커버 + 단자함 + 모터 발
+    mkCyl(W, [0.315, 0.48, 0], [0.365, 0.48, 0], 0.17, { endThin: true, seg: 16 });
+    mkCyl(W, [0.365, 0.48, 0], [0.885, 0.48, 0], 0.165, { endThick: true, seg: 16 });
+    [0.45, 0.54, 0.63, 0.72, 0.81].forEach((xx) => mkRing(W, 'x', [xx, 0.48, 0], 0.172, { seg: 16 }));
+    mkCyl(W, [0.885, 0.48, 0], [0.945, 0.48, 0], 0.158, { endThin: true, seg: 16 });
+    mkCyl(W, [0.945, 0.48, 0], [0.968, 0.48, 0], 0.10, { endThin: true, seg: 12 });
+    mkBox(W, 0.50, 0.70, 0.645, 0.765, -0.08, 0.08);          // 단자함
+    mkBox(W, 0.52, 0.68, 0.765, 0.778, -0.06, 0.06);
+    mkBox(W, 0.26, 0.36, 0.10, 0.26, -0.09, 0.09);            // 모터 발
+    mkBox(W, 0.86, 0.96, 0.10, 0.26, -0.09, 0.09);
+    return true;
+  }
+
+  // ── 펌프: 입형 인라인(다단 슬리브 + 상부 모터) ─────────────────────────
+  if (e.type === 'pump' && pumpTypeOf(e) === 'vertical') {
+    const sx = w / 0.44, sy = ht / 1.12, sz = d / 0.44;
+    const W = isoLocalMap(e, pb, sx, sy, sz);
+    // ① 바닥 발판 · ② 하부 주물 헤드 + 좌우 노즐 보스
+    mkBox(W, -0.15, 0.15, 0, 0.028, -0.15, 0.15);
+    mkCyl(W, [0, 0.03, 0], [0, 0.21, 0], 0.11, { endThin: true, seg: 16 });
+    mkRing(W, 'y', [0, 0.195, 0], 0.115, { seg: 16 });
+    mkCyl(W, [-0.145, 0.17, 0], [-0.045, 0.17, 0], 0.072, { endThin: true, seg: 12 });
+    mkCyl(W, [0.045, 0.17, 0], [0.145, 0.17, 0], 0.072, { endThin: true, seg: 12 });
+    // ③ 스테인리스 다단 슬리브 + 단별 링 + 타이로드
+    mkCyl(W, [0, 0.21, 0], [0, 0.60, 0], 0.088, { seg: 16 });
+    [0.30, 0.40, 0.50].forEach((yy) => mkRing(W, 'y', [0, yy, 0], 0.092, { seg: 16 }));
+    [45, 135, 225, 315].forEach((deg) => {
+      const a = (deg * Math.PI) / 180;
+      mkLine(W, [Math.cos(a) * 0.094, 0.21, Math.sin(a) * 0.094],
+        [Math.cos(a) * 0.094, 0.60, Math.sin(a) * 0.094], { thin: true });
+    });
+    // ④ 모터 스툴 · 커플링 · ⑤ 상부 모터(냉각 핀 · 팬 카울 · 단자함)
+    mkCyl(W, [0, 0.60, 0], [0, 0.675, 0], 0.075, { endThin: true, seg: 14 });
+    mkCyl(W, [0, 0.64, 0], [0, 0.70, 0], 0.032, { endThin: true, seg: 10 });
+    mkCyl(W, [0, 0.705, 0], [0, 1.065, 0], 0.098, { endThick: true, seg: 16 });
+    [0.75, 0.80, 0.85, 0.90, 0.95, 1.00].forEach((yy) => mkRing(W, 'y', [0, yy, 0], 0.102, { seg: 16 }));
+    mkCyl(W, [0, 1.065, 0], [0, 1.11, 0], 0.102, { endThin: true, seg: 16 });
+    mkCyl(W, [0, 1.11, 0], [0, 1.14, 0], 0.062, { endThin: true, seg: 12 });
+    mkBox(W, -0.0425, 0.0425, 0.845, 0.92, 0.082, 0.142);
+    return true;
+  }
+
+  // ── 펌프: 기존 측면 모터 ────────────────────────────────────────────────
+  if (e.type === 'pump') {
+    const sx = w / 1.15, sy = ht / 0.85, sz = d / 0.6;
+    const W = isoLocalMap(e, pb, sx, sy, sz);
+    mkBox(W, -0.52, 0.56, 0, 0.10, -0.25, 0.25);
+    [-0.25, 0.25].forEach((zz) => mkLine(W, [-0.50, 0.10, zz], [0.54, 0.10, zz], { thin: true }));
+    mkCyl(W, [0.12, 0.42, -0.15], [0.12, 0.42, 0.15], 0.24, { endThick: true, seg: 16 });        // 볼류트(축 Z)
+    mkCyl(W, [0.12, 0.42, 0.145], [0.12, 0.42, 0.195], 0.26, { endThin: true, seg: 16 });        // 앞 뚜껑 링
+    mkBox(W, -0.01, 0.25, 0.10, 0.30, -0.13, 0.13);                                              // 펌프 지지대
+    mkCyl(W, [0.26, 0.42, 0], [0.48, 0.42, 0], 0.09, { endThin: true, seg: 14 });                 // 베어링 브래킷
+    mkCyl(W, [0.43, 0.42, 0], [0.61, 0.42, 0], 0.075, { endThin: true, seg: 12 });                // 커플링 가드
+    mkCyl(W, [0.58, 0.42, 0], [0.62, 0.42, 0], 0.19, { endThin: true, seg: 16 });                 // 모터 앞 플랜지
+    mkCyl(W, [0.60, 0.42, 0], [1.00, 0.42, 0], 0.165, { endThick: true, seg: 16 });               // 모터 몸통
+    [0.68, 0.76, 0.84, 0.92].forEach((xx) => mkRing(W, 'x', [xx, 0.42, 0], 0.172, { seg: 16 }));   // 냉각 핀
+    mkCyl(W, [0.985, 0.42, 0], [1.055, 0.42, 0], 0.152, { endThin: true, seg: 16 });              // 뒤 팬 커버
+    mkBox(W, 0.71, 0.89, 0.54, 0.66, -0.08, 0.08);                                               // 단자함
+    mkBox(W, 0.655, 0.705, 0.20, 0.32, -0.15, 0.15);
+    mkBox(W, 0.905, 0.955, 0.20, 0.32, -0.15, 0.15);
+    return true;
+  }
+
+  // ── 입형 인라인 펌프(vpump) ────────────────────────────────────────────
+  if (e.type === 'vpump') {
+    const sx = w / 0.42, sy = ht / 0.85, sz = d / 0.42;
+    const W = isoLocalMap(e, pb, sx, sy, sz);
+    mkBox(W, -0.25, 0.25, 0, 0.04, -0.25, 0.25);
+    mkBox(W, -0.17, 0.17, 0.04, 0.10, -0.17, 0.17);
+    mkCyl(W, [0, 0.10, 0], [0, 0.132, 0], 0.155, { endThin: true, seg: 16 });      // 아래 플랜지
+    mkCyl(W, [0, 0.132, 0], [0, 0.18, 0], 0.10, { endThin: true, seg: 14 });
+    mkCyl(W, [0, 0.18, 0], [0, 0.38, 0], 0.15, { endThick: true, seg: 16 });       // 볼류트
+    mkRing(W, 'y', [0, 0.28, 0], 0.152, { seg: 16 });
+    mkCyl(W, [0, 0.38, 0], [0, 0.412, 0], 0.155, { endThin: true, seg: 16 });      // 위 플랜지
+    mkCyl(W, [0, 0.412, 0], [0, 0.50, 0], 0.11, { endThin: true, seg: 14 });       // 모터 브래킷
+    mkCyl(W, [0, 0.50, 0], [0, 0.75, 0], 0.115, { endThick: true, seg: 16 });      // 모터
+    [0.53, 0.561, 0.592, 0.623, 0.654, 0.685, 0.716].forEach((yy) => mkRing(W, 'y', [0, yy, 0], 0.121, { seg: 16 }));
+    mkCyl(W, [0, 0.75, 0], [0, 0.785, 0], 0.10, { endThin: true, seg: 14 });       // 상단 캡
+    mkBox(W, -0.07, 0.05, 0.60, 0.70, 0.085, 0.165);                               // 단자함
+    return true;
+  }
+
+  // ── 입형 다단 부스터 펌프(mpump) ───────────────────────────────────────
+  if (e.type === 'mpump') {
+    const sx = w / 0.62, sy = ht / 1.15, sz = d / 0.52;
+    const W = isoLocalMap(e, pb, sx, sy, sz);
+    // ① 받침 프레임 — 각관 다리 4 + 위 사각 링 + 발판
+    mkBox(W, -0.28, 0.28, 0.20, 0.24, -0.23, 0.23);
+    [[-0.26, -0.21], [0.26, -0.21], [-0.26, 0.21], [0.26, 0.21]].forEach(([xx, zz]) => {
+      mkLine(W, [xx, 0, zz], [xx, 0.20, zz], { thin: true });
+      mkLine(W, [xx - 0.05, 0.006, zz - 0.05], [xx + 0.05, 0.006, zz - 0.05], { thin: true });
+      mkLine(W, [xx + 0.05, 0.006, zz - 0.05], [xx + 0.05, 0.006, zz + 0.05], { thin: true });
+      mkLine(W, [xx + 0.05, 0.006, zz + 0.05], [xx - 0.05, 0.006, zz + 0.05], { thin: true });
+      mkLine(W, [xx - 0.05, 0.006, zz + 0.05], [xx - 0.05, 0.006, zz - 0.05], { thin: true });
+    });
+    mkBox(W, -0.12, 0.12, 0.24, 0.272, -0.12, 0.12);                                      // 펌프 받침 판
+    // ② 다단 스테이지 + 단별 링 + 타이로드
+    mkCyl(W, [0, 0.272, 0], [0, 0.38, 0], 0.105, { endThin: true, seg: 16 });
+    mkCyl(W, [0, 0.375, 0], [0, 0.635, 0], 0.095, { endThin: true, seg: 16 });
+    [0.40, 0.45, 0.50, 0.55, 0.60].forEach((yy) => mkRing(W, 'y', [0, yy, 0], 0.101, { seg: 16 }));
+    [45, 135, 225, 315].forEach((deg) => {
+      const a = (deg * Math.PI) / 180;
+      mkLine(W, [Math.cos(a) * 0.108, 0.31, Math.sin(a) * 0.108],
+        [Math.cos(a) * 0.108, 0.615, Math.sin(a) * 0.108], { thin: true });
+    });
+    mkCyl(W, [0, 0.61, 0], [0, 0.665, 0], 0.10, { endThin: true, seg: 16 });
+    // ③ 커플링 브래킷 · 모터(냉각 핀) · 팬 카울 · 단자함
+    mkCyl(W, [0, 0.665, 0], [0, 0.72, 0], 0.075, { endThin: true, seg: 14 });
+    mkCyl(W, [0, 0.72, 0], [0, 1.08, 0], 0.095, { endThick: true, seg: 16 });
+    [0.76, 0.80, 0.84, 0.88, 0.92, 0.96, 1.00, 1.04].forEach((yy) => mkRing(W, 'y', [0, yy, 0], 0.099, { seg: 16 }));
+    mkCyl(W, [0, 1.08, 0], [0, 1.14, 0], 0.088, { endThin: true, seg: 14 });
+    mkCyl(W, [0, 1.14, 0], [0, 1.165, 0], 0.07, { endThin: true, seg: 12 });
+    mkBox(W, -0.05, 0.05, 0.82, 0.90, 0.075, 0.145);
+    return true;
+  }
+
+  // ── 열교환기: 판형 열교환기 실루엣 ─────────────────────────────────────
+  //  앞뒤 두꺼운 고정/이동 프레임 판 + 그 사이 촘촘한 전열판 + 상·하 가이드 바 + 받침 발.
+  if (e.type === 'hx') {
+    const B = hxBody(e);
+    const xL = -w / 2, xR = w / 2;
+    const zf = d / 2;
+    const yB = Math.max(0.08, Math.min(B.leg * 0.45, 0.30));   // 프레임 판 아래 = 받침 발 높이
+    const yT = Math.max(yB + 0.4, B.leg + B.dia);              // 프레임 판 위
+    const W = isoLocalMap(e, pb, 1, 1, 1);
+    const tF = Math.max(0.05, Math.min(0.16, w * 0.034));      // 고정 프레임 두께
+    const tM = tF * 0.72;                                      // 이동 프레임 두께
+    // ① 받침 발(앞뒤 4개) + 바닥 스키드
+    [-1, 1].forEach((sx2) => {
+      const xa = sx2 < 0 ? xL - 0.02 : xR - tM - 0.02;
+      const xb = sx2 < 0 ? xL + tF + 0.02 : xR + 0.02;
+      [-1, 1].forEach((sz2) => {
+        mkBox(W, xa, xb, 0, yB, sz2 * zf * 0.62, sz2 * (zf + 0.05));
+      });
+    });
+    [-0.36, 0.36].forEach((k) => mkBox(W, xL - 0.02, xR + 0.02, 0, 0.05, d * k - 0.035, d * k + 0.035));
+    // ② 고정 프레임 판(왼쪽) · 이동 프레임 판(오른쪽) — 두꺼운 판
+    mkBox(W, xL, xL + tF, yB, yT, -zf, zf);
+    mkBox(W, xR - tM, xR, yB, yT, -zf, zf);
+    // ③ 그 사이 전열판 여러 장 — 앞면에 촘촘한 세로 판 윤곽 + 가운데 세로 주름(지그재그)
+    const x0 = xL + tF + 0.05, x1 = xR - tM - 0.05;
+    const nP = 9;
+    const dz = zf * 0.90;
+    const yb = yB + 0.03, yt = yT - 0.03;
+    mkLine(W, [x0, yb, dz], [x1, yb, dz], { thin: true });          // 판 묶음 앞면 아래
+    mkLine(W, [x0, yt, dz], [x1, yt, dz], { thin: true });          // 판 묶음 앞면 위
+    mkLine(W, [x0, yb, dz], [x1, yb, -dz], { thin: true });         // 아래 깊이
+    mkLine(W, [x0, yt, dz], [x1, yt, -dz], { thin: true });         // 위 깊이
+    for (let i = 0; i <= nP; i += 1) {
+      const xx = x0 + ((x1 - x0) * i) / nP;
+      mkLine(W, [xx, yb, dz], [xx, yt, dz], { thin: true });        // 전열판 세로 윤곽
+    }
+    const zz = [];
+    for (let i = 0; i <= nP * 2; i += 1) {
+      const xx = x0 + ((x1 - x0) * i) / (nP * 2);
+      const yy = i % 2 ? yb + (yt - yb) * 0.30 : yb + (yt - yb) * 0.70;
+      zz.push(projectPoint(W(xx, yy, dz), view));
+    }
+    sh.p(lay, zz, { thin: true, sel });                            // 세로 주름(코루게이션)
+    // ④ 상·하 가이드 바
+    mkBox(W, xL + tF * 0.5, xR - tM * 0.5, yT - 0.03, yT + 0.05, -0.045, 0.045);
+    mkBox(W, xL + tF * 0.5, xR - tM * 0.5, yB - 0.04, yB + 0.02, -0.045, 0.045);
+    return true;
+  }
+  return false;
 }
 
 function planBodyIso(sh, occ, e, sel, view) {
@@ -1219,43 +1504,21 @@ function planBodyIso(sh, occ, e, sel, view) {
     sh.l(LAYERS.EQUIP, [p[0], p[1]], [p[0], p[1] - 0.2], { thin: true, sel });
     return;
   }
-  if (t === 'pump') {
-    // 모양별 등각 상자 (v122)
-    const pt = pumpTypeOf(e);
-    if (pt === 'vertical') {
-      const sw = w / 0.44, sd = d / 0.44;
-      isoBox(sh, isoRingPts(e.x, e.z, 0.15 * sw, 0.15 * sd, pb, 0), y0, y0 + ht * 0.17, view, sel);
-      isoBox(sh, isoRingPts(e.x, e.z, 0.09 * sw, 0.09 * sd, pb, 14), y0 + ht * 0.17, y0 + ht, view, sel);
-    } else if (pt === 'horizontal') {
-      const sw = w / 1.15, sd = d / 0.6;
-      const pBase = at(0.25 * sw, 0), pVol = at(-0.26 * sw, 0), pMot = at(0.65 * sw, 0);
-      isoBox(sh, isoRingPts(pBase[0], pBase[1], 0.80 * sw, 0.20 * sd, pb, 0), y0, y0 + ht * 0.12, view, sel);
-      isoBox(sh, isoRingPts(pVol[0], pVol[1], 0.24 * sw, 0.24 * sd, pb, 16), y0 + ht * 0.12, y0 + ht * 0.78, view, sel);
-      isoBox(sh, isoRingPts(pMot[0], pMot[1], 0.31 * sw, 0.17 * sd, pb, 12), y0 + ht * 0.30, y0 + ht * 0.78, view, sel, { thin: true });
+  // v127 — 펌프 5종(횡형·입형·측면·vpump·mpump)과 열교환기는 실제 장비 선화로(단순 상자 대신)
+  const detailed = (t === 'pump' || t === 'vpump' || t === 'mpump' || t === 'hx')
+    && isoEquipDetailed(sh, e, sel, view, pb);
+  if (!detailed) {
+    if (t === 'tank' || t === 'stank') {
+      const r = Math.min(w, d) / 2;
+      isoBox(sh, isoRingPts(e.x, e.z, r, r, pb, 16), y0, y0 + ht, view, sel);
+    } else if (t === 'rtank') {
+      const G = tankDims(e);
+      isoBox(sh, isoRingPts(e.x, e.z, Math.min(G.halfX, w / 2), Math.min(G.halfZ, d / 2), pb, 0), y0, y0 + ht, view, sel);
+    } else if (t === 'header') {
+      isoBox(sh, isoRingPts(e.x, e.z, w / 2, Math.max(d, 0.12) / 2, pb, 0), y0, y0 + ht, view, sel);
     } else {
-      // 베이스 · 볼류트 · 모터를 각각 등각 상자로
-      const sw = w / 1.15, sd = d / 0.6;
-      const p0 = at(0, 0), p1 = at(0.12 * sw, 0), p2 = at(0.8 * sw, 0);
-      isoBox(sh, isoRingPts(p0[0], p0[1], 0.8 * sw, 0.26 * sd, pb, 0), y0, y0 + ht * 0.14, view, sel);
-      isoBox(sh, isoRingPts(p1[0], p1[1], 0.22 * sd, 0.26 * sd, pb, 0), y0 + ht * 0.14, y0 + ht * 0.8, view, sel);
-      isoBox(sh, isoRingPts(p2[0], p2[1], 0.22 * sw, 0.17 * sd, pb, 0), y0 + ht * 0.3, y0 + ht * 0.78, view, sel, { thin: true });
+      isoBox(sh, isoRingPts(e.x, e.z, w / 2, d / 2, pb, 0), y0, y0 + ht, view, sel);
     }
-  } else if (t === 'vpump') {
-    isoBox(sh, isoRingPts(e.x, e.z, 0.25, 0.25, pb, 0), y0, y0 + ht * 0.16, view, sel);
-    isoBox(sh, isoRingPts(e.x, e.z, Math.min(w, d) * 0.36, Math.min(w, d) * 0.36, pb, 16), y0 + ht * 0.16, y0 + ht, view, sel);
-  } else if (t === 'mpump') {
-    isoBox(sh, isoRingPts(e.x, e.z, 0.28 * (w / 0.62), 0.23 * (d / 0.52), pb, 0), y0, y0 + ht * 0.22, view, sel);
-    isoBox(sh, isoRingPts(e.x, e.z, 0.11 * (w / 0.62), 0.11 * (d / 0.52), pb, 14), y0 + ht * 0.22, y0 + ht, view, sel);
-  } else if (t === 'tank' || t === 'stank') {
-    const r = Math.min(w, d) / 2;
-    isoBox(sh, isoRingPts(e.x, e.z, r, r, pb, 16), y0, y0 + ht, view, sel);
-  } else if (t === 'rtank') {
-    const G = tankDims(e);
-    isoBox(sh, isoRingPts(e.x, e.z, Math.min(G.halfX, w / 2), Math.min(G.halfZ, d / 2), pb, 0), y0, y0 + ht, view, sel);
-  } else if (t === 'hx' || t === 'header') {
-    isoBox(sh, isoRingPts(e.x, e.z, w / 2, Math.max(d, 0.12) / 2, pb, 0), y0, y0 + ht, view, sel);
-  } else {
-    isoBox(sh, isoRingPts(e.x, e.z, w / 2, d / 2, pb, 0), y0, y0 + ht, view, sel);
   }
   // 노즐 스텁 — 등각에서도 같은 방향으로 짧게
   try {
@@ -1397,7 +1660,7 @@ function planTee(sh, e, cIn, view, sel) {
 
   if (runL > 0.012) {
     // ① 본관 — 중심선 + 이중선. 티 몸통도 배관 벽선 그대로 지나간다(끊김 0)
-    sh.p(LAYERS.PIPE_C, [p0, p1], { dash: [0.22, 0.14], sel });
+    if (runL >= 0.12) sh.p(LAYERS.PIPE_C, [p0, p1], { dash: [0.30, 0.20], sel, thin: true });
     pipeWalls(sh, p0, p1, r1, sel);
   } else {
     // 본관이 화면 밖(수직 라이저) — 단면 원만
@@ -1414,7 +1677,7 @@ function planTee(sh, e, cIn, view, sel) {
     const nb = Math.abs(ub[0] * -u[1] + ub[1] * u[0]);     // 분기 방향의 본관 수직 성분
     const d0 = nb > 0.2 ? r1 / nb : r1;
     const st = [c[0] + ub[0] * d0, c[1] + ub[1] * d0];
-    sh.p(LAYERS.PIPE_C, [c, pb], { dash: [0.22, 0.14], sel });
+    if (bl >= 0.12) sh.p(LAYERS.PIPE_C, [c, pb], { dash: [0.30, 0.20], sel, thin: true });
     pipeWalls(sh, st, pb, r2, sel);
   } else if (runL > 0.012) {
     // 화면 밖(수직) 분기 — 본관 벽선은 통과시키고 그 위에 라이저 원(od/2)
@@ -1443,7 +1706,7 @@ function planElbow(sh, e, c, view, od, sel) {
       const p = projectPoint(f.tip, view);
       const R = Math.hypot(p[0] - c[0], p[1] - c[1]);
       if (R < Math.max(0.01, rw * 0.5)) return;
-      sh.p(LAYERS.PIPE_C, [c, p], { dash: [0.22, 0.14], sel });
+      if (R >= 0.12) sh.p(LAYERS.PIPE_C, [c, p], { dash: [0.30, 0.20], sel, thin: true });
       pipeWalls(sh, c, p, rw, sel);
     });
     sh.c(LAYERS.PIPE, c, rw, { sel });
@@ -1527,7 +1790,7 @@ function planElbow(sh, e, c, view, od, sel) {
             //  (예전 `dev < rw*0.3` 은 45° 엘보·작은 관경을 직선으로 뭉개 버렸다 — 사용자 `34143`)
             if (dev < Math.max(0.0015, chord * 0.02)) {
               // 엘보가 화면과 나란히 서서 직선으로 보이는 경우 — 직관과 같이 곧은 이중선
-              sh.p(LAYERS.PIPE_C, [p0, p1], { dash: [0.22, 0.14], sel });
+              if (chord >= 0.12) sh.p(LAYERS.PIPE_C, [p0, p1], { dash: [0.30, 0.20], sel, thin: true });
               pipeWalls(sh, p0, p1, rw, sel);
               return;
             }
@@ -1594,11 +1857,10 @@ function planElbow(sh, e, c, view, od, sel) {
               }
               // 내접 — 투영 반지름이 관 반지름 이하라 안쪽 벽선이 반드시 뒤집힌다
               if (inward && minR <= rw * 1.02) return miter();
-              // v122 — 등각(좌대각·우대각)에서는 호의 투영이 타원으로 눌려, 화면 법선 ±rw 오프셋이
-              //  모서리에서 되돌아 들어가며 **갈고리·꼬임**을 만든다(사용자 `34442`).
-              //  벽 두 점(w0→w1)을 각 다리 벽선 방향으로 연장한 모서리 1점으로 마감한다 —
-              //  앞뒤 직관 벽선과 같은 점에서 만나므로 끊기거나 튀어나오지 않는다.
-              if (isIsoView(view)) return miter();
+              // v127 — 등각(좌대각·우대각)도 호를 따라 부드러운 벽선으로 그린다.
+              //  예전(v122)에는 등각에서 곧바로 miter() 로 가, 타원 호(중심선) 안에 뾰족한 V자 벽선이 겹쳐
+              //  "중복 호"처럼 뭉개졌다(사용자 2026-12-17 첫 캡처). 아래의 역행 점 제거·자기 교차 검사로
+              //  꼬이면 그때만 miter 로 돌아간다.
               const raw = [];
               for (let i = 0; i < nPts; i += 1) {
                 const [tx, ty] = dirAt(i);
@@ -1635,7 +1897,7 @@ function planElbow(sh, e, c, view, od, sel) {
               }
               return ok ? keep : miter();
             };
-            sh.p(LAYERS.PIPE_C, cPts, { dash: [0.22, 0.14], sel });
+            if (plen >= 0.12) sh.p(LAYERS.PIPE_C, cPts, { dash: [0.30, 0.20], sel, thin: true });
             sh.p(LAYERS.PIPE, off(1), { sel });
             sh.p(LAYERS.PIPE, off(-1), { sel });
             return;
@@ -1671,8 +1933,10 @@ function bridgeFittingPlan(sh, e, c, A, ext, view, sel, rw) {
     const fw = odOf(f.bore || e.bore || e.bore1 || '100A') / 2;
     const sg = s < 0 ? -1 : 1;
     const a = [c[0] + A[0] * ext * sg, c[1] + A[1] * ext * sg];
+    // v127 — 심볼 가장자리 ↔ 접합면 틈은 **벽선만** 잇는다(중심선 조각이 밸브 기호 위를 가로질러
+    //  뭉개지던 것 제거). 아주 짧은 틈(2cm 미만)은 선을 더 얹지 않는다.
+    if (Math.hypot(p[0] - a[0], p[1] - a[1]) < 0.02) return;
     pipeWalls(sh, a, p, fw, sel);
-    sh.l(LAYERS.PIPE_C, a, p, { dash: [0.22, 0.14], sel, thin: true });
   });
 }
 
@@ -1700,8 +1964,9 @@ function planFitting(sh, occ, e, sel, view, segs2d, opt) {
   const bore = e.bore1 || e.bore || '100A';
   const od = odOf(bore);
   // 도면 심볼은 실치수(면간거리)와 무관하게 작게 — CAD 심볼처럼
-  const L = Math.max(0.05, Math.min((e.w || 0.2) / 2, 0.115));
-  const W = Math.max(0.025, Math.min((e.d || od) / 2, 0.065));
+  // v127 — 큰 관경(150A 이상)에서 배관 이중선(±od/2)보다 기호가 작아 묻히던 것을 키웠다.
+  const L = Math.max(0.05, Math.min((e.w || 0.2) / 2, 0.13));
+  const W = Math.max(0.03, Math.min(Math.max((e.d || od) / 2, od * 0.85), 0.11));
   const lay = LAYERS.FITTING;
   // 심볼이 유로 축으로 뻗는 반길이 — 접합면(±w/2)보다 짧으면 그 틈을 선으로 잇는다.
   const ext = pidFittingExtent(e, L, W, t);
@@ -2112,10 +2377,11 @@ export function buildPid(state, opt) {
   });
 
   // ── ② 장비 · 부속 기호 ─────────────────────────────────────────────────
-  // 장비 발자국도 글자 금지 구역으로 먼저 잡는다 — 치수 숫자가 장비 도형을 가로지르지 않게
+  // 장비 도형 자리도 글자 금지 구역으로 먼저 잡는다 — 치수 숫자가 장비 도형을 가로지르지 않게
+  // (v127 — 심볼 중심을 몸통 가운데 pidMid3 로 옮겼다: 예전에는 바닥 원점이라 우대각에서 어긋났다)
   eqs.forEach((e) => {
     if (!e || isFittingType(e.type)) return;
-    const c = P(e);
+    const c = P(pidMid3(e));
     const sx = view === 'side' ? Math.max(0.1, e.d || 0.4) : Math.max(0.1, e.w || 0.4);
     const sy = view === 'top' ? Math.max(0.1, e.d || 0.4) : Math.max(0.1, e.h || 0.4);
     const sc = isIsoView(view) ? 1.15 : 1;
@@ -2125,14 +2391,31 @@ export function buildPid(state, opt) {
     });
   });
 
+  // v127 — 배관이 실제로 물린 노즐만 연결선을 그린다(안 물린 기본 노즐이 막대기처럼 튀어나오지 않게)
+  const endTips = [];
+  pipes.forEach((pl) => {
+    const q = (pl.points || []).filter((pt) => pt && Number.isFinite(pt.x));
+    if (q.length >= 2) endTips.push(q[0], q[q.length - 1]);
+  });
+  const nozzleUsed = (n) => !!n && !!n.tip && endTips.some((q) => dist3(n.tip, q) <= 0.16);
+  // v127 — 장비마다 짧은 태그(P-101 · E-101 …)를 붙인다. 이름에 태그가 없으면 종류별 번호(101~).
+  const tagSeq = new Map();
   eqs.forEach((e) => {
     if (!e) return;
     const sel = e.id === o.selId;
-    if (isFittingType(e.type)) pidFittingSym(sh, occ, e, sel, segs2d, view, pipeEnds, joins.done);
-    else pidBodySym(sh, occ, e, sel, view);
+    if (isFittingType(e.type)) {
+      pidFittingSym(sh, occ, e, sel, segs2d, view, pipeEnds, joins.done);
+    } else {
+      let tag = '';
+      if (e.type !== 'support') {
+        tagSeq.set(e.type, (tagSeq.get(e.type) || 100) + 1);
+        tag = pidTagOf(e, tagSeq);
+      }
+      pidBodySym(sh, occ, e, sel, view, tag, nozzleUsed);
+    }
     sh.item({
       kind: 'equipment', id: e.id,
-      p: P(e),
+      p: P(pidMid3(e)),
       r: Math.max(0.16, Math.hypot((e.w || 0.3) / 2, (e.d || 0.3) / 2)),
     });
   });
@@ -2156,79 +2439,320 @@ export function buildPid(state, opt) {
   return { prims: sh.prims, items: sh.items, bounds: sh.bounds(), mode: 'pid', view };
 }
 
-/**
- * 장비 기호 — 얇은 외곽선 + 내부 기호. 자리·크기·회전은 2D 평면(3D)과 같다.
- *  · v106 — **펌프(pump·vpump·mpump)** 는 방향이 어긋나지 않도록 2D 평면과 같은 코드로 그린다.
- *    (예전 P&ID는 볼류트에서 로컬 -Z로 '토출선'을 따로 그려 3D의 흡입(+Z)·토출(위)과 달랐다.)
- *  · 정면·측면·대각 보기에서는 2D 평면과 같은 입면·등각 상자 기호를 쓴다.
- */
-function pidBodySym(sh, occ, e, sel, view) {
-  const v = normView(view);
+// ── v127 P&ID 장비 표준 심볼 ─────────────────────────────────────────────────
+//  사용자 지적(2026-12-17): "2d랑 p&id는 이게 최선이야?" · "펌프랑 열교환기 모양 못알아보겠다"
+//   · 예전 pidBodySym 은 `if (v !== 'top' || pumpLike) planBody(...)` 로 넘어가, P&ID 우대각·정면·측면에서
+//     3D 와이어프레임 상자(isoBox)를 그대로 그렸고, 평면에서도 펌프는 3D 발자국 그림을 썼다.
+//   · 이제 **어느 뷰에서도 같은 계통도 기호**만 그린다 — 원심펌프(원 + 토출 삼각형 + 받침선),
+//     열교환기(쉘 윤곽 + 지그재그 코일 + 양끝 관판), 탱크·사각탱크·헤더·제어반(표준 기호) + 짧은 태그(P-101·E-101…).
+//   · 노즐은 실제 배관 끝점(노즐 tip) 자리까지 배관 선으로 이어 심볼과 배관이 자연스럽게 붙는다.
+const PID_TAG_H = 0.082;
+
+/** P&ID 심볼 중심(3D) — 장비 몸통 가운데(평면에서는 모델 원점과 같다) */
+function pidMid3(e) {
   const t = e.type;
-  const pumpLike = (t === 'pump' || t === 'vpump' || t === 'mpump');
-  if (v !== 'top' || pumpLike) {          // 2D 평면과 **같은 그림** — 방향·회전 100% 일치
-    planBody(sh, occ, e, sel, v);
-    return;
+  const w = Math.max(0.1, e.w || 0.4), h = Math.max(0.1, e.h || 0.4);
+  const y0 = e.y || 0;
+  if (t === 'pump') {
+    const pt = pumpTypeOf(e);
+    const sx = w / 1.15, sy = h / 0.85;
+    if (pt === 'vertical') return { x: e.x, y: y0 + h * 0.30, z: e.z };
+    if (pt === 'horizontal') return { x: e.x - 0.26 * sx, y: y0 + 0.40 * sy, z: e.z };
+    return { x: e.x + 0.12 * sx, y: y0 + 0.42 * sy, z: e.z };
   }
-  const lay = LAYERS.EQUIP;
-  const w = Math.max(0.1, e.w || 0.4);
-  const d = Math.max(0.1, e.d || 0.4);
-  const rb = planBasisOf(e);
-  const c = pidP(e);
-  const at = (lx, lz) => [c[0] + rb.ax[0] * lx + rb.az[0] * lz, c[1] + rb.ax[1] * lx + rb.az[1] * lz];
-  const rect = (x0, z0, x1, z1, op) => sh.p(lay, [at(x0, z0), at(x1, z0), at(x1, z1), at(x0, z1)],
-    { closed: true, thin: true, sel, ...(op || {}) });
-
-  if (t === 'tank' || t === 'stank') {
-    const r = Math.min(w, d) / 2;
-    sh.c(lay, c, r, { sel });
-    sh.c(lay, at(-r * 0.4, -r * 0.4), Math.max(0.04, r * 0.2), { thin: true, sel });   // 맨홀
-    if (t === 'stank') {          // 대형 저장탱크 — 지지다리 표시
-      [-1, 1].forEach((sx) => [-1, 1].forEach((sz) => {
-        sh.l(lay, at(sx * r * 0.70, sz * r * 0.70), at(sx * r * 0.90, sz * r * 0.90), { thin: true, sel });
-      }));
-    }
-  } else if (t === 'rtank') {
-    const hx = w / 2, hz = d / 2;
-    const inw = Math.min(hx, hz) * 0.09;
-    rect(-hx, -hz, hx, hz);
-    rect(-hx + inw, -hz + inw, hx - inw, hz - inw, { thin: true });
-    sh.c(lay, at(hx * 0.5, -hz * 0.5), Math.max(0.05, Math.min(hx, hz) * 0.16), { thin: true, sel });  // 맨홀
-  } else if (t === 'hx') {
-    rect(-w / 2, -d / 2, w / 2, d / 2);
-    const zig = [];
-    const n = 8;
-    for (let i = 0; i <= n; i += 1) {
-      zig.push(at(-w / 2 + (w * i) / n, (i % 2 ? 1 : -1) * d * 0.22));
-    }
-    sh.p(lay, zig, { thin: true, sel });                                       // 지그재그 코일
-    const tp = Math.min(0.08, w * 0.06);
-    sh.l(lay, at(-w / 2 + tp, -d / 2), at(-w / 2 + tp, d / 2), { thin: true, sel });   // 관판
-    sh.l(lay, at(w / 2 - tp, -d / 2), at(w / 2 - tp, d / 2), { thin: true, sel });
-  } else if (t === 'header') {
-    const hz = Math.max(d, 0.14) / 2;
-    rect(-w / 2, -hz, w / 2, hz);
-  } else if (t === 'panel') {
-    rect(-w / 2, -d / 2, w / 2, d / 2);
-    sh.l(lay, at(0, -d / 2), at(0, d / 2), { thin: true, sel });
-  } else if (t === 'support') {
-    sh.l(lay, [c[0] - 0.12, c[1]], [c[0] + 0.12, c[1]], { thin: true, sel });
-    sh.l(lay, [c[0], c[1] - 0.1], [c[0], c[1] + 0.1], { thin: true, sel });
-  } else {
-    sh.c(lay, c, Math.max(0.1, Math.min(w, d) / 2), { sel });
+  if (t === 'vpump') return { x: e.x, y: y0 + h * 0.36, z: e.z };
+  if (t === 'mpump') return { x: e.x, y: y0 + h * 0.40, z: e.z };
+  if (t === 'hx') {
+    let cy = h * 0.5;
+    try { cy = hxBody(e).cy; } catch (err) { cy = h * 0.5; }
+    return { x: e.x, y: y0 + cy, z: e.z };
   }
+  return { x: e.x, y: y0 + h * 0.5, z: e.z };
+}
 
-  // 노즐 — 배관이 물리는 자리(평면도와 같은 자리). 위·아래 노즐은 점으로.
+/** P&ID 심볼의 2D 축 — 평면에서는 장비 자세(planBasisOf), 나머지 뷰에서는 화면 축 그대로 */
+function pidSymBasis(e, v) {
+  if (v === 'top') return planBasisOf(e);
+  return { ax: [1, 0], az: [0, 1] };
+}
+
+/** 원형 심볼 경계 → 노즐 끝(tip) 연결. tip 이 심볼 밖일 때만 경계점을 돌려준다 */
+function circleEdgeFn(c, R) {
+  return (tip) => {
+    const dx = tip[0] - c[0], dy = tip[1] - c[1];
+    const dd = Math.hypot(dx, dy);
+    if (dd <= R + 0.010) return null;
+    return [c[0] + (dx / dd) * R, c[1] + (dy / dd) * R];
+  };
+}
+
+/** 사각(회전 가능) 심볼 경계 → 노즐 끝(tip) 연결 */
+function rectEdgeFn(c, hw, hh, basis) {
+  const { ax, az } = basis;
+  return (tip) => {
+    const dx = tip[0] - c[0], dy = tip[1] - c[1];
+    const a = dx * ax[0] + dy * ax[1], b = dx * az[0] + dy * az[1];
+    const m = Math.max(Math.abs(a) / hw, Math.abs(b) / hh);
+    if (!(m > 1.02)) return null;
+    const aa = a / m, bb = b / m;
+    return [c[0] + ax[0] * aa + az[0] * bb, c[1] + ax[1] * aa + az[1] * bb];
+  };
+}
+
+/** 노즐 연결선 — 심볼 경계에서 실제 노즐 끝(배관이 시작·끝나는 자리)까지 배관 선으로 */
+function pidSymConnect(sh, e, edge, view, usedFn) {
   try {
     (equipNozzles(e) || []).forEach((n) => {
       if (!n || !n.tip) return;
-      const tip = [n.tip.x, n.tip.z];
-      const ax = n.axis ? [n.axis.x, n.axis.z] : [0, 0];
-      const L = Math.hypot(ax[0], ax[1]);
-      if (L < 0.2) sh.c(lay, tip, 0.028, { thin: true, sel });
-      else sh.l(lay, [tip[0] - (ax[0] / L) * 0.12, tip[1] - (ax[1] / L) * 0.12], tip, { thin: true, sel });
+      if (usedFn && !usedFn(n)) return;          // 배관이 물리지 않은 노즐은 표시하지 않는다
+      const tip = projectPoint(n.tip, view);
+      if (!Number.isFinite(tip[0]) || !Number.isFinite(tip[1])) return;
+      const q = edge && edge(tip);
+      if (!q) return;
+      if (Math.hypot(tip[0] - q[0], tip[1] - q[1]) < 0.012) return;
+      sh.l(LAYERS.PIPE, q, tip, {});
+      // 노즐 끝 플랜지 — 배관 방향에 수직인 짧은 틱
+      const ax = n.axis ? projectPoint(n.axis, view) : null;
+      if (ax) {
+        const al = Math.hypot(ax[0], ax[1]);
+        if (al > 0.2) {
+          const ux = ax[0] / al, uy = ax[1] / al;
+          const fw = Math.max(0.024, Math.min(0.06, (n.r || 0.03) * 1.35));
+          sh.l(LAYERS.EQUIP, [tip[0] - uy * fw, tip[1] + ux * fw], [tip[0] + uy * fw, tip[1] - ux * fw], { thin: true });
+        }
+      }
     });
   } catch (err) { /* 노즐 계산 실패는 무시 */ }
+}
+
+/** 짧은 태그(P-101 · E-101 …) — 심볼 옆에 겹치지 않게 놓는다 */
+function pidTagAt(sh, occ, c, tag, al, opt) {
+  if (!tag) return;
+  const o = opt || {};
+  const h = o.h || PID_TAG_H;
+  const cands = [
+    [0, 0], [0, h * 1.7], [0, -h * 1.7], [0, h * 3.4], [0, -h * 3.4],
+    [h * 1.2, 0], [-h * 1.2, 0], [0, h * 5.1], [0, -h * 5.1],
+  ];
+  const ok = putText(sh, occ, LAYERS.TEXT, c, tag, h, { al, sel: o.sel, cands });
+  if (!ok) sh.t(LAYERS.TEXT, c, tag, h, { al, sel: o.sel });
+}
+
+/**
+ * 장비 기호 — **어느 뷰(평면·정면·측면·좌/우대각)에서도 같은 P&ID 표준 계통도 심볼**.
+ *  · 펌프류: 원 + 내부 토출 삼각형 + 하단 베이스 받침선 (+ 축 방향 보조 표기: 횡형 ─ · 입형 │ · 다단 ═)
+ *  · 열교환기: 둥근 쉘 윤곽 + 양끝 관판 + 내부 지그재그 코일
+ *  · 탱크·사각탱크·헤더·제어반: 표준 기호, 모두 짧은 태그.
+ */
+function pidBodySym(sh, occ, e, sel, view, tag, usedFn) {
+  const v = normView(view);
+  const t = e.type;
+  const lay = LAYERS.EQUIP;
+  const w = Math.max(0.1, e.w || 0.4), d = Math.max(0.1, e.d || 0.4), h = Math.max(0.1, e.h || 0.4);
+  const c = projectPoint(pidMid3(e), v);
+  const basis = pidSymBasis(e, v);
+  const clip = (x) => Math.max(0.15, Math.min(x, 2.2));
+
+  // ── 원심펌프류 (pump · vpump · mpump) ──────────────────────────────────
+  if (t === 'pump' || t === 'vpump' || t === 'mpump') {
+    const pt = t === 'pump' ? pumpTypeOf(e) : t;
+    let R;
+    if (pt === 'horizontal' || pt === 'side') R = clip(0.268 * (w / 1.15));
+    else if (pt === 'vertical') R = clip(0.165 * (w / 0.44));
+    else if (pt === 'vpump') R = clip(0.18 * (w / 0.42));
+    else R = clip(0.165 * (w / 0.62));
+    // 토출 방향 — out 노즐(없으면 위)
+    let u = null;
+    try {
+      const nz = equipNozzles(e) || [];
+      const out = nz.find((n) => n.dir === 'out') || nz[0];
+      if (out && out.tip) {
+        const tp = projectPoint(out.tip, v);
+        const dx = tp[0] - c[0], dy = tp[1] - c[1], dl = Math.hypot(dx, dy);
+        if (dl > R * 0.6) u = [dx / dl, dy / dl];
+      }
+    } catch (err) { u = null; }
+    if (!u) u = [0, -1];
+    const pp = [-u[1], u[0]];
+    // ① 원(케이싱)
+    sh.c(lay, c, R, { sel, thick: 2 });
+    // ② 내부 토출 삼각형 — 토출 방향으로 뻗는 삼각형
+    const apex = [c[0] + u[0] * R * 0.84, c[1] + u[1] * R * 0.84];
+    const b0 = [c[0] + u[0] * R * 0.30 + pp[0] * R * 0.36, c[1] + u[1] * R * 0.30 + pp[1] * R * 0.36];
+    const b1 = [c[0] + u[0] * R * 0.30 - pp[0] * R * 0.36, c[1] + u[1] * R * 0.30 - pp[1] * R * 0.36];
+    sh.p(lay, [b0, apex, b1], { closed: true, thin: true, sel });
+    // ③ 하단 베이스 받침선 + 받침 다리
+    const by = c[1] + R * 1.28;
+    sh.l(lay, [c[0] - R * 1.25, by], [c[0] + R * 1.25, by], { sel, thick: 2 });
+    [-0.55, 0.55].forEach((k) => {
+      const x = c[0] + k * R;
+      const yy = c[1] + Math.sqrt(Math.max(0, 1 - k * k)) * R;
+      sh.l(lay, [x, yy], [x, by], { thin: true, sel });
+    });
+    // ④ 모양 구분 보조 표기 — 축 방향(횡형 ─ · 입형 │ · 다단 ═), 평면의 입형은 중심 허브 원
+    let sh2 = null;
+    if (pt === 'horizontal' || pt === 'side') {
+      let M = null; try { M = equipBasis(e); } catch (err) { M = null; }
+      const v3 = (M && M.length >= 9) ? { x: M[0], y: M[3], z: M[6] } : { x: 1, y: 0, z: 0 };
+      const a = projectPoint(v3, v);
+      const l = Math.hypot(a[0], a[1]);
+      sh2 = l > 0.25 ? [a[0] / l, a[1] / l] : null;
+    } else {
+      const a = projectPoint({ x: 0, y: 1, z: 0 }, v);
+      const l = Math.hypot(a[0], a[1]);
+      sh2 = l > 0.25 ? [a[0] / l, a[1] / l] : null;
+    }
+    if (sh2) {
+      const q = [-sh2[1], sh2[0]];
+      if (pt === 'mpump') {
+        [-0.18, 0.18].forEach((k) => {
+          const o0 = [c[0] + q[0] * R * k, c[1] + q[1] * R * k];
+          sh.l(lay, [o0[0] - sh2[0] * R * 0.42, o0[1] - sh2[1] * R * 0.42],
+            [o0[0] + sh2[0] * R * 0.42, o0[1] + sh2[1] * R * 0.42], { thin: true, sel });
+        });
+      } else {
+        // 토출 반대쪽(원 뒤편)에 짧게 — 토출 삼각형과 겹치지 않게
+        const o0 = [c[0] - u[0] * R * 0.42, c[1] - u[1] * R * 0.42];
+        sh.l(lay, [o0[0] - sh2[0] * R * 0.36, o0[1] - sh2[1] * R * 0.36],
+          [o0[0] + sh2[0] * R * 0.36, o0[1] + sh2[1] * R * 0.36], { thin: true, sel });
+      }
+    } else {
+      sh.c(lay, c, Math.max(0.028, R * 0.15), { thin: true, sel });
+      if (pt === 'mpump' || pt === 'vpump') sh.c(lay, c, Math.max(0.05, R * 0.30), { thin: true, sel });
+    }
+    // ⑤ 노즐 연결 + ⑥ 태그
+    pidSymConnect(sh, e, circleEdgeFn(c, R), v, usedFn);
+    pidTagAt(sh, occ, [c[0] + R * 1.36, c[1] + R * 0.42], tag, 'l', { sel });
+    occ.add({
+      x0: c[0] - R * 1.3, y0: c[1] - R * 1.3, x1: c[0] + R * 1.3, y1: c[1] + R * 1.45, w: R * 2.6, h: R * 2.75,
+    });
+    return;
+  }
+
+  // ── 열교환기 ───────────────────────────────────────────────────────────
+  if (t === 'hx') {
+    const L = Math.max(w * 0.88, 0.8);
+    const Hs = Math.max(Math.min(Math.max(h, d), w * 0.42) * 0.86, 0.3);
+    const hw = L / 2, hh = Hs / 2;
+    const at = (a, b) => [c[0] + basis.ax[0] * a + basis.az[0] * b, c[1] + basis.ax[1] * a + basis.az[1] * b];
+    const rEnd = Math.min(hh, hw * 0.45);
+    // ① 쉘 윤곽 — 양 끝 둥근 캡슐
+    const nA = 8;
+    const shell = [];
+    for (let i = 0; i <= nA; i += 1) {
+      const th = -Math.PI / 2 + (Math.PI * i) / nA;
+      shell.push(at(hw - rEnd + Math.cos(th) * rEnd, Math.sin(th) * rEnd));
+    }
+    for (let i = 0; i <= nA; i += 1) {
+      const th = Math.PI / 2 + (Math.PI * i) / nA;
+      shell.push(at(-hw + rEnd + Math.cos(th) * rEnd, Math.sin(th) * rEnd));
+    }
+    sh.p(lay, shell, { closed: true, sel, thick: 2 });
+    // ② 양끝 관판(채널 경계)
+    const xs = Math.max(0.05, hw - rEnd);
+    sh.l(lay, at(-xs, -hh), at(-xs, hh), { thin: true, sel });
+    sh.l(lay, at(xs, -hh), at(xs, hh), { thin: true, sel });
+    // ③ 내부 지그재그 열교환 코일
+    const zx0 = -xs * 0.86, zx1 = xs * 0.86;
+    if (zx1 - zx0 > 0.12) {
+      const amp = hh * 0.58;
+      const nZ = 10;
+      const zig = [at(-xs, 0)];
+      for (let i = 0; i < nZ; i += 1) {
+        const a = zx0 + ((zx1 - zx0) * (i + 0.5)) / nZ;
+        zig.push(at(a, (i % 2 ? 1 : -1) * amp));
+      }
+      zig.push(at(xs, 0));
+      sh.p(lay, zig, { thin: true, sel });
+    }
+    // ④ 채널 경판 보조 호 — 양끝 반원 살짝 안쪽
+    sh.a(lay, at(-xs, 0), hh * 0.92, 90, 270, { thin: true, sel });
+    sh.a(lay, at(xs, 0), hh * 0.92, -90, 90, { thin: true, sel });
+    // ⑤ 노즐 연결 + ⑥ 태그
+    pidSymConnect(sh, e, rectEdgeFn(c, hw, hh, basis), v, usedFn);
+    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.095], tag, 'c', { sel });
+    const ex = Math.max(hw, hh);
+    occ.add({ x0: c[0] - ex, y0: c[1] - ex, x1: c[0] + ex, y1: c[1] + ex + 0.09, w: ex * 2, h: ex * 2 });
+    return;
+  }
+
+  // ── 원통 탱크 · 대형 저장탱크 ─────────────────────────────────────────
+  if (t === 'tank' || t === 'stank') {
+    const r = Math.max(0.16, Math.min(w, d) / 2);
+    sh.c(lay, c, r, { sel, thick: 2 });
+    if (t === 'stank') sh.c(lay, c, r * 0.84, { thin: true, sel });
+    pidSymConnect(sh, e, circleEdgeFn(c, r), v, usedFn);
+    pidTagAt(sh, occ, [c[0] + r * 0.95, c[1] + r * 0.9], tag, 'l', { sel });
+    occ.add({ x0: c[0] - r, y0: c[1] - r, x1: c[0] + r, y1: c[1] + r, w: r * 2, h: r * 2 });
+    return;
+  }
+
+  // ── 사각 탱크(수조) ─────────────────────────────────────────────────────
+  if (t === 'rtank') {
+    const hw = w / 2, hh = d / 2;
+    const at = (a, b) => [c[0] + basis.ax[0] * a + basis.az[0] * b, c[1] + basis.ax[1] * a + basis.az[1] * b];
+    const rect = (x0, z0, x1, z1, op) => sh.p(lay, [at(x0, z0), at(x1, z0), at(x1, z1), at(x0, z1)],
+      { closed: true, sel, ...(op || {}) });
+    rect(-hw, -hh, hw, hh, { thick: 2 });
+    const inw = Math.min(hw, hh) * 0.10;
+    rect(-hw + inw, -hh + inw, hw - inw, hh - inw, { thin: true });
+    // 맨홀 — 안쪽 모서리 근처 작은 원
+    sh.c(lay, at(hw * 0.55, -hh * 0.55), Math.max(0.04, Math.min(hw, hh) * 0.13), { thin: true, sel });
+    pidSymConnect(sh, e, rectEdgeFn(c, hw, hh, basis), v, usedFn);
+    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.085], tag, 'c', { sel });
+    occ.add({ x0: c[0] - hw, y0: c[1] - hh, x1: c[0] + hw, y1: c[1] + hh + 0.09, w: hw * 2, h: hh * 2 });
+    return;
+  }
+
+  // ── 헤더(분배기) ────────────────────────────────────────────────────────
+  if (t === 'header') {
+    const L = Math.max(w, 0.5), th = Math.max(Math.min(h, d), Math.min(d, 0.4), 0.14);
+    const hw = L / 2, hh = Math.max(0.07, th / 2);
+    const at = (a, b) => [c[0] + basis.ax[0] * a + basis.az[0] * b, c[1] + basis.ax[1] * a + basis.az[1] * b];
+    const rEnd = Math.min(hh, hw * 0.45);
+    const nA = 6;
+    const cap = [];
+    for (let i = 0; i <= nA; i += 1) {
+      const th2 = -Math.PI / 2 + (Math.PI * i) / nA;
+      cap.push(at(hw - rEnd + Math.cos(th2) * rEnd, Math.sin(th2) * rEnd));
+    }
+    for (let i = 0; i <= nA; i += 1) {
+      const th2 = Math.PI / 2 + (Math.PI * i) / nA;
+      cap.push(at(-hw + rEnd + Math.cos(th2) * rEnd, Math.sin(th2) * rEnd));
+    }
+    sh.p(lay, cap, { closed: true, sel, thick: 2 });
+    // 가운데 축선 — 가는 점선 대신 얇은 실선
+    sh.l(lay, at(-hw + rEnd * 0.4, 0), at(hw - rEnd * 0.4, 0), { thin: true, sel });
+    pidSymConnect(sh, e, rectEdgeFn(c, hw, hh, basis), v, usedFn);
+    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.085], tag, 'c', { sel });
+    occ.add({ x0: c[0] - hw, y0: c[1] - hh, x1: c[0] + hw, y1: c[1] + hh + 0.09, w: hw * 2, h: hh * 2 });
+    return;
+  }
+
+  // ── 제어반 ──────────────────────────────────────────────────────────────
+  if (t === 'panel') {
+    const hw = Math.max(w, 0.4) / 2, hh = Math.max(d, 0.25) / 2;
+    const at = (a, b) => [c[0] + basis.ax[0] * a + basis.az[0] * b, c[1] + basis.ax[1] * a + basis.az[1] * b];
+    sh.p(lay, [at(-hw, -hh), at(hw, -hh), at(hw, hh), at(-hw, hh)], { closed: true, sel, thick: 2 });
+    sh.l(lay, at(0, -hh), at(0, hh), { thin: true, sel });
+    pidSymConnect(sh, e, rectEdgeFn(c, hw, hh, basis), v, usedFn);
+    pidTagAt(sh, occ, [c[0], c[1] + hh + 0.085], tag, 'c', { sel });
+    occ.add({ x0: c[0] - hw, y0: c[1] - hh, x1: c[0] + hw, y1: c[1] + hh + 0.09, w: hw * 2, h: hh * 2 });
+    return;
+  }
+
+  if (t === 'support') {
+    sh.l(lay, [c[0] - 0.12, c[1]], [c[0] + 0.12, c[1]], { thin: true, sel });
+    sh.l(lay, [c[0], c[1] - 0.1], [c[0], c[1] + 0.1], { thin: true, sel });
+    return;
+  }
+
+  // 그 밖의 장비 — 원 하나 + 태그
+  const r = Math.max(0.12, Math.min(w, d) / 2);
+  sh.c(lay, c, r, { sel, thick: 2 });
+  pidSymConnect(sh, e, circleEdgeFn(c, r), v, usedFn);
+  pidTagAt(sh, occ, [c[0] + r * 0.95, c[1] + r * 0.9], tag, 'l', { sel });
+  occ.add({ x0: c[0] - r, y0: c[1] - r, x1: c[0] + r, y1: c[1] + r, w: r * 2, h: r * 2 });
 }
 
 /**
