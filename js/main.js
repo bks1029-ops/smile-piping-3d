@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=127';
-import { buildScene } from './builders.js?v=127';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=127';
-import { buildOBJ } from './obj.js?v=127';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=127';
-import { parseCommand, CMD_HELP } from './cmd.js?v=127';
-import { buildDimItems } from './dims.js?v=127';
-import { buildAiImageParts } from './zoom.js?v=127';
-import { TwoD } from './twod.js?v=127';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=127';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=127';
+} from './store.js?v=128';
+import { buildScene } from './builders.js?v=128';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=128';
+import { buildOBJ } from './obj.js?v=128';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=128';
+import { parseCommand, CMD_HELP } from './cmd.js?v=128';
+import { buildDimItems } from './dims.js?v=128';
+import { buildAiImageParts } from './zoom.js?v=128';
+import { TwoD } from './twod.js?v=128';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=128';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=128';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=127';
+import { gateOutput } from './monetize.js?v=128';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -129,6 +129,14 @@ const TANK_NOZ_MERGE = 0.35;            // 같은 벽면의 기존 노즐을 옮
 const INLINE_TYPES = new Set([
   'valve', 'bfly', 'yvalve', 'ball', 'check', 'bellows', 'tee', 'reducer', 'flange',
   'nipple', 'elbow45', 'cap', 'union', 'flow',
+]);
+// v128 — 앞 배관의 도장 색을 그대로 이어받는 부속. 피팅(엘보·티·레듀샤·플랜지·캡·니쁠·유니온…)과
+// 일반 밸브(게이트·볼·체크·안전)는 배관과 같은 라인 색으로 칠해 준다.
+//  · 파란 버터플라이(`bfly`)·빨간 Y 스트레이너(`yvalve`)처럼 **기본색 자체가 뜻을 가진 특수 밸브**와
+//    장비·계기는 건드리지 않는다(색을 덮으면 현장에서 보는 구분이 사라진다).
+const PAINT_INHERIT_TYPES = new Set([
+  'elbow', 'elbow45', 'tee', 'reducer', 'flange', 'cap', 'nipple', 'union', 'bellows',
+  'valve', 'ball', 'check', 'safety_valve',
 ]);
 const ON_FLOOR_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'mpump', 'tank', 'stank', 'rtank', 'panel', 'support']);
 // 새로 놓을 때 카메라가 다가갈 '큰 장비' — 빈 그리드에 놓으면 점처럼 작아 보이는 것들(v92).
@@ -6121,6 +6129,15 @@ class App {
     return best ? best.color : null;
   }
 
+  // 커서 자리에 놓을 부속이 물려받을 **도장 색** — 없으면 null (v128).
+  //  · 커서에 닿은 색 배관·색 부속의 색(pipeColorNear) → 없으면 조금 넓게 한 번 더.
+  //  · 파랑 버터플라이·빨강 Y 스트레이너처럼 기본색이 뜻을 가진 특수 밸브와
+  //    장비·계기는 제 색을 유지한다(색을 덮으면 현장 구분이 사라진다).
+  equipPaintAt(p, type) {
+    if (!p || !type || !PAINT_INHERIT_TYPES.has(type)) return null;
+    return this.pipeColorNear(p, 0.04) || this.pipeColorNear(p, 0.12) || null;
+  }
+
   // 커서 자리(p)에 **물려 있는** 부속·배관의 관경 — 없으면 null (v126).
   //  · 자동 잇기는 출발 쪽 관경을 먼저 따른다. 사용자 2026-12-16: "밸브 50a인데 왜 80a로 그려?"
   //    예전에는 도착 접속구(t.bore)를 먼저 써서, 50A 게이트밸브 끝에서 80A 배관으로 이으면
@@ -7102,6 +7119,45 @@ class App {
     return true;
   }
 
+  // ── 회전한 엘보의 새 출구로 커서·진행 방향을 옮긴다 (v128) ─────────────────
+  // 사용자 제보(2026-12-17 `34595`·`34601`): 90° 엘보를 속성에서 45° 돌린 뒤 `2000`을 치면
+  // 회전된 출구가 아니라 **회전 전 축(←)** 으로 나가거나, 그 자리에서 45° 엘보가 하나 더 붙었다.
+  //  · 원인: 회전은 엘보 몸체만 돌리고 커서(cmdCursor)·lastDirV는 회전 전 출구에 그대로 두었다.
+  //  · 이제 회전 전 커서가 엘보의 접합면(출구 우선)에 닿아 있었으면,
+  //    회전 뒤 커서를 **새 출구 면(tip)** 으로 옮기고 진행 방향을 그 면의 축으로 바꾼다.
+  //    패드에 남아 있던 방향 선택(pending)도 함께 지워, 옛 방향이 끼어들지 않게 한다.
+  elbowFacesFor(spec) {
+    if (!spec || !(spec.type === 'elbow' || spec.type === 'elbow45')) return null;
+    const faces = equipConnectFaces(spec);
+    const a = faces.find((f) => f.nid === 'legA');
+    const b = faces.find((f) => f.nid === 'legB');
+    return {
+      legA: a ? { ...a.tip } : null,
+      legB: b ? { ...b.tip } : null,
+      axisB: b ? { ...b.axis } : null,
+    };
+  }
+
+  syncCursorToElbow(spec, before) {
+    const now = this.elbowFacesFor(spec);
+    if (!now || !now.legB || !now.axisB) return false;
+    const near = (p, q) => !!p && !!q
+      && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) <= 0.14;
+    const wasAt = !before || near(this.cmdCursor, before.legB) || near(this.cmdCursor, before.legA)
+      || near(this.cmdCursor, now.legB);
+    if (!wasAt) return false;
+    this.pending = null;                 // 회전 전에 골라 둔 방향은 버린다 — 새 출구 축을 따른다
+    this.setCmdCursor({ x: now.legB.x, y: now.legB.y, z: now.legB.z }, true);
+    this.lastDirV = { x: now.axisB.x, y: now.axisB.y, z: now.axisB.z };
+    const a = Math.abs(now.axisB.x) >= Math.abs(now.axisB.y) && Math.abs(now.axisB.x) >= Math.abs(now.axisB.z) ? 'x'
+      : (Math.abs(now.axisB.z) >= Math.abs(now.axisB.y) ? 'z' : 'y');
+    this.cmdAxis = a;
+    this.cmdSign = (a === 'x' ? now.axisB.x : a === 'z' ? now.axisB.z : now.axisB.y) < 0 ? -1 : 1;
+    this.cmdRot = this.cmdRotFor(this.cmdAxis, this.cmdSign);
+    this.highlightPad();
+    return true;
+  }
+
   // ── 관경·길이를 바꿀 때 '물려 있는 접합면'을 그 자리에 고정 ─────────────────
   // 사용자 제보(2026-11-25 `31603`): "50a여서 80a로 변경하니까 배관을 잡아먹었어
   // 길이나 크기가 늘어나더라도 연결부를 넘기면 안돼지"
@@ -7436,6 +7492,7 @@ class App {
     const k = key === 'roll' ? 'roll' : (key === 'pitch' ? 'pitch' : 'yaw');
     this.pushUndo('회전 각도 입력');
     const anchor = this.connectionAnchor(spec);
+    const eb = this.elbowFacesFor(spec);        // v128 — 회전 전 엘보 출구 자리
     if (k === 'roll') {
       const next = ((v % 360) + 360) % 360;
       if (next) spec.roll = next; else delete spec.roll;
@@ -7444,10 +7501,11 @@ class App {
       if (next) spec[k] = next; else delete spec[k];
     }
     const kept = this.reseatFitting(spec, anchor);
+    const synced = eb ? this.syncCursorToElbow(spec, eb) : false;
     this.refreshScene();
     this.renderProps();
     this.toast(`회전 — 좌우 ${norm180(spec.yaw)}° · 위아래 ${norm180(spec.pitch)}° · 축 ${handleRotOf(spec)}°`
-      + (kept ? ' · 연결면 유지' : ''));
+      + (kept ? ' · 연결면 유지' : '') + (synced ? ' · 커서는 새 출구로' : ''));
   }
 
   // ── 🎯 엘보 자동 조준 (v114) ─────────────────────────────────────────────
@@ -8433,6 +8491,10 @@ class App {
     if (!sel) return null;
     if (sel.op === 'seg' && sel.axis) return this.padDirV();
     if (sel.op === 'diag') {
+      // v128 — 수평 방향(←·→·앞·뒤)을 골랐으면 **높이를 섞지 않고 바닥면 45°** 로 꺾는다.
+      //  예전에는 언제나 y = ±0.707 을 섞어 반환해, 수평 배관 끝에서 ← + 45° 로 45° 엘보를
+      //  놓으면 왼쪽 45°가 아니라 **위로 들려** 앉았다(사용자 2026-12-17 `34597`).
+      if (sel.axis === 'x' || sel.axis === 'z') return this.horizDiagVec(sel.axis, sel.sign);
       const c = Math.SQRT1_2;
       const h = sel.axis ? this.dirToWorld(sel.axis, sel.sign)
         : (this.cmdAxis !== 'y' ? { axis: this.cmdAxis, sign: this.cmdSign } : this.heading());
@@ -8445,6 +8507,24 @@ class App {
     }
     if (sel.op === 'diagxz') return this.horizDiagVec(sel.axis, sel.sign);
     return null;
+  }
+
+  // 조이스틱에서 고른 방향을 **90° 직각 축 하나**로만 돌려준다 (v128).
+  //  90° 엘보·부속은 대각선 방향을 받으면 꺾임이 90°가 아니게 되므로, 45° 모드에서도
+  //  고른 쪽 수평 축(←·→·앞·뒤) 또는 위·아래만 넘긴다.
+  padAxisPick() {
+    const sel = this.pending;
+    if (!sel) return null;
+    if (sel.op === 'diag' && sel.axis == null) {
+      return { x: 0, y: (sel.vert || 1) < 0 ? -1 : 1, z: 0 };
+    }
+    if (!sel.op || !sel.axis) return null;
+    const w = this.dirToWorld(sel.axis, sel.sign);
+    return {
+      x: w.axis === 'x' ? w.sign : 0,
+      y: w.axis === 'y' ? w.sign : 0,
+      z: w.axis === 'z' ? w.sign : 0,
+    };
   }
 
   // 45° 모드에서 고른 경사 종류(위·아래·수평)에 맞는 꺾임 방향 (v93)
@@ -8871,11 +8951,16 @@ class App {
     // 소켓(니쁠) 노즐에 붙이면 이 부속도 **단조(소켓/나사)** 형으로 단다 (v94) —
     // 플랜지 원판 없이 소켓 보스만. 이어 그리는 배관도 같은 방식을 물려받는다.
     const connMode = (port && port.conn === 'socket') ? 'forged' : this.cmdConn;
+    const paintAt = this.equipPaintAt(cur, type);
     const spec = makeEquipment(type, {
       name: `${t.short}-${100 + same + 1} ${t.label}`,
       x: cur.x, y: cur.y, z: cur.z,
       bore, bore1: bore,
       conn: connMode,
+      // v128 — 색 이어받기: 커서에 닿아 있는 배관(또는 부속)의 도장 색을 새 부속도 입는다.
+      //  예전에는 팔레트로 붙인 엘보가 늘 은색(EQUIP_TYPES 기본색)이라 보라 배관 끝에
+      //  은색 엘보가 앉았다(사용자 2026-12-17 `34593`). 특수 밸브는 제 색을 유지한다.
+      ...(paintAt ? { color: paintAt } : {}),
       ...(elbow ? {} : { dir: [d.x, d.y, d.z] }),
       ...(type === 'nipple' ? { thread: this.cmdNippleThread } : {}),
     });
@@ -8894,13 +8979,12 @@ class App {
       const pick90 = pick && Math.abs(dot) < 0.7 ? pick
         : (pick && sr ? this.perpTurn(d, (pick.x * sr.x + pick.z * sr.z) < 0) : null);
       if (type === 'elbow45') {
-        // 45° — 고른 방향이 있으면 접합면 진행 방향(d)과 그 방향 사이의 45° 대각선이 출구.
-        const base = pick90 || this.turnDirFor(d);
-        const diag = pick90
-          ? { x: d.x + base.x, y: d.y + base.y, z: d.z + base.z }
-          : base;
-        const dl = Math.hypot(diag.x, diag.y, diag.z) || 1;
-        out = { x: r3(diag.x / dl), y: r3(diag.y / dl), z: r3(diag.z / dl) };
+        // v128 — 조이스틱 45° 모드의 방향(수평 대각선 포함)은 **진행 방향에서 정확히 45°** 로 꺾는다.
+        //  · 수평 배관 끝 + ←(45° 켬) → 바닥면 왼쪽 45° · ↑·↓ 를 골랐을 때만 위·아래 45°
+        //  · (예전에는 diag 방향을 90°로 보고 늘 위로 들어 올렸다 — 사용자 `34597`)
+        const pickAny = this.padDirAny();
+        const o45 = this.outward45(d, pickAny || pick || this.diagTurnFor(d));
+        out = o45 || pick90 || this.turnDirFor(d);
       } else {
         out = pick90 || this.turnDirFor(d);
       }
@@ -8958,6 +9042,10 @@ class App {
       : (Math.abs(out.z) >= Math.abs(out.y) ? 'z' : 'y');
     this.cmdSign = (this.cmdAxis === 'x' ? out.x : this.cmdAxis === 'z' ? out.z : out.y) < 0 ? -1 : 1;
     this.cmdRot = this.cmdRotFor(this.cmdAxis, this.cmdSign);
+    // v128 — 엘보가 조이스틱에서 고른 방향을 썼으니 패드 방향 선택을 비운다.
+    //  남겨 두면 이어서 친 `1000`이 45°를 또 꺾어(위로 솟거나) 엘보가 하나 더 붙었다
+    //  (사용자 2026-12-17 `34597`·`34601`). 이제 다음 배관은 엘보 출구 방향으로 곧게 나간다.
+    if (elbow) { this.pending = null; this.highlightPad(); }
     this.lastDirV = { x: out.x, y: out.y, z: out.z };
     // 붙은 부속의 관경을 그대로 다음 배관에 잇는다 (v74 — 예전에는 직접 대입해 표시가 어꿋났다).
     this.setCmdBore(this.aimBoreOf(spec), true);
@@ -9706,8 +9794,8 @@ class App {
           //  · 시작점이 꼭짓점이면 u = 몸통에서 꼭짓점으로 나오는 방향(반대 쪽, dot −1)
           //  예전에는 같은 쪽만 받아서, 배관 '시작점'에서 이어 그릴 때 앞 배관을 못 찾고
           //  엘보를 꼭짓점에 그대로 세워 배관이 엘보 안으로 파고들었다(2026-11-28 `32527`).
-          const dirDot = ux * back.x + uy * back.y + uz * back.z;
-          if (dirDot < 0.9 && dirDot > -0.9) continue;
+          const dirDot = back ? (ux * back.x + uy * back.y + uz * back.z) : 0;
+          if (back && dirDot < 0.9 && dirDot > -0.9) continue;
           return { points, at: c.at, inn: c.inn, len, ux, uy, uz, local, spec, dirDot };
         }
         return null;
@@ -9748,19 +9836,27 @@ class App {
     // `위로 1000`을 치면 허공에 엘보가 붙었다 — 사용자 제보 `빈 시작점에서 1000 입력 시 뜬금없는 엘보`.
     //  · 이번 명령에서 이미 그린 구간(prevDir)은 그대로 쓴다(연속 명령의 정상적인 꺾임).
     //  · 그 밖에는 커서에 배관 끝(prevPipeEnd)이나 장비 접합면(노즐 끝·플랜지 면)이 닿아 있을 때만.
-    const dirAtCursor = () => {
-      const v = this.lastDirV;
-      if (!v) return null;
-      if (prevPipeEnd(cursor, v)) return v;
-      let atPort = false;
+    // 커서에 **실제로 닿아 있는 접합부**(배관 끝·부속 포트)의 바깥 방향 — 없으면 null (v128).
+    //  · 배관 끝: 그 배관이 커서 쪽으로 나아가는 방향(ux·uy·uz) 그대로.
+    //  · 부속 포트: 그 면의 실제 축(n.axis) — 45° 돌린 엘보 출구처럼 회전한 면도 따라간다.
+    //  · 마지막으로 그은 방향(lastDirV)과 상관없이 실제 기하를 먼저 본다.
+    const dirAtPoint = (p, tol) => {
+      const t = tol == null ? 0.025 : tol;
+      const hit = prevPipeEnd(p, null);
+      if (hit) return { x: hit.ux, y: hit.uy, z: hit.uz };
+      let best = null;
       this.state.equipment.forEach((e) => {
-        if (atPort) return;
         equipPorts(e).forEach((n) => {
-          if (Math.hypot(n.tip.x - cursor.x, n.tip.y - cursor.y, n.tip.z - cursor.z) <= 0.025) atPort = true;
+          if (!n || !n.tip || !n.axis) return;
+          const d = Math.hypot(n.tip.x - p.x, n.tip.y - p.y, n.tip.z - p.z);
+          if (d > t) return;
+          if (!best || d < best.d) best = { d, ax: n.axis };
         });
       });
-      return atPort ? v : null;
+      return best ? { x: best.ax.x, y: best.ax.y, z: best.ax.z } : null;
     };
+
+    const dirAtCursor = () => dirAtPoint(cursor);
 
     const putEquip = (type, extra) => {
       const t = EQUIP_TYPES[type];
@@ -9769,12 +9865,24 @@ class App {
       const dv = prevDir || equipDir || dirAtCursor();
       const dir = INLINE_TYPES.has(type) && dv
         ? [r3(dv.x), r3(dv.y), r3(dv.z)] : null;
+      // v128 — **색 이어받기**: 앞 배관(또는 앞 부속)에 칠한 도장 색을 새 부속도 그대로 입는다.
+      //  예전에는 flush()로 만드는 직관에만 pipeColor가 들어가, 보라 배관 끝에 앉은 엘보·티만
+      //  은색으로 그려졌다(사용자 2026-12-17 `34593`·`34599`·`34601` "색을 이어받아야지").
+      //  · 칠한 색이 이미 있으면 그 색 → 이번 명령에서 물려받은 색 → 커서에 닿은 배관·부속의 색.
+      //  · 특수 밸브(파랑 버터플라이·빨강 Y 스트레이너)와 장비·계기는 제 색을 유지한다.
+      const paint = (extra && extra.color)
+        || pipeColor
+        || this.pipeColorNear(cursor, 0.04)
+        || null;
+      const paintOk = !!paint && PAINT_INHERIT_TYPES.has(type);
+      if (paintOk) pipeColor = paint;          // 뒤따르는 직관도 같은 색으로
       // bore — 밸브·피팅은 이 관경의 외경에 비례해 몸체·핸들 크기가 정해진다.
       const spec = makeEquipment(type, {
         name: `${t.short}-${100 + nextEqSeq(type)} ${t.label}`,
         x: cursor.x, y: cursor.y, z: cursor.z, rot,
         bore,
         conn,
+        ...(paintOk ? { color: paint } : {}),
         ...(dir ? { dir } : {}),
         ...(extra || {}),
       });
@@ -9808,6 +9916,9 @@ class App {
     //     몸통이 반대쪽에 있는데도 135°로 재 45° 엘보를 빠뜨렸다 — 2026-11-28 `32527`)
     const cornerJoin = (next, prev) => {
       const seg0 = prevPipeEnd(cursor, prev);
+      // v128 — 꺾임에 앉는 엘보도 앞 배관의 도장 색을 그대로 입는다.
+      // (배관을 face만큼 당겨 자른 뒤에는 배관 끝이 76mm 넘게 떨어져 색을 못 찾는다)
+      if (!pipeColor && seg0 && seg0.spec && seg0.spec.color) pipeColor = seg0.spec.color;
       // 앞 배관 몸통 쪽으로 들어가는 방향 — 엘보 다리는 이 방향으로 뻗는다.
       const into = seg0
         ? { x: -seg0.ux, y: -seg0.uy, z: -seg0.uz }
@@ -10260,7 +10371,11 @@ class App {
           // 엘보 — 커서(직전 배관 끝)에 **입구 면**을 맞추고 꺾임점을 face만큼 앞에 둔다.
           // 예전에는 커서에 꺾임점을 두고 로컬 +X를 진행 방향으로 돌려 세워, 입구가 위를 향해
           // 뒤집힌 채 등이 밸브 위에 얹혔다(2026-11-25 `31597` 캡처).
-          const dv = prevDir || equipDir || this.lastDirV
+          // v128 — dv는 **커서에 실제로 닿아 있는 배관 끝·부속 포트의 방향**을 먼저 본다.
+          //  회전한 엘보 출구처럼 lastDirV(= 마지막으로 그은 방향)와 실제 축이 다를 때
+          //  lastDirV를 쓰면 엘보 입구가 배관 끝에서 떠서 어긋나 붙었다(사용자 `34599`).
+          const atDir = dirAtPoint(cursor);
+          const dv = atDir || prevDir || equipDir || this.lastDirV
             || { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 };
           const dims = elbowDims(eqType, spec.bore || bore);
           // "엘보 왼쪽"처럼 명령에 방향을 함께 썼으면 그 방향으로 꺾는다(v91).
@@ -10269,23 +10384,20 @@ class App {
               const w = this.dirToWorld(op.face.axis, op.face.sign);
               return { x: w.axis === 'x' ? w.sign : 0, y: w.axis === 'y' ? w.sign : 0, z: w.axis === 'z' ? w.sign : 0 };
             })() : null;
-          // 조이스틱에서 고른 방향 — 90°는 축 하나, 45° 모드면 위·아래·수평 대각선까지 그대로 (v93)
-          const pick = faceV || this.padDirAny();
+          // 조이스틱에서 고른 방향 — 90° 엘보는 **축 하나**(padAxisPick), 45° 엘보는 45° 모드의
+          // 수평·수직 대각선까지 그대로 받아 45° 꺾임을 만든다(v128).
+          const pick = faceV || (eqType === 'elbow45' ? this.padDirAny() : this.padAxisPick());
           const dot = pick ? pick.x * dv.x + pick.y * dv.y + pick.z * dv.z : 0;
           let pick90 = pick && Math.abs(dot) < 0.7 ? pick : null;
           // 말한 방향이 진행 축과 나란하면(왼쪽/오른쪽) 그 쪽으로 90° 돌린다 — 예전에는 위로 솟았다.
           if (!pick90 && faceV && faceV.x) pick90 = this.perpTurn(dv, faceV.x < 0);
           let outV = pick90 || this.turnDirFor(dv);
           if (eqType === 'elbow45') {
-            // 고른 방향이 이미 진행 방향과 45°면 그 대각선으로 그대로 꺾는다.
-            if (pick && Math.abs(dot) > 0.5 && Math.abs(dot) < 0.87) {
-              outV = { x: pick.x, y: pick.y, z: pick.z };
-            } else {
-              const t = pick90 || this.diagTurnFor(dv);
-              const dg = { x: dv.x + t.x, y: dv.y + t.y, z: dv.z + t.z };
-              const dl = Math.hypot(dg.x, dg.y, dg.z) || 1;
-              outV = { x: dg.x / dl, y: dg.y / dl, z: dg.z / dl };
-            }
+            // v128 — 고른 방향이 어떤 방향이든 **진행 방향에서 정확히 45°** 로 꺾는다.
+            //  · 수평 배관 + ←·→·앞·뒤 → 고른 쪽으로 바닥면 45° (예전에는 늘 위로 들렸다 — `34597`)
+            //  · ↑·↓ 를 골랐을 때만 위·아래 45°
+            const o45 = this.outward45(dv, pick || this.diagTurnFor(dv));
+            outV = o45 || this.turnDirFor(dv);
           }
           // 바닥(0m)보다 아래로 꺾는 45°는 그리지 않고 알려 준다 — 몸통이 바닥을 뚫는다
           if (outV.y < -0.1 && cursor.y + outV.y * dims.face < -1e-6) {
@@ -10310,6 +10422,11 @@ class App {
           rot = this.cmdRotFor(axis, sign);
           prevDir = { x: outV.x, y: outV.y, z: outV.z };
           this.lastDirV = { ...prevDir };
+          // v128 — 엘보가 조이스틱에서 고른 방향을 **이미 썼으니** 그 선택을 비운다.
+          //  남겨 두면 이어서 친 `1000`이 같은 45°를 한 번 더 꺾어(위로 솟아 오르거나)
+          //  그 꺾임에 45° 엘보가 또 붙었다(사용자 `34597`·`34601`
+          //  "45도 엘보를 썼으면 그 방향으로 배관이 그려져야지").
+          this.pending = null;
           notes.push(eqType === 'elbow45' ? '45° 엘보' : '엘보');
           continue;
         }
@@ -14470,6 +14587,7 @@ class App {
         this.pushUndo('3축 회전');
         // 회전 전에 '지금 닿아 있는 접속면'을 기억해 둔다 — 회전 뒤 그 자리에 다시 앉힌다.
         const anchor = this.connectionAnchor(spec);
+        const eb = this.elbowFacesFor(spec);      // v128 — 회전 전 엘보 출구 자리
         if (k === 'reset') {
           delete spec.yaw; delete spec.pitch; delete spec.roll;
         } else if (k === 'roll') {
@@ -14480,10 +14598,12 @@ class App {
           if (next) spec[k] = next; else delete spec[k];
         }
         const kept = this.reseatFitting(spec, anchor);
+        // v128 — 엘보는 돌린 뒤 커서를 **새 출구 면**으로 옮긴다(다음 `2000`이 회전 방향으로 나가게).
+        const synced = eb ? this.syncCursorToElbow(spec, eb) : false;
         this.refreshScene();
         this.renderProps();
         this.toast(`회전 — 좌우 ${norm180(spec.yaw)}° · 위아래 ${norm180(spec.pitch)}° · 축 ${handleRotOf(spec)}°`
-          + (kept ? ' · 연결면 유지' : ''));
+          + (kept ? ' · 연결면 유지' : '') + (synced ? ' · 커서는 새 출구로' : ''));
       }
       else if (act === 'pickfl') {
         // 끼인 플랜지 바로 고르기 — 3D에서 판을 눌러도 밸브 자기 판에 가려지기 쉬운 것들 (v93)

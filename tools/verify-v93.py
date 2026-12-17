@@ -413,7 +413,9 @@ def main():
             check(f'③ 45°({mode}) 모드에서 `엘보` → 45° 엘보 · 방향 {expect}', ok, json.dumps(info, ensure_ascii=False))
             if mode == 'up':
                 page.screenshot(path=os.path.join(ROOT, 'preview-v93-elbow45.png'))
-        # 45° 조이스틱 + 조이스틱 방향(오른쪽45 위) 고른 뒤 엘보
+        # 45° 조이스틱 + 조이스틱 방향(오른쪽) 고른 뒤 엘보
+        #  v128(2026-12-17 사용자 제보 `34597`) — 45° 모드에서 **수평 방향(←·→·앞·뒤)을 고르고**
+        #  45° 엘보를 놓으면 위로 들리지 않고 **바닥면 45°** 로 꺾인다(예전엔 늘 위로 솟았다).
         fresh(page)
         page.evaluate("""() => { const a = window.__app; a.setDiagMode('up');
           a.pending = a.dirPending('x', 1); a.highlightPad(); }""")
@@ -422,8 +424,11 @@ def main():
           a.pending = a.dirPending('x', 1); a.highlightPad(); }""")
         run(page, '엘보', 420)
         info = page.evaluate(ELBOW_INFO)
-        ok = info and info['type'] == 'elbow45' and (info['outDir'][1] or 0) > 0.6
-        check('③ 조이스틱 위45° 방향까지 반영(위로 꺾임)', ok, json.dumps(info, ensure_ascii=False))
+        ok = (info and info['type'] == 'elbow45' and abs(info['outDir'][1] or 0) < 0.02
+              and abs(abs(info['outDir'][0] or 0) - 0.707) < 0.02
+              and abs(abs(info['outDir'][2] or 0) - 0.707) < 0.02)
+        check('③ 조이스틱 수평 45° — 위로 들리지 않고 바닥면 45°', ok,
+              json.dumps(info, ensure_ascii=False))
         # 45° 모드에서도 '90도 엘보'는 90°
         fresh(page)
         page.evaluate("() => window.__app.setDiagMode('up')")
