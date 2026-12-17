@@ -1443,15 +1443,18 @@ body.tutorial-on #toastHost { top: 192px; }
 
   #props {
     position: fixed;
-    top: auto; left: 0; right: 0; bottom: 0;
+    top: auto; left: 0; right: 0;
+    /* v129 — 명령창(높이 46px + 아래 8px) **바로 위**에 앉힌다. 예전에는 시트가 화면 맨 아래까지
+       덮어, 배관을 고른 동안에는 하단 [↩ 되돌리기]·[🗑️ 선택 삭제] 를 누를 수 없었다
+       (고른 채로는 버튼이 가려지고, ✕ 로 시트를 닫으면 선택이 풀렸다). */
+    bottom: calc(54px + env(safe-area-inset-bottom));
     width: auto;
     /* 3D 시야를 덜 가리게 40dvh(v67) — 고른 부속이 시트 위 화면에서 돌아가는 게 보이도록,
        나머지 항목(노즐 카드·위치 이동·크기)은 시트 안에서 스크롤한다. */
-    max-height: 40dvh;
+    max-height: 38dvh;
     border-radius: 18px 18px 0 0;
     border-bottom: 0;
     z-index: 45;
-    padding-bottom: env(safe-area-inset-bottom);
   }
   .overlay-note { top: 58px; bottom: auto; left: 8px; transform: none; font-size: 10.5px; }
   #viewHud:not(.open) { top: 54px; left: 6px; }
@@ -1477,9 +1480,18 @@ body.tutorial-on #toastHost { top: 192px; }
   .cmd-bar .cmd-help { display: none; }
 
   /* 명령창이 좁으니 버튼은 아이콘만 남긴다 (누를 자리는 30px 이상 확보) */
-  .cmd-bar .undo-txt, .cmd-bar .pad-txt { display: none; }
-  .cmd-bar .cmd-undo, .cmd-bar .cmd-pad { width: 32px; padding: 0; justify-content: center; }
+  .cmd-bar .pad-txt { display: none; }
+  .cmd-bar .cmd-pad { width: 32px; padding: 0; justify-content: center; }
   .cmd-bar .undo-ico, .cmd-bar .pad-ico { font-size: 15px; }
+  /* v129 — 되돌리기만은 '↩' 혼자 두면 엔터키로 보인다(사용자: "잘못 삭제했을때 되돌리는 버튼도
+     만들어줘"). 아이콘 옆에 글자를 붙여 한눈에 알아보게 하고, 그만큼 다른 아이콘을 30px 로
+     줄여 390px 한 줄을 지킨다. 키보드가 올라온 동안은 입력칸을 넓히려고 글자를 잠시 접는다. */
+  .cmd-bar { gap: 5px; }
+  .cmd-bar .undo-txt { display: inline; font-size: 11px; white-space: nowrap; }
+  .cmd-bar .cmd-undo { width: auto; min-width: 0; padding: 0 6px; gap: 3px; }
+  .cmd-bar .cmd-mic, .cmd-bar .cmd-link, .cmd-bar .cmd-clear { width: 30px; padding: 0; justify-content: center; }
+  body.kb-open .cmd-bar .undo-txt { display: none; }
+  body.kb-open .cmd-bar .cmd-undo { width: 30px; padding: 0; justify-content: center; }
 
   /* 콤팩트 조이스틱은 왼쪽 아래 — 보기 바가 오른쪽 '등각' 1개로 접혀서 아래 띠가 비었다.
      명령창(8~52px) 바로 왼쪽 위 58px에 붙여 3D 화면을 가장 넓게 쓴다. */
@@ -1508,6 +1520,9 @@ body.tutorial-on #toastHost { top: 192px; }
 }
 
 @media (max-width: 380px) {
+  /* v129 — 아주 좁은 화면(360·320px)에서는 되돌리기 글자를 접어 입력칸을 지킨다. */
+  .cmd-bar .undo-txt { display: none; }
+  .cmd-bar .cmd-undo { width: 30px; padding: 0; justify-content: center; }
   .brand-text strong { font-size: 12px; }
   .vbtn { padding: 6px 8px; font-size: 11.5px; }
   #btnAi { padding: 6px 8px; font-size: 11.5px; }

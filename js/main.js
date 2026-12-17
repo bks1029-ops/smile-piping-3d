@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=128';
-import { buildScene } from './builders.js?v=128';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=128';
-import { buildOBJ } from './obj.js?v=128';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=128';
-import { parseCommand, CMD_HELP } from './cmd.js?v=128';
-import { buildDimItems } from './dims.js?v=128';
-import { buildAiImageParts } from './zoom.js?v=128';
-import { TwoD } from './twod.js?v=128';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=128';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=128';
+} from './store.js?v=129';
+import { buildScene } from './builders.js?v=129';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=129';
+import { buildOBJ } from './obj.js?v=129';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=129';
+import { parseCommand, CMD_HELP } from './cmd.js?v=129';
+import { buildDimItems } from './dims.js?v=129';
+import { buildAiImageParts } from './zoom.js?v=129';
+import { TwoD } from './twod.js?v=129';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=129';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=129';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=128';
+import { gateOutput } from './monetize.js?v=129';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -765,12 +765,27 @@ class App {
     // v115 — 가까이 붙었을 때 중심을 물체 표면으로 옮기고(stepOrbit) 이동 속도를 보정하는 기준값.
     //  v117 — 보정 시작 0.5m → 2.0m(조금만 확대해도 바로), 최대 2배 → 4.5배.
     this.nearTargetDist = 0.55;   // 이보다 가까워지면 중심을 화면 가운데 물체 표면으로 당긴다
-    this.panGainRef = 2.0;        // 이 거리보다 가까우면 화면 이동을 조금(최대 panGainMax 배) 보정
-    // v122 — 보정 상한 4.5 → 13 (사용자 2026-12-16 영상: "이렇게 느려지면 다른 쪽으로 움직이는
-    //  것도 느려져"). 예전에는 카메라-중심 거리 0.44m 아래로는 상한에 막히,
-    //  8~30cm 로 붙어서는 두 손가락으로 밀어도 화면이 끔찍끔찍 움직였다.
-    this.panGainMax = 13;
+    this.panGainRef = 2.0;        // 이 거리보다 가까우면 화면 이동을 손가락에 맞춰 보정(최대 panGainMax 배)
+    // v129 — 보정 상한 13 → 25. 상한값을 '코앞 한계(orbitMinD 0.08m)에서의 배율'로 맞춰,
+    //  거리와 상관없이 기준 거리(2m)의 보폭 그대로 손가락을 따라오게 했다.
+    //  예전 13배는 15cm 아래로 들어가면 상한에 막혀 두 손가락으로 밀어도 화면이 찔끔찔끔 움직였다
+    //  (사용자 2026-12-17 영상: "화면 확대 또 느려지는거 보여?" · "이거좀 자연스럽게 확대되고 편하게 못고쳐?").
+    this.panGainMax = 25;
+    // v129 — 확대·축소 보폭과 코앞 파고들기 (사용자 2026-12-17 영상)
+    //  · orbitMinStep — 아무리 가까워도 한 번의 확대·축소에 최소 이만큼(1.5cm)은 움직인다.
+    //    예전에는 카메라-중심 거리에 비례해서 줄어 8cm 앞에서는 한 칸이 0.7cm 였다.
+    //  · orbitFlyStep — 코앞 한계(0.08m)에서 더 확대하면 카메라·중심이 함께 앞으로 이만큼(2cm)
+    //    나아가 앞쪽 배관을 지나 안쪽으로 파고든다(예전에는 0.08m 에서 확대가 완전히 멈췄다).
+    //  · orbitSettleDist — 확대가 멈춘 뒤 중심을 시선 앞 이 거리(0.8m) 안 표면에 다시 앉힌다
+    //    (화면은 그대로, 회전이 눈앞 물체 기준으로 자연스럽게 돌아간다).
+    this.orbitMinD = 0.08;
+    this.orbitMinStep = 0.015;        // 휠 한 칸이 코앞에서도 1.5cm 는 움직이게
+    this.orbitMinStepTouch = 0.001;   // 두 손가락(프레임마다 촘촘)은 1mm 만 — 떨림을 확대로 키우지 않는다
+    this.orbitFlyStep = 0.02;
+    this.orbitSettleDist = 0.8;
+    this.orbitPPrev = this.camera.position.clone();   // v129 — 프레임 끝 카메라 자리(확대 판단용)
     this.controls.update();
+    this.watchZoomIntent();       // v129 — 코앞에서 '더 확대하려는 손짓'을 따로 센다
 
     // 환경광 (금속 재질 반사)
     try {
@@ -9271,6 +9286,37 @@ class App {
   }
 
   // 🗑️ 새 도면 — 장비·배관을 모두 비우고 커서를 원점 (0, 0.5, 0)으로. 실행취소 한 번이면 되돌아온다.
+  // 🗑️ 하단 휴지통 — 3D에서 고른 배관·장비·부속(다중 선택 포함)만 지운다 (v129).
+  //  예전에는 이 버튼이 도면을 **통째로** 지워, 잘못 누르면 다 날아갔다(사용자 2026-12-17
+  //  "잘못 삭제했을때 되돌리는 버튼도 만들어줘"). 전체 삭제는 ☰ 메뉴에 따로 두고 한 번 더 묻는다.
+  deletePicked() {
+    const items = this.selectedSpecs();
+    if (!items.length) {
+      this.toast('삭제할 배관·장비를 먼저 선택하세요 — 3D에서 톡 누르면 고를 수 있어요. (전체 삭제는 ☰ 메뉴)',
+        { type: 'err', timeout: 2600 });
+      return false;
+    }
+    this.deleteSelected();
+    return true;
+  }
+
+  // ☰ 메뉴 · 🗑️ 전체 삭제 · 다시 그리기 (v129) — 도면을 통째로 지우기 전에 한 번 더 묻는다.
+  confirmClearAll() {
+    const n = (this.state.pipes || []).length + (this.state.equipment || []).length;
+    if (!n) { this.toast('지울 것이 없습니다.'); return false; }
+    this.setDrawerOpen(false);
+    this.openModal({
+      title: '전체 삭제 · 다시 그리기',
+      body: `<p class="hint">장비 ${(this.state.equipment || []).length}개 · 배관 ${(this.state.pipes || []).length}개를 모두 지우고 빈 그리드로 돌아갑니다.</p>
+        <p class="hint">지운 뒤에도 <b>↩ 되돌리기</b> 한 번이면 그대로 돌아옵니다.</p>`,
+      actions: [
+        { label: '전체 삭제', cls: 'danger', onClick: () => this.clearAll() },
+        { label: '취소', cls: 'ghost' },
+      ],
+    });
+    return true;
+  }
+
   clearAll(opts) {
     const o = opts || {};
     this.closeHandDim();
@@ -11544,36 +11590,165 @@ class App {
     const c = this.controls;
     const cam = this.camera;
     if (!c || !cam) return;
-    const t0x = c.target.x, t0y = c.target.y, t0z = c.target.z;
+    const t0 = this.orbitT0 || (this.orbitT0 = new THREE.Vector3());
+    t0.copy(c.target);
     c.update();
-    if (this.camAnim) return;      // 자동 카메라 이동 중에는 손대지 않는다
-    // ① 화면 이동(Pan) 속도 하한 — 이번 프레임에 평행이동한 만큼을 거리에 맞춰 키운다.
-    //    (회전은 중심을 건드리지 않고, 확대는 카메라만 움직이므로 이 차이는 '이동'에서만 생긴다)
-    const dx = c.target.x - t0x;
-    const dy = c.target.y - t0y;
-    const dz = c.target.z - t0z;
-    const dl = Math.hypot(dx, dy, dz);
-    if (dl > 1e-7) {
+    // 자동 카메라 이동 중에는 손대지 않는다 — 다만 거리 기준값은 지금 값으로 따라가게 둔다
+    // (애니메이션이 끝난 첫 프레임을 '확대'로 잘못 읽지 않도록).
+    if (this.camAnim) { this._orbitD = cam.position.distanceTo(c.target); return; }
+    // ① 화면 이동(Pan) — 손가락을 끈 만큼 화면 픽셀에 비례해 따라오게 (v129).
+    //    OrbitControls 의 이동량은 카메라-중심 거리에 비례해서, 코앞(8cm)에서는 같은 120px 를
+    //    끌어도 1/25 밖에 안 움직였다. 이제 기준 거리(panGainRef 2m)의 보폭과 같아질 때까지
+    //    보정하고, 상한은 코앞 한계에서의 배율(panGainMax 25)로 둔다.
+    //    (회전은 중심을 건드리지 않고 확대는 카메라만 움직이므로, 이 차이는 '이동'에서만 생긴다)
+    const dx = c.target.x - t0.x;
+    const dy = c.target.y - t0.y;
+    const dz = c.target.z - t0.z;
+    if (Math.hypot(dx, dy, dz) > 1e-7) {
       const d = cam.position.distanceTo(c.target);
-      const gain = Math.max(1, Math.min(this.panGainMax || 13, (this.panGainRef || 2.0) / Math.max(0.05, d)));
+      const nearD = this.orbitMinD || 0.08;
+      const gain = Math.max(1, Math.min(this.panGainMax || 25,
+        (this.panGainRef || 2.0) / Math.max(nearD, d)));
       if (gain > 1.001) {
         const k = gain - 1;
         c.target.x += dx * k; c.target.y += dy * k; c.target.z += dz * k;
         cam.position.x += dx * k; cam.position.y += dy * k; cam.position.z += dz * k;
       }
     }
-    // ② 중심을 물체 표면으로 — 허공 중심에 걸려 확대가 막히지 않게.
-    //  v122 — **멀어지는 중(확대 풀기)에는 앉히지 않는다**. 예전에는 확대를 풀 때마다 중심이
-    //  코앞 표면에 다시 붙어 카메라-중심 거리가 순간 절반으로 줄었다(실측 0.15m → 0.08m).
-    //  사용자가 보기에는 "확대가 풀리다 말고 다시 붙는" 느림이었다(2026-12-16 영상).
+    // ② 확대·축소 — 보폭 하한 + 코앞에서 앞으로 파고들기 (v129)
     const dNow = cam.position.distanceTo(c.target);
     const prev = this._orbitD;
     this._orbitD = dNow;
-    // v122 — **다가가는 중일 때만** 중심을 표면에 앉힌다. 멀어지거나(확대 풀기) 그대로면
-    //  손대지 않는다 — 예전에는 확대를 풀 때마다/가만히 있을 때도 중심이 코앞 표면에 다시 붙어
-    //  카메라-중심 거리가 0.15m → 0.089m 로 순간 줄었다(실측). 그게 "확대가 안 풀리는 느림"이었다.
-    if (!(prev != null && dNow < prev - 1e-6)) return;
-    this.anchorOrbitTarget();
+    const intent = this._zoomIntent || 0;    // 이번 프레임에 들어온 확대(+1)·축소(−1) 손짓
+    const src = this._zoomSrc || '';         // 'wheel' | 'pinch' — 보폭 하한이 다르다
+    this._zoomIntent = 0;
+    this._zoomSrc = '';
+    if (prev == null || !(prev > 1e-6)) return;
+    const nearD = this.orbitMinD || 0.08;
+    const minStep = src === 'wheel'
+      ? (this.orbitMinStep || 0.015) : (this.orbitMinStepTouch || 0.001);
+    const step = prev - dNow;                // +면 다가감(확대), −면 멀어짐(축소)
+    // 카메라가 '지난 프레임 끝'보다 움직였는지 — 휠은 OrbitControls 가 이벤트 안에서 바로 update()
+    // 하므로(프레임 시작 뒤), 프레임 시작 위치와 견주면 놓친다. 그래서 루프가 프레임 끝마다 남기는
+    // orbitPPrev 와 견준다. (톡으로 중심만 옮긴 경우는 카메라가 안 움직이므로 확대가 아니다)
+    const moved = this._orbitHasP ? cam.position.distanceTo(this.orbitPPrev) > 1e-7
+                                  : cam.position.distanceTo(c.target) > 1e-7;
+    // ②-1 코앞 한계(0.08m) — 반경이 더 줄지 않아 카메라가 멈춘 자리에서 계속 확대하면
+    //   카메라·중심을 함께 시선 앞으로 나아가게 해 **앞 배관을 지나 안쪽으로 파고든다**.
+    //   (반경이 한계에 걸리면 update() 가 0.1mm 쯤 흔들기만 하므로 '거의 안 줄었다'로 본다)
+    if (intent > 0 && dNow <= nearD + 1e-4 && step < 1e-3) {
+      const fwd = this.orbitFwd || (this.orbitFwd = new THREE.Vector3());
+      fwd.subVectors(c.target, cam.position).normalize();
+      const adv = this.orbitFlyStep || 0.02;
+      c.target.addScaledVector(fwd, adv);
+      cam.position.addScaledVector(fwd, adv);
+      this._zoomAt = performance.now();
+      this._zoomIdle = 0;
+      return;                                // 파고드는 중에는 중심을 표면에 앉히지 않는다
+    }
+    if (!moved || Math.abs(step) < 1e-7) return;   // 회전·정지·중심 이동은 건드리지 않는다
+    // 손짓(휠·두 손가락) 없이 거리만 바뀐 것은 **바깥에서 카메라를 옮긴 것**이다(보기 맞춤·
+    // 불러오기 등) — 보폭 보정을 하지 않고 예전(v122)처럼 다가갈 때만 중심을 표면에 앉힌다.
+    if (!intent) {
+      if (dNow < prev - 1e-6) this.anchorOrbitTarget();
+      return;
+    }
+    const back = this.orbitBack || (this.orbitBack = new THREE.Vector3());
+    back.subVectors(cam.position, c.target);
+    if (back.lengthSq() < 1e-10) return;
+    back.normalize();
+    let flew = false;
+    if (step > 0) {
+      // 확대 — 코앞이라도 이번 프레임에 최소 minStep(1.5cm)은 다가간다.
+      const want = Math.min(Math.max(step, minStep), 0.6);
+      const room = Math.max(0, prev - nearD);       // 반경을 줄여 흡수할 수 있는 여유
+      if (want <= room) {
+        cam.position.copy(c.target).addScaledVector(back, prev - want);
+      } else {
+        // 한계에 닿았다 — 남은 만큼은 앞으로 나아가며(파고들기) 통과한다.
+        const fwd = this.orbitFwd || (this.orbitFwd = new THREE.Vector3());
+        fwd.copy(back).negate();
+        c.target.addScaledVector(fwd, want - room);
+        cam.position.copy(c.target).addScaledVector(back, nearD);
+        flew = true;
+      }
+      if (Number.isFinite(cam.position.x)) cam.lookAt(c.target);
+    } else {
+      // 축소 — 코앞에서도 최소 minStep 만큼은 물러난다(찔끔찔끔 풀리지 않게).
+      const want = Math.min(Math.max(-step, minStep), 3.0);
+      const newD = Math.min(c.maxDistance || 80, Math.max(nearD, prev + want));
+      cam.position.copy(c.target).addScaledVector(back, newD);
+      cam.lookAt(c.target);
+    }
+    this._zoomAt = performance.now();
+    this._zoomIdle = 0;
+    // ③ 중심을 물체 표면에 앉힌다 — 다가가는 중에만(v122). 파고들 때는 앉히지 않는다
+    //    (지나가려는 배관 표면에 중심이 다시 붙으면 또 발목 잡힌다).
+    if (!flew && cam.position.distanceTo(c.target) < prev - 1e-6) this.anchorOrbitTarget();
+  }
+
+  // ── 확대·축소 손짓 감지 (v129) ────────────────────────────────────────────
+  //  코앞 한계(0.08m)에 닿으면 OrbitControls 의 반경이 clampDistance 로 묶여 더 줄지 않는다.
+  //  그래서 '거리 변화'만으로는 계속 확대하려는 손짓을 알 수 없다 — 휠 방향과 두 손가락
+  //  벌어짐을 따로 적어 둔다(화면 조작은 건드리지 않고, 방향만 센다).
+  watchZoomIntent() {
+    const el = this.renderer && this.renderer.domElement;
+    if (!el || this._zoomWatch === el) return;
+    this._zoomWatch = el;
+    this._zoomIntent = 0;
+    this._ptr = new Map();
+    const span = () => {
+      const it = [...this._ptr.values()];
+      if (it.length < 2) return 0;
+      return Math.hypot(it[0].x - it[1].x, it[0].y - it[1].y);
+    };
+    el.addEventListener('wheel', (e) => {
+      if (e.deltaY) { this._zoomIntent = e.deltaY < 0 ? 1 : -1; this._zoomSrc = 'wheel'; }
+    }, { passive: true });
+    el.addEventListener('pointerdown', (e) => {
+      this._ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this._pinch0 = this._ptr.size === 2 ? span() : 0;
+    }, { passive: true });
+    el.addEventListener('pointermove', (e) => {
+      if (!this._ptr.has(e.pointerId)) return;
+      this._ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this._ptr.size !== 2) return;
+      const s = span();
+      if (!this._pinch0) { this._pinch0 = s; return; }
+      if (Math.abs(s - this._pinch0) > 1.5) {
+        this._zoomIntent = s > this._pinch0 ? 1 : -1;
+        this._zoomSrc = 'pinch';
+        this._pinch0 = s;
+      }
+    }, { passive: true });
+    const up = (e) => { this._ptr.delete(e.pointerId); this._pinch0 = 0; };
+    el.addEventListener('pointerup', up, { passive: true });
+    el.addEventListener('pointercancel', up, { passive: true });
+  }
+
+  // 확대가 멈춘 뒤 중심을 시선 앞쪽으로 다시 펴 준다 (v129).
+  //  코앞에서 파고든 뒤에는 중심이 바로 눈앞(8cm)에 남아, 돌리면 아주 좁은 점을 축으로 돈다.
+  //  화면 가운데 광선 위의 표면(0.8m 안)이나 0.55m 앞으로 중심만 옮긴다 — 광선 위라 보는 그림은
+  //  그대로이고, 다음 회전·확대의 축이 눈앞 물체에 자연스럽게 앉는다.
+  settleOrbitTarget() {
+    const c = this.controls;
+    const cam = this.camera;
+    if (!c || !cam || !this.root) return;
+    const d = cam.position.distanceTo(c.target);
+    if (d >= (this.nearTargetDist || 0.55)) return;      // 이미 멀면 그대로
+    const dir = this.orbitSettleDir || (this.orbitSettleDir = new THREE.Vector3());
+    dir.subVectors(c.target, cam.position).normalize();
+    const rc = this.orbitSettleRay || (this.orbitSettleRay = new THREE.Raycaster());
+    rc.set(cam.position, dir);
+    rc.near = 0;
+    rc.far = this.orbitSettleDist || 0.8;
+    const hits = this.raycastVisible(rc);
+    if (hits.length && hits[0].distance > (this.orbitMinD || 0.08)) {
+      c.target.copy(hits[0].point);
+    } else {
+      c.target.copy(cam.position).addScaledVector(dir, this.nearTargetDist || 0.55);
+    }
+    cam.lookAt(c.target);                                // 광선 위라 화면은 그대로
   }
 
   // 화면 가운데(카메라 → 중심 방향) 실제 물체까지의 거리를 재어, 중심을 그 표면에 앉힌다.
@@ -12126,6 +12301,19 @@ class App {
     this.renderer.setAnimationLoop(() => {
       this.updateCamAnim();
       this.stepOrbit();          // v115 — 확대·화면 이동(가까이 붙어도 시원하게)
+      // v129 — 확대가 멈춘 뒤(0.6초 · 12프레임) 중심을 시선 앞쪽으로 다시 펴 둔다(손을 떼고
+      //  돌릴 때 눈앞 물체를 축으로 돌도록). 조작 중이거나 천천히 확대하는 중에는 건드리지 않는다.
+      if (this._zoomAt) {
+        this._zoomIdle = (this._zoomIdle || 0) + 1;
+        if (this._zoomIdle >= 12 && performance.now() - this._zoomAt > 600
+          && !(this._ptr && this._ptr.size)) {
+          this._zoomAt = 0;
+          this._zoomIdle = 0;
+          this.settleOrbitTarget();
+        }
+      }
+      // v129 — 이 프레임 끝의 카메라 자리를 남긴다(다음 프레임에서 '확대·축소로 움직였는지' 판단).
+      if (this.orbitPPrev) { this.orbitPPrev.copy(this.camera.position); this._orbitHasP = true; }
       this.updateCmdMarker();   // 커서 위치·크기·링 방향·표시 규칙을 매 프레임 화면 기준으로 유지
       this.updateAxisLabelScale();
       this.updateDims();
@@ -14756,7 +14944,7 @@ class App {
     $('#btnFusion').addEventListener('click', () => gateOutput('Fusion 360 스크립트 저장', () => this.exportFusion()));
     $('#btnObj').addEventListener('click', () => gateOutput('3D 모델(.obj) 저장', () => this.exportObj()));
     $('#btnExample').addEventListener('click', () => this.loadExample());
-    $('#btnClear').addEventListener('click', () => this.clearAll());
+    $('#btnClear').addEventListener('click', () => this.confirmClearAll());
     // 🆓 무료 API 키 발급 안내 — AI 탭 카드의 버튼(v90)
     const keyGuide2 = $('#btnKeyGuide2');
     if (keyGuide2) keyGuide2.addEventListener('click', () => this.openApiKeyGuide({ next: 'ai' }));
@@ -14819,8 +15007,9 @@ class App {
     // 🔁 관경 전환 — 출발/도착 관경이 다를 때 도착 관경 기준으로 경로·엘보를 다시 계산 (v126)
     const lbBore = $('#linkBarBore');
     if (lbBore) lbBore.addEventListener('click', () => this.toggleLinkBore());
-    // 🗑️ 새 도면 (전체 삭제 — 실행취소 한 번이면 되돌아온다)
-    $('#cmdClear').addEventListener('click', () => this.clearAll());
+    // 🗑️ 하단 휴지통 — **고른 것만** 삭제한다(v129). 전체 삭제는 ☰ 메뉴의 [전체 삭제 · 다시 그리기].
+    //  (예전에는 이 버튼이 도면을 통째로 지워, 잘못 누르면 한 번에 다 날아갔다 — 사용자 2026-12-17)
+    $('#cmdClear').addEventListener('click', () => this.deletePicked());
 
     // 설정 · 모달
     $('#btnSettings').addEventListener('click', () => this.openSettings());
