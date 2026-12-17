@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=130';
+import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=131';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -84,6 +84,14 @@ function fittingShadeMat(spec, factor, rough, metal) {
   return isPaintedFitting(spec)
     ? MAT(c, PAINT_BEAD_ROUGHNESS, PAINT_METALNESS)
     : MAT(c, rough, metal);
+}
+
+// 접합면(플랜지 판·노즐·소켓 끝단) 재질 (v131) — 사용자가 색을 입힌 부속·장비는
+// 몸통과 **같은 도장 재질**로 칠하고, 무도장 기본(은색 금속)은 예전 강재(steel) 그대로.
+//  · 예전에는 체크·볼밸브·유량계·벨로우즈의 양단 플랜지에 steel 이 박혀, 몸통만 파래지고
+//    플랜지가 은색으로 남았다(사용자 제보 "이건 왜 색상이 부분만 바뀌지?").
+function facePaintMat(spec, bodyMat, steel) {
+  return isPaintedFitting(spec) ? bodyMat : steel;
 }
 
 function add(parent, geo, material, x, y, z, rx, ry, rz) {
@@ -628,7 +636,7 @@ function buildPumpHorizontal(spec) {
   add(g, box(0.26, 0.14, 0.30), blue, cx, 0.15, 0);
   // 토출 목(케이싱 위) — 플랜지와 배관은 노즐쪽이 그린다
   add(g, cyl(0.10, 0.10, 22), blue, cx, cy + 0.24, 0);
-  add(g, cyl(0.105, 0.02, 22), steel, cx, cy + 0.30, 0);
+  add(g, cyl(0.105, 0.02, 22), facePaintMat(spec, blue, steel), cx, cy + 0.30, 0);   // 토출 목 윗면 — 도장한 펌프는 몸통 색(v131)
   // 케이싱 볼트 둘레
   for (let i = 0; i < 10; i += 1) {
     const a = (Math.PI * 2 * i) / 10;
@@ -813,7 +821,7 @@ function buildSTank(spec) {
 
   // 맨홀 (상부 노즐·측면 노즐은 buildNozzles()가 속성 패널 설정대로 그린다)
   add(g, cyl(0.2, 0.12, 20), headMat, 0, shellTop + 0.36, 0);
-  add(g, cyl(0.28, 0.035, 24), steel, 0, shellTop + 0.43, 0);
+  add(g, cyl(0.28, 0.035, 24), facePaintMat(spec, headMat, steel), 0, shellTop + 0.43, 0);   // 맨홀 뚜껑 — 도장한 탱크는 몸통 색(v131)
 
   // 사다리 (뒤쪽) + 명판
   [-0.16, 0.16].forEach((dx) => add(g, cyl(0.014, 1.9, 8), dark, dx, legH + 1.0, -R - 0.08));
@@ -891,8 +899,9 @@ function buildVPump(spec) {
   // 흉입(하부) 플랜지 — 얇은 링 판(내경·볼트 구멍) + 목
   const riseV = (Number(spec.h) || 0.85) / 0.85;
   const vT = 0.016 / riseV;                     // 판 두께(로컬) — 월드 16mm
-  flangeMesh(g, new THREE.Vector3(0, 0.115, 0), new THREE.Vector3(0, 1, 0), 0.155, 0.1, vT, steel);
-  add(g, cyl(0.1, 0.05, 20), steel, 0, 0.155, 0);
+  const vFace = facePaintMat(spec, bodyMat, steel);   // 도장한 펌프는 흡입·토출 플랜지도 몸통 색(v131)
+  flangeMesh(g, new THREE.Vector3(0, 0.115, 0), new THREE.Vector3(0, 1, 0), 0.155, 0.1, vT, vFace);
+  add(g, cyl(0.1, 0.05, 20), vFace, 0, 0.155, 0);
 
   // 볼류트 케이싱 + 볼트 이어
   add(g, cyl(0.15, 0.2, 28), bodyMat, 0, 0.28, 0);
@@ -903,7 +912,7 @@ function buildVPump(spec) {
   }
 
   // 토출(상부) 플랜지
-  flangeMesh(g, new THREE.Vector3(0, 0.415, 0), new THREE.Vector3(0, 1, 0), 0.155, 0.1, vT, steel);
+  flangeMesh(g, new THREE.Vector3(0, 0.415, 0), new THREE.Vector3(0, 1, 0), 0.155, 0.1, vT, vFace);
 
   // 모터 브래킷 · 모터(냉각핀) · 상단 캡 · 리프팅 아이
   add(g, cyl(0.11, 0.07, 20), motorMat, 0, 0.465, 0);
@@ -1095,7 +1104,7 @@ function buildYValve(spec) {
   const capT = Math.max(0.012, Math.min(0.020, T * 0.9));
   const capDir = new THREE.Vector3(dx, dy, 0);
   flangeMesh(g, new THREE.Vector3(B[0] + dx * capT / 2, B[1] + dy * capT / 2, 0), capDir,
-    capR, br * 0.66, capT, steel);
+    capR, br * 0.66, capT, facePaintMat(spec, bodyMat, steel));
   const qY = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), capDir);
   const put = (geo, mat, t) => {
     const m = new THREE.Mesh(geo, mat);
@@ -1125,7 +1134,7 @@ function buildBall(spec) {
   const forged = isForged(spec);
   [-1, 1].forEach((sx) => {
     if (forged) socketBoss(g, [sx * 0.092, 0, 0], [sx, 0, 0], 0.055, bodyMat, steel);
-    else equipFlangeSide(g, spec, sx, { defW: 0.234, defH: 0.34, defD: 0.24, bodyEnd: 0.1, mat: steel });
+    else equipFlangeSide(g, spec, sx, { defW: 0.234, defH: 0.34, defD: 0.24, bodyEnd: 0.1, mat: facePaintMat(spec, bodyMat, steel) });
   });
   add(g, cyl(0.03, 0.04, 14), bodyMat, 0, 0.075, 0);
   add(g, cyl(0.024, 0.06, 12), steel, 0, 0.11, 0);
@@ -1291,7 +1300,7 @@ function buildCheck(spec) {
   const forged = isForged(spec);
   [-1, 1].forEach((sx) => {
     if (forged) socketBoss(g, [sx * 0.042, 0, 0], [sx, 0, 0], 0.09, bodyMat, steel);
-    else equipFlangeSide(g, spec, sx, { defW: 0.108, defH: 0.26, defD: 0.22, bodyEnd: 0.03, neckR: 0.1, mat: steel });
+    else equipFlangeSide(g, spec, sx, { defW: 0.108, defH: 0.26, defD: 0.22, bodyEnd: 0.03, neckR: 0.1, mat: facePaintMat(spec, bodyMat, steel) });
   });
   add(g, box(0.1, 0.045, 0.06), bodyMat, 0, 0.105, 0);
   add(g, cyl(0.011, 0.05, 8), steel, 0, 0.14, 0);
@@ -1321,7 +1330,8 @@ function buildSafetyValve(spec) {
   const boreR = Math.min(Rf * 0.8, (od / 2) * 1.03);
 
   // ① 입구 플랜지 — 판의 **바깥면이 접합면(−H/2)** 에 딱 닿는다.
-  flangeMesh(g, new THREE.Vector3(0, yBot + T / 2, 0), Y, Rf, boreR, T, steel, bore);
+  const face = facePaintMat(spec, bodyMat, steel);   // 도장한 안전밸브는 플랜지도 몸통과 같은 색(v131)
+  flangeMesh(g, new THREE.Vector3(0, yBot + T / 2, 0), Y, Rf, boreR, T, face, bore);
   // ② 입구 목 — 플랜지 위에서 보울 아래까지 (배관 외경보다 살짝 굵은 주물 목)
   const neckH = Math.max(0.012, neckTop - (yBot + T));
   add(g, cyl(od * 0.62, neckH, 20), bodyMat, 0, yBot + T + neckH / 2, 0);
@@ -1337,13 +1347,13 @@ function buildSafetyValve(spec) {
   const outR = Rf * 0.90;
   const outLen = Math.max(0.018, xOut - T - Rb * 0.30);
   add(g, cyl(od * 0.56, outLen, 18), bodyMat, Rb * 0.30 + outLen / 2, yb, 0, 0, 0, Math.PI / 2);
-  flangeMesh(g, new THREE.Vector3(xOut - T / 2, yb, 0), X, outR, boreR, T, steel, bore);
+  flangeMesh(g, new THREE.Vector3(xOut - T / 2, yb, 0), X, outR, boreR, T, face, bore);
 
   // ⑤ 본넷 플랜지 쌍 — 보울 위에 얹히는 두 판 + 둘레 볼트 머리 6개
   const bonR = Math.min(Rf * 0.92, Rb * 1.02);
   const yBon = bowlTop + bonnetT / 2;
-  flangeMesh(g, new THREE.Vector3(0, yBon, 0), Y, bonR, boreR * 0.92, bonnetT, steel);
-  flangeMesh(g, new THREE.Vector3(0, yBon + bonnetT + 0.008, 0), Y, bonR, boreR * 0.92, bonnetT, steel);
+  flangeMesh(g, new THREE.Vector3(0, yBon, 0), Y, bonR, boreR * 0.92, bonnetT, face);
+  flangeMesh(g, new THREE.Vector3(0, yBon + bonnetT + 0.008, 0), Y, bonR, boreR * 0.92, bonnetT, face);
   const boltR = Math.max(0.005, bonR * 0.055);
   for (let i = 0; i < 6; i += 1) {
     const a = (Math.PI * 2 * i) / 6 + Math.PI / 12;
@@ -1413,7 +1423,7 @@ function buildBellows(spec) {
       return;
     }
     flangeMesh(g, new THREE.Vector3(sx * (half - T / 2), 0, 0), new THREE.Vector3(sx, 0, 0),
-      R, (od / 2) * 1.03, T, steel, bore);
+      R, (od / 2) * 1.03, T, facePaintMat(spec, bodyMat, steel), bore);
   });
 
   g.userData.bellows = {
@@ -1766,7 +1776,7 @@ function buildUnion(spec) {
   add(g, cyl(0.043, 0.042, 6), nutMat, 0.047, 0, 0, 0, 0, Math.PI / 2);
   // 소켓(테이퍼) 끝단 + 틈새 링
   [-1, 1].forEach((sx) => {
-    add(g, cyl2(0.036, 0.03, 0.05, 20), steel, sx * 0.078, 0, 0, 0, 0, Math.PI / 2);
+    add(g, cyl2(0.036, 0.03, 0.05, 20), facePaintMat(spec, nutMat, steel), sx * 0.078, 0, 0, 0, 0, Math.PI / 2);
     add(g, cyl(0.038, 0.006, 20), dark, sx * 0.052, 0, 0, 0, 0, Math.PI / 2);
   });
 
@@ -1790,7 +1800,7 @@ function buildFlow(spec) {
       socketBoss(g, [sx * 0.1, 0, 0], [sx, 0, 0], 0.06, bodyMat, steel, { collar: 1.3, hex: 1.42, neck: 1.05 });
       return;
     }
-    equipFlangeSide(g, spec, sx, { defW: 0.24, defH: 0.42, defD: 0.24, bodyEnd: 0.09, neckR: 0.06, mat: steel });
+    equipFlangeSide(g, spec, sx, { defW: 0.24, defH: 0.42, defD: 0.24, bodyEnd: 0.09, neckR: 0.06, mat: facePaintMat(spec, bodyMat, steel) });
   });
   // 상부 스템 · 트랜스미터 헤드 · 표시창
   add(g, cyl(0.035, 0.1, 18), steel, 0, 0.11, 0);
@@ -2152,6 +2162,11 @@ function buildNozzles(spec) {
   const g = new THREE.Group();
   const steel = MAT('#9aa3ab', 0.4, 0.82);
   const ring = MAT('#6f7880', 0.5, 0.8);
+  // v131 — 색을 입힌 장비(펌프·헤더·탱크 …)는 노즐 목·플랜지도 몸통과 같은 색으로 칠한다.
+  //  예전에는 장비 색을 바꿔도 노즐·플랜지만 강재 회색이라 몸통과 따로 놀았다.
+  const paintedNoz = isPaintedFitting(spec);
+  const bodyMat = paintedNoz ? MAT(spec.color, 0.5, 0.5) : steel;
+  const collarMat = paintedNoz ? MAT(shade(spec.color, 0.8), 0.55, 0.5) : ring;
   list.forEach((n) => {
     const dir = new THREE.Vector3(n.tip.x - n.base.x, n.tip.y - n.base.y, n.tip.z - n.base.z);
     const len = dir.length();
@@ -2169,18 +2184,18 @@ function buildNozzles(spec) {
       n.base.x + dir.x * t, n.base.y + dir.y * t, n.base.z + dir.z * t,
     ];
     // 벽 접합 보강 칼라 → 노즐 목 → (플랜지 판 | 소켓 보스)
-    addTube(g, at(0), at(0.012), n.r * 1.26, ring, 20);
+    addTube(g, at(0), at(0.012), n.r * 1.26, collarMat, 20);
     if (n.conn === 'socket') {
       const bl = Math.min(0.05, Math.max(0.018, len * 0.32));   // 보스 길이 (끝면까지)
-      addTube(g, at(0), at(Math.max(0.02, len - bl)), n.r, steel, 22);
-      addTube(g, at(len - bl), at(len), n.r * 1.35, steel, 22);        // 소켓 몸통
-      addTube(g, at(len - bl), at(len - bl * 0.4), n.r * 1.55, ring, 6); // 육각 조임부
-      addTube(g, at(len - bl * 0.4), at(len), n.r * 1.2, steel, 18);    // 끝 칼라
+      addTube(g, at(0), at(Math.max(0.02, len - bl)), n.r, bodyMat, 22);
+      addTube(g, at(len - bl), at(len), n.r * 1.35, bodyMat, 22);        // 소켓 몸통
+      addTube(g, at(len - bl), at(len - bl * 0.4), n.r * 1.55, collarMat, 6); // 육각 조임부
+      addTube(g, at(len - bl * 0.4), at(len), n.r * 1.2, bodyMat, 18);    // 끝 칼라
       return;
     }
-    addTube(g, at(0), at(len - T), n.r, steel, 22);
+    addTube(g, at(0), at(len - T), n.r, bodyMat, 22);
     const c = new THREE.Vector3(...at(len - T / 2));
-    flangeMesh(g, c, dir, flangeOd(n.bore) / 2, n.r * 1.03, T, ring, n.bore);
+    flangeMesh(g, c, dir, flangeOd(n.bore) / 2, n.r * 1.03, T, paintedNoz ? bodyMat : ring, n.bore);
   });
   return g;
 }
