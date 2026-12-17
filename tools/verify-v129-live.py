@@ -295,6 +295,11 @@ def main():
         # ── ④ 하단 🗑️ = 고른 것만 ────────────────────────────────────────
         print('④ 라이브 — 하단 🗑️ 선택 삭제')
         page.evaluate('() => { window.__app.__scene(); window.__app.__front(6.0, 1.0); }')
+        for _ in range(3):                      # store 모듈 import 가 드물게 늦는다 — 한 번 더
+            if counts()['pipes'] >= 2:
+                break
+            page.wait_for_timeout(400)
+            page.evaluate('() => { window.__app.__scene(); window.__app.__front(6.0, 1.0); }')
         frame()
         page.evaluate('() => { const a = window.__app; a.selection = null; a.multiSel = []; a.renderProps(); }')
         base = counts()
@@ -322,6 +327,11 @@ def main():
         print('⑤ 라이브 — ☰ 전체 삭제(확인 창)')
         page.evaluate('() => { try { window.__app.clearSelection(); } catch (e) {} }')
         page.evaluate('() => { window.__app.__scene(); window.__app.__front(6.0, 1.0); }')
+        for _ in range(3):
+            if counts()['pipes'] >= 2:
+                break
+            page.wait_for_timeout(400)
+            page.evaluate('() => { window.__app.__scene(); window.__app.__front(6.0, 1.0); }')
         frame()
         page.click('#btnDrawer')
         page.wait_for_timeout(450)
