@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=129';
-import { buildScene } from './builders.js?v=129';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=129';
-import { buildOBJ } from './obj.js?v=129';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=129';
-import { parseCommand, CMD_HELP } from './cmd.js?v=129';
-import { buildDimItems } from './dims.js?v=129';
-import { buildAiImageParts } from './zoom.js?v=129';
-import { TwoD } from './twod.js?v=129';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=129';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=129';
+} from './store.js?v=130';
+import { buildScene } from './builders.js?v=130';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=130';
+import { buildOBJ } from './obj.js?v=130';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=130';
+import { parseCommand, CMD_HELP } from './cmd.js?v=130';
+import { buildDimItems } from './dims.js?v=130';
+import { buildAiImageParts } from './zoom.js?v=130';
+import { TwoD } from './twod.js?v=130';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=130';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=130';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=129';
+import { gateOutput } from './monetize.js?v=130';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -6667,13 +6667,14 @@ class App {
       $('#propBadge').textContent = EQUIP_TYPES[spec.type].label;
       body.innerHTML = `
         ${this.selToolsRow()}
-        ${this.rot3Field(spec)}
-        ${this.gaugeHeadFields(spec)}
-        ${this.nippleThreadFields(spec)}
         <label class="field">이름<input type="text" data-f="name" value="${esc(spec.name)}"></label>
         <label class="field">📝 메모<input type="text" data-f="memo" maxlength="160" data-memo="1"
           placeholder="예: 기존 배관 / 철거 예정" value="${esc(spec.memo || '')}"
           title="이 부속·장비에 메모를 달면 3D 화면에 📝 라벨로 항상 표시됩니다"></label>
+        ${this.colorField(spec)}
+        ${this.rot3Field(spec)}
+        ${this.gaugeHeadFields(spec)}
+        ${this.nippleThreadFields(spec)}
         ${this.boreFields(spec)}
         ${this.connField(spec)}
         ${this.axisField(spec)}
@@ -6715,10 +6716,9 @@ class App {
           <label class="field">폭<input type="number" step="${sizeStep(spec)}" min="${sizeMin(spec)}" data-f="d" value="${fmtSize(spec.d)}"></label>
         </div>
         ${this.movePanelHtml()}
-        <div class="prop-section">회전 · 색상</div>
+        <div class="prop-section">회전</div>
         <div class="field-row">
           <label class="field">회전(°)<input type="number" step="15" data-f="rot" value="${fmt(spec.rot)}"></label>
-          <label class="field">색상<input type="color" data-f="color" value="${esc(spec.color)}"></label>
         </div>
         ${Array.isArray(spec.dir) ? `
         <p class="hint">배관 축 정렬 — 진행 방향 (${spec.dir.join(', ')})에 맞춰 원판·바디가 배관에 수직으로 서 있습니다. 회전값을 바꾸면 도면 축 기준(수평)으로 다시 놓입니다.</p>` : ''}
@@ -7787,7 +7787,12 @@ class App {
   //  선택한 것(여러 개·연결된 것 모두 포함)의 배관·부속에 한 번에 적용한다.
   colorField(spec) {
     const isPipe = !!(spec && Array.isArray(spec.points));
-    const cur = (spec && spec.color) ? String(spec.color).toLowerCase() : '';
+    // v130 — 부속·장비는 spec.color에 EQUIP_TYPES 재질색(은색·회색)이 늘 채워져 있다.
+    //  그래서 그대로 비교하면 [기본] 칩이 켜지지 않고 머리에 `#c9d0d6`가 뜨더(사용자 제보).
+    //  재질색과 같으면 색 지정이 없는 것으로 보고 [기본]을 켠다 — 배관(색 없음)과 같은 판정.
+    const cur = isPipe
+      ? ((spec && spec.color) ? String(spec.color).toLowerCase() : '')
+      : (this.equipLineColor(spec) || '');
     const chips = COLOR_PRESETS.map((c) => {
       const on = (c.col || '') === cur;
       return `<button type="button" class="noz-chip color-chip${on ? ' on' : ''}"
@@ -7796,21 +7801,24 @@ class App {
             title="${c.label}${c.name ? ` · ${c.name}` : ''}">${c.col ? '' : '기본'}</button>`;
     }).join('');
     return `
-        <div class="prop-section">🎨 색상 — 라인 구분 <span class="rot3-now">${cur ? cur : '재질색'}</span></div>
+        <div class="prop-section">🎨 색상 — 라인 구분 <span class="rot3-now color-now">${cur ? cur : '재질색'}</span></div>
         <div class="noz-presets">${chips}</div>
         <div class="field-row">
           <label class="field">직접 고르기<input type="color" data-f="color" value="${esc((spec && spec.color) || '#8a939c')}"></label>
         </div>
-        <p class="hint">${isPipe ? '배관' : '부속'} 색만 바꿉니다 — 관경·길이·접합은 그대로입니다. [기본]을 누르면 재질색으로 돌아갑니다. 여러 개를 골라 두면 한 번에 같은 색으로 바뀌어 라인을 통째로 구분할 수 있습니다.</p>`;
+        <p class="hint">${isPipe ? '배관' : (EQUIP_TYPES[spec.type] && EQUIP_TYPES[spec.type].cat === 'equip' ? '장비' : '부속')} 색만 바꿉니다 — 관경·길이·접합은 그대로입니다. [기본]을 누르면 재질색으로 돌아갑니다. 여러 개를 골라 두면 한 번에 같은 색으로 바뀌어 라인을 통째로 구분할 수 있습니다.</p>`;
   }
 
   // 여러 개(또는 🔗 연결된 것 모두)를 골랐을 때 — 고른 배관·부속 색을 한 번에.
   multiColorField() {
     const items = this.selectedSpecs();
     if (!items.length) return '';
-    const pipes = items.filter(({ spec }) => Array.isArray(spec.points));
-    const cur = pipes.length ? String(pipes[0].spec.color || '').toLowerCase() : '';
-    const same = pipes.every(({ spec }) => String(spec.color || '').toLowerCase() === cur);
+    // 고른 것 전부(배관·부속)의 "색 지정"을 본다 — 재질색이면 빈 값으로 친다(colorField와 같은 규칙).
+    const cols = items.map(({ spec }) => (Array.isArray(spec.points)
+      ? String(spec.color || '').toLowerCase()
+      : (this.equipLineColor(spec) || '')));
+    const cur = cols[0] || '';
+    const same = cols.every((c) => c === cur);
     const chips = COLOR_PRESETS.map((c) => {
       const on = same && (c.col || '') === cur;
       return `<button type="button" class="noz-chip color-chip${on ? ' on' : ''}"
@@ -7818,14 +7826,42 @@ class App {
             title="${c.label}${c.name ? ` · ${c.name}` : ''}">${c.col ? '' : '기본'}</button>`;
     }).join('');
     return `
-        <div class="prop-section">🎨 고른 ${items.length}개 색 한 번에 <span class="rot3-now">${pipes.length ? (same && cur ? cur : '여러 색') : '부속'}</span></div>
+        <div class="prop-section">🎨 고른 ${items.length}개 색 한 번에 <span class="rot3-now color-now">${same && cur ? cur : (same ? '재질색' : '여러 색')}</span></div>
         <div class="noz-presets">${chips}</div>
+        <div class="field-row">
+          <label class="field">직접 고르기<input type="color" data-pcol="1" value="${esc(cur || '#8a939c')}"></label>
+        </div>
         <p class="hint">라인을 통째로 골라(🔗 연결된 것 모두) 색 칩을 한 번 누르면 그 계통 전체가 같은 색이 됩니다 — 확대해도 헷갈리지 않게.</p>`;
   }
 
-  // 선택한 것 전부의 색을 바꾼다(빈 값이면 재질색으로).
-  setSelectedColor(col) {
+  // 색을 바꿀 때마다 창을 다시 그리면 스크롤·초점을 잃는다 — 칩 켜짐과 머리 글자만 제자리에서 맞춘다.
+  //  · 직접 고르기(안드로이드 색 고르기)로 바꿨을 때 쓴다 — 칩을 누를 때는 renderProps가 다시 그린다.
+  syncColorChips(spec) {
+    const body = $('#propBody');
+    if (!body) return;
+    const eff = (s) => (Array.isArray(s.points)
+      ? String(s.color || '').toLowerCase()
+      : (this.equipLineColor(s) || ''));
     const items = this.selectedSpecs();
+    let cur = '';
+    let same = true;
+    if (items.length > 1) {
+      const cols = items.map(({ spec: s }) => eff(s));
+      cur = cols[0] || '';
+      same = cols.every((c) => c === cur);
+    } else if (spec) {
+      cur = eff(spec);
+    }
+    body.querySelectorAll('.color-chip').forEach((b) => {
+      const col = String(b.dataset.col || '').toLowerCase();
+      b.classList.toggle('on', same && col === cur);
+    });
+    const now = body.querySelector('.color-now');
+    if (now) now.textContent = same ? (cur || '재질색') : '여러 색';
+  }
+
+  // 선택한 것 전부의 색을 바꾼다(빈 값이면 재질색으로).
+  setSelectedColor(col) {    const items = this.selectedSpecs();
     if (!items.length) return;
     const c = col && /^#[0-9a-f]{6}$/i.test(col) ? col.toLowerCase() : '';
     this.pushUndo(c ? '색상 변경' : '색상 기본으로');
@@ -14567,6 +14603,8 @@ class App {
         }
         spec[t.dataset.f] = v;
         this.refreshScene();
+        // 직접 고르기로 색을 바꿈 — 다시 그리지 않고 칩·머리 글자만 맞춘다
+        if (t.dataset.f === 'color') this.syncColorChips(spec);
         if (t.dataset.f === 'conn') this.renderProps();
       } else if (t.dataset.ptf) {
         const i = Number(t.dataset.pt);
@@ -14589,6 +14627,8 @@ class App {
     body.addEventListener('change', (ev) => {
       const t = ev.target;
       if (!t || !t.dataset) return;
+      // 고른 여러 개에 직접 고른 색을 한 번에 — 칩과 같다(창을 다시 그려 칩이 맞춰진다)
+      if (t.dataset.pcol) { this.setSelectedColor(t.value); return; }
       // 3축 회전 각도(도) 직접 입력 (v114)
       if (t.dataset.rotf) { this.setRotField(t.dataset.rotf, t.value); return; }
       // v122 — 속성 창 맨 위 치수(mm) 입력 · 구간 고르기
