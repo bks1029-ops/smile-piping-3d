@@ -34,6 +34,9 @@
     v124 24/29 · v125 41/46 · v126 50/55(모두 버전 문자열) · v94 48/49(기존 1) · v122 44/50(버전 5 + 0.15m 팬 항목 1: 그 시험은 손을 뗀 260ms 만 재어
     프레임률에 따라 값이 흔들린다 — 같은 성질을 감쇠가 끝날 때까지 재면 2.60mm/px 로 통과) · v115 24/29 · v117 8건 — 둘 다 **"8cm에서 멈춘다·팬 상한 4.5배"** 를
     기대값으로 둔 옛 시험이라 v129 의 새 동작(파고들기·상한 25)과 어긋난다.
+- **배포** 라이브 `?v=129` · `download.html` v1.0.40 — `tools/verify-v129-live.py` **20/20 PASS**(라이브에서 휠 29칸 2.0→0.08m ·
+  코앞 파고들기 칸당 23.5mm로 앞 배관 통과 · 축소 · 화면 이동 2.34/2.72/3.27mm/px · `↩ 되돌리기` 레이아웃 · 실제 클릭 되돌리기 ·
+  🗑️ 선택 삭제 · ☰ 전체 삭제 확인/취소/되돌리기 · 콘솔 0) · `tools/verify-download.py` **114/114** · 라이브 스크린샷 `/workspace/shots-v129/`.
 - **빌드** `downloads/easypipe-v1.0.40.apk` 9,502,503 B (MD5 `7d712852e763246b5d09b7cd561dbe11` · v2 서명 SHA-256 `89519bca…0f86` 동일 ·
   versionCode 42 / 1.0.40 · assets `?v=129`·`watchZoomIntent`·`settleOrbitTarget`·`deletePicked`·`confirmClearAll` 확인) ·
   `downloads/easypipe-v1.0.40.aab` 7,065,126 B. **Play Console 업로드는 하지 않음**(통신판매업 신고 대기).
