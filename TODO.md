@@ -9,7 +9,7 @@
 - **⑤ 2D 측면 펌프 원 호 (`js/dxf.js` `drawSectionFitting`)** — 단면 기호 가리기 판(`LAYERS.MASK`)을 1.55r → **1.05r**(기호 외곽 원 안쪽)로 줄여 펌프 외곽 원(R=0.216) 호가 끊겨 보이지 않는다(3개 MASK 모두 호와 교차 0 · 기호 구분은 그대로).
 - **⑥ 🧲 맞춤 이미 맞은 상태 안내 (`js/main.js` `alreadyAlignedTarget` · `snapSelectedToNearest`)** — 이미 0.5mm 안으로 접합면·중심축에 맞아 있으면 `이미 접합면에 맞아 있습니다 (0.0mm) (PL-LOW 끝)` · 60mm 안에 맞출 대상이 없을 때만 기존 `60mm 안에 맞출 접합면·중심축이 없습니다` 안내. 5mm 어긋난 밸브 맞춤 동작은 그대로.
 - **⑦ 👁️ 이 배관만 보기에서 큰 장비 유지 (`js/main.js` `isMajorEquipSpec` · `focusSpecVisible` · `applyFocusView` · `focusVisibleSpecCount` · `updateFocusBar`)** — `EQUIP_TYPES.cat==='equip'`(펌프·열교환기·탱크·헤더·제어반)은 isolate 중에도 3D 화면·터치 픽에 남기고 다른 배관·소형 부속(밸브·피팅·계기)은 숨긴다. 배너 `👁️ N개만 보는 중 · 이어진 한 가닥 (장비 포함)` · 토스트 `(나머지 배관·부속은 숨김 · 큰 장비는 표시)` · 전체 보기 복귀 그대로.
-- **검증 — `tools/verify-v137.py` 45/45 PASS** (1536×743 실브라우저 · 예시 도면 버튼 실제 클릭 · 2D 모드에서 불러오기 포함) · **`tools/verify-download.py` 114/114 PASS** · **`tools/verify-v137-live.py` 11/11 PASS**
+- **검증 — `tools/verify-v137.py` 45/45 PASS** (1536×743 실브라우저 · 예시 도면 버튼 실제 클릭 · 2D 모드에서 불러오기 포함) · **`tools/verify-download.py` 114/114 PASS** · **`tools/verify-v137-live.py` 10/10 PASS**
   - ⓪ 파일: js 13파일 esprima OK · index `?v=137` 2곳(`?v=136` 0) · js 6파일 `?v=137` · `#appVer` v137 · version.json 1.0.48/50/v137 · APK 9,592,535 B · MD5 `2c3cb8a8e6aa872a6d686857a1449740` · AAB 7,091,660 B · download.html v1.0.48 · gradle 50/1.0.48 · version-log v137 · APK badging 50/1.0.48 · apksigner v2 OK · APK assets `?v=137`·`isMajorEquipSpec` 포함
   - ① 실사용 예시 도면: 3D 버튼 → 1,000(X)·500(Z) 직각 · 2D 모드에서 불러오기 → 같은 직각 도면(1,500 합침 없음) · 보던 2D 화면 유지 · 2D·P&ID 10보기 DIM 모두 `1,000`·`500`(1,500 0) · 10보기 DIM 글자 모두 가시 영역 안
   - ② 치수선: 2D 측면 접힘 치수 막대 + 화살촉 4 + 기준 원 1 · 500 치수선 0.15m(측면·좌대각) · P&ID 정면 틱(-2.768·-1.539) = 그려진 선 끝 · P&ID 평면·2D 평면 치수 일치
@@ -18,7 +18,7 @@
   - ⑤ 🧲 맞춤: 이미 맞음 → `이미 접합면에 맞아 있습니다 (0.0mm)` · 대상 없음 → `60mm 안에 …` · 5mm → `맞췄어요 · 0.0mm` · `preview-v137-align-toast.png`
   - ⑥ 이 배관만 보기: 펌프·탱크·열교환기 화면 표시·터치 유지 · 다른 배관(PL-B)·멀리 있는 밸브 숨김 · 배너 `(장비 포함)` · 전체 보기 복귀 · `preview-v137-isolate-equip.png`
   - ⑦ 콘솔·페이지 에러 0
-- **배포**: 캐시 버스터 `?v=137` · version.json v1.0.48/v137/50 · download.html v1.0.48 · build.gradle versionCode 50 / versionName 1.0.48 · APK/AAB 빌드·서명(apksigner v2 OK · aapt2 badging 50/1.0.48) · 커밋 → `git push` → GitHub Pages 배포 확인 · **GitHub Release `v1.0.48`**(`easypipe-v1.0.48.apk`·`easypipe-v1.0.48.aab` 업로드) · **Play Console 업로드·제출 안 함**
+- **배포**: 캐시 버스터 `?v=137` · version.json v1.0.48/v137/50 · download.html v1.0.48 · build.gradle versionCode 50 / versionName 1.0.48 · APK/AAB 빌드·서명(apksigner v2 OK · aapt2 badging 50/1.0.48) · 커밋 `7227253` `git push` → GitHub Pages 배포 뒤 **라이브 확인**: `index.html?v=137` 200(`?v=137` 2 · `#appVer` v137 · 타이틀 `웹 v137 · 앱 v1.0.48`) · `version.json` 1.0.48/v137/50 · `js/main.js`·`dxf.js`·`twod.js`·`download.html` 로컬과 MD5 일치 · `downloads/easypipe-v1.0.48.apk` 200(9,592,535 B · MD5 `2c3cb8a8e6aa872a6d686857a1449740` 일치) · `.aab` 200(7,091,660 B) · `verify-v137-live.py` 10/10 PASS · `verify-download.py` 114/114 PASS. **GitHub Release `v1.0.48`**: https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.48 — 자산 `easypipe-v1.0.48.apk`(9,592,535 B) · `easypipe-v1.0.48.aab`(7,091,660 B) 업로드. **Play Console 업로드·제출 안 함**
 - **스크린샷**: `preview-v137-2d-plan.png` · `preview-v137-2d-side.png` · `preview-v137-align-toast.png` · `preview-v137-isolate-equip.png` · `preview-v137-live.png`
 
 ## 완료 — v136 (2026-12-18) · v1.0.47 — **부속 자석 스냅 · 15mm 미세 중심 맞춤 · 🧲 맞춤 버튼 · 2D·P&ID 10보기 치수 · 흰 배경 컷 여백 · 인쇄 패널 vs 2D 하단 바 · 측면 단면 기호 펼침**
