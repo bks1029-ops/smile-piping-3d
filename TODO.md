@@ -18,7 +18,7 @@
   - ⑥ 용접 노즐: 드롭다운 flange·socket·weld('용접') · UI 선택 후 nozList conn weld · seat 없음 · 위 노즐 플랜지 0장(아래 50A 노즐 1장 유지) · 스텁 r=0.057(nz.r)·비드 r=0.0638(1.12×) — `preview-v133-nozzle-flange.png`·`preview-v133-nozzle-weld.png`
   - ⑦ 콘솔·페이지 에러 0
   - **회귀**: `tools/verify-v132.py` **101/107** — 실패 6개 전부 구버전(v132) 버전 문자열 검사(`?v=132`·1.0.43/45·download.html)이고 기능 항목(2D·P&ID 5보기·인쇄·DXF·콘솔 0·모바일)은 전부 PASS
-- **배포**: 캐시 버스터 `?v=133` · version.json v1.0.44/v133/46 · download.html v1.0.44 · build.gradle versionCode 46 / versionName 1.0.44 · APK/AAB 빌드·서명(Smile Industry 인증서) · 커밋·`git push` → GitHub Pages 라이브 확인 예정. **Play Console 업로드 안 함**
+- **배포**: 캐시 버스터 `?v=133` · version.json v1.0.44/v133/46 · download.html v1.0.44 · build.gradle versionCode 46 / versionName 1.0.44 · APK/AAB 빌드·서명(Smile Industry 인증서 `CN=Smile Industry…`, apksigner verify OK) · 커밋 `60aef40` `git push` → GitHub Pages 배포(약 2분) 뒤 **라이브 확인**: `index.html` 200(`?v=133` 2 · `?v=132` 0) · 라이브 `js/main.js` 에 `padPos.v2` 포함 · `version.json` 200(1.0.44/46/v133) · `download.html` 200(v1.0.44) · `downloads/easypipe-v1.0.44.apk` 200(9,539,559 B · MD5 `7938fed67c4fef2c47ffa4decb06dbd7` 라이브 파일과 일치) · `.aab` 200(7,075,870 B) · `tools/verify-download.py` **114/114 PASS**(로컬+라이브). **Play Console 업로드·제출 안 함**
 
 ## 완료 — v132 (2026-12-18) · v1.0.43 — 2D·P&ID·DXF **인쇄 가독성·중심선·단면·치수·DXF 패치(뮤즈)**
 
