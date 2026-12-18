@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=139';
-import { buildScene, setCadDetail } from './builders.js?v=139';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=139';
-import { buildOBJ } from './obj.js?v=139';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=139';
-import { parseCommand, CMD_HELP } from './cmd.js?v=139';
-import { buildDimItems } from './dims.js?v=139';
-import { buildAiImageParts } from './zoom.js?v=139';
-import { TwoD } from './twod.js?v=139';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=139';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=139';
+} from './store.js?v=140';
+import { buildScene, setCadDetail } from './builders.js?v=140';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=140';
+import { buildOBJ } from './obj.js?v=140';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=140';
+import { parseCommand, CMD_HELP } from './cmd.js?v=140';
+import { buildDimItems } from './dims.js?v=140';
+import { buildAiImageParts } from './zoom.js?v=140';
+import { TwoD } from './twod.js?v=140';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=140';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=140';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=139';
+import { gateOutput } from './monetize.js?v=140';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -912,9 +912,13 @@ class App {
     try { localStorage.setItem('smilePiping3D.cadView', this.cadView ? 'on' : 'off'); } catch (e) { /* ignore */ }
     this.applyCadView();
     this.refreshScene();
+    // v140 — 2D·P&ID 5보기도 같은 밝은 도면 바탕(#f4f6f9)으로 곧바로 다시 그린다(끄면 다크 복귀).
+    if (this.twoD) { this.twoD.schedule(); }
+    this.updateTwoBar();
     this.toast(this.cadView
-      ? '📐 CAD 뷰 켜짐 — 밝은 도면 바탕 · 외곽선 · 부속 디테일'
-      : '🌙 기본 3D 뷰로 되돌림 (다크)');
+      ? (this.mode !== '3d' ? '📐 CAD 뷰 켜짐 — 2D 도면도 밝은 도면 바탕 · 어두운 선으로'
+        : '📐 CAD 뷰 켜짐 — 밝은 도면 바탕 · 외곽선 · 부속 디테일')
+      : (this.mode !== '3d' ? '🌙 기본 2D 뷰로 되돌림 (다크)' : '🌙 기본 3D 뷰로 되돌림 (다크)'));
   }
 
   // 색·조명·버튼 표시를 CAD/다크 모드에 맞춘다. 끄면 처음 값 그대로 되돌린다.
@@ -926,8 +930,16 @@ class App {
       btn.classList.toggle('active', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       btn.title = on
-        ? 'CAD 뷰 켜짐 — 누르면 기존 다크 3D 화면으로 되돌립니다'
+        ? 'CAD 뷰 켜짐 — 누르면 기존 다크 화면으로 되돌립니다'
         : 'CAD 뷰 — 밝은 도면 바탕 · 외곽선 · 부속 디테일(볼트·타이로드·눈금)로 보기';
+    }
+    // v140 — 2D 도구 바의 📐 CAD 버튼도 같은 상태를 보여 준다.
+    const c2 = $('#twoCadView');
+    if (c2) {
+      c2.classList.toggle('active', on);
+      c2.setAttribute('aria-pressed', on ? 'true' : 'false');
+      c2.title = on ? 'CAD 뷰 켜짐 — 누르면 2D 다크 화면으로 되돌립니다'
+        : 'CAD 뷰 — 2D·P&ID 보기5보기를 밝은 도면 바탕(#f4f6f9)으로 보기';
     }
     if (this.scene) {
       this.scene.background = new THREE.Color(on ? 0xf4f6f9 : 0x0d1014);
@@ -4639,6 +4651,9 @@ class App {
   //  🧲 자석이 꺼져 있어도 사용자가 버튼을 눌렀으면 동작한다. 60mm 안에 없으면 안내만 한다.
   // v137 — 이미 접합면 또는 같은 축(중심축)에 0.5mm 안으로 맞아 있는지 — 60mm 안에 맞출 대상이
   //  아예 없는 경우와 구분하려고 shares: microAlignSnap 과 같은 기준(대상 3D 좌표·축)으로 살핀다.
+  // v140 — 축 일치도 **실제 거리(0~5mm)** 만 이미 맞음으로 본다 — 예전엔 같은 직선 위에 있기만 하면
+  //  축 방향으로 150mm 떨어져 있어도 "이미 중심축에 맞아 있습니다 (0.0mm)"가 떠서, 배관을 500mm
+  //  옮긴 뒤에도 그 안내가 나왔다(묘즈 v139 재검증). 이제 d ≤ 5mm 만 이미 맞음이고 그 밖은 "60mm 안에 …".
   alreadyAlignedTarget(items) {
     const list = items || [];
     if (!list.length) return null;
@@ -4646,6 +4661,7 @@ class App {
     const targets = this.alignTargets3D(moving);
     if (!targets.length) return null;
     let face = null, axis = null;
+    const ALREADY = 0.005;                  // 이미 맞음으로 보는 최대 거리 5mm
     list.forEach((it) => {
       const spec = it.spec || it;
       this.specAnchorPoints(spec).forEach((mp) => {
@@ -4656,12 +4672,13 @@ class App {
           const d = Math.hypot(dx, dy, dz);
           if (d <= 0.0005 && !face) face = t;
           if (!mp.axis || !t.axis) return;
+          if (d > ALREADY) return;            // v140 — 5mm 밖은 이미 맞음이 아니다
           const dot = mp.axis.x * t.axis.x + mp.axis.y * t.axis.y + mp.axis.z * t.axis.z;
           if (Math.abs(dot) <= 0.7) return;
           const ax = t.axis;
           const along = dx * ax.x + dy * ax.y + dz * ax.z;
           const lat = Math.hypot(dx - ax.x * along, dy - ax.y * along, dz - ax.z * along);
-          if (lat <= 0.0005 && Math.abs(along) <= 0.15 && !axis) axis = t;
+          if (lat <= 0.0005 && Math.abs(along) <= ALREADY && !axis) axis = t;
         });
       });
     });
@@ -5472,6 +5489,11 @@ class App {
       let faces = [];
       try { faces = equipConnectFaces(eq) || []; } catch (e) { faces = []; }
       if (!faces.length) return null;
+      // v140 — 배관을 축 방향이 아닌 곳(위·앞·뒤 등)으로 옮길 땐 접합 부속이 따라오면 안 된다.
+      //  (예: 평면 배관을 위로 500mm 옮겼을 때 플랜지가 같이 딸려가 "이미 중심축에 맞아 있습니다"가
+      //  반복되던 묘즈 v139 재검증) — 부속도 안쪽 유로 축이 이동 방향 u 와 나란할 때만 따라온다.
+      const alongMove = faces.some((f) => f && f.axis && Math.abs(f.axis.x * u.x + f.axis.y * u.y + f.axis.z * u.z) > 0.98);
+      if (!alongMove) return null;
       const my = { parts: [], movers: [] };
       for (const f of faces) {
         if (!f || !f.tip) continue;
@@ -10149,19 +10171,55 @@ class App {
       { action: '되돌리기', onAction: () => this.undo() });
   }
 
+  // v140 — 장비의 XZ 바운딩 크기(m) — 회전(rot, Y축)을 반영한 축 정렬 폭(wx)·깊이(dz).
+  //  사용자 제보 `#48293`(사각 물탱크 복제본이 원본과 겹침): 예전 복제는 크기와 무관하게 `+0.8m`만
+  //  더해 가로 폭 0.8m보다 큰 탱크·제어반·펌프는 원본과 겹쳐 생겼다.
+  equipXZSize(spec) {
+    const w = Math.max(0.2, Number(spec && spec.w) || 0.6);
+    const d = Math.max(0.2, Number(spec && spec.d) || 0.6);
+    const th = ((Number(spec && spec.rot) || 0) * Math.PI) / 180;
+    const c = Math.abs(Math.cos(th)), s = Math.abs(Math.sin(th));
+    return { wx: Math.max(0.2, w * c + d * s), dz: Math.max(0.2, w * s + d * c) };
+  }
+
+  // v140 — 겹치지 않는 '바로 옆' 자리: 복제(duplicateSelected)·붙여넣기(pasteSpot) 공통 헬퍼.
+  //  · 원본의 회전을 반영한 바운딩(wx·dz)으로, 짧은 쪽(보통 깊이)을 따라 나란히 세우고 여유 0.4m.
+  //  · 이미 다른 장비가 그 자리에 있으면 AABB(회전 반영)로 겹침을 보고 한 칸씩 더 민다.
+  sideSpot(src, anchor) {
+    const a = this.equipXZSize(src);
+    const alongZ = a.dz <= a.wx;                 // 짧은 쪽을 따라 나란히 — 펌프는 옆으로, 탱크는 앞뒤로
+    const gap = 0.4;
+    const step = (alongZ ? a.dz : a.wx) + gap;
+    const base = anchor ? { x: anchor.x, z: anchor.z } : { x: this.cmdCursor.x, z: this.cmdCursor.z };
+    const hit = (x, z) => this.state.equipment.some((e) => {
+      if (!e) return false;
+      const b = this.equipXZSize(e);
+      return Math.abs(e.x - x) < (a.wx + b.wx) / 2 + 0.15
+        && Math.abs(e.z - z) < (a.dz + b.dz) / 2 + 0.15;
+    });
+    let x = base.x, z = base.z;
+    for (let i = 0; i < 12; i += 1) {
+      if (alongZ) z = base.z + step * (i + 1); else x = base.x + step * (i + 1);
+      if (!hit(x, z)) break;
+    }
+    return { x: r3(x), z: r3(z), alongZ, step, wx: a.wx, dz: a.dz };
+  }
+
   duplicateSelected() {
     const spec = this.getSelectedSpec();
     if (!spec || this.selection.kind !== 'equipment') return;
     this.pushUndo('복제: ' + spec.name);
+    // v140 — 고정 +0.8m 대신 장비의 실제 회전 반영 크기(wx·dz)만큼 떨어뜨리고 기존 장비도 피한다.
+    const spot = this.sideSpot(spec, spec);
     const copy = makeEquipment(spec.type, {
-      ...spec, x: spec.x + 0.8, name: spec.name + ' (복제)',
+      ...spec, id: undefined, x: spot.x, z: spot.z, name: spec.name + ' (복제)',
     });
     // 복제한 계기도 배관 외벽에 다시 붙인다(니쁠이 허공을 향하지 않게).
     if (GAUGE_TYPES.has(copy.type)) attachGaugeToPipe(this.state.pipes, copy);
     this.state.equipment.push(copy);
     this.selection = { kind: 'equipment', id: copy.id };
     this.rebuild();
-    this.toast('장비를 복제했습니다.');
+    this.toast(`장비를 복제했습니다. (${spot.alongZ ? '앞뒤' : '좌우'} ${Math.round(spot.step * 1000)}mm 옆 · 겹침 없음)`);
   }
 
   // ── 복사 · 붙여넣기 (v72) ────────────────────────────────────────────────
@@ -10200,26 +10258,12 @@ class App {
   }
 
   // 붙일 자리 — 원본이 아직 있으면 그 옆, 없으면 지금 고른 것 옆, 그것도 없으면 커서.
-  // 긴 축을 따라 나란히 세우고(펌프·헤더), 이미 다른 장비가 있으면 한 칸씩 더 밀어 놓는다.
+  // v140 — sideSpot 공통 헬퍼: 회전 반영 바운딩(wx·dz)+0.4m 여유, 기존 장비 겹침 회피(90° 돌아간 탱크도 OK).
   pasteSpot(src) {
     const live = this.state.equipment.find((e) => e.id === (this.clipboard && this.clipboard.id));
     const sel = this.getSelectedSpec();
     const anchor = live || (sel && !Array.isArray(sel.points) ? sel : null);
-    const w = Math.max(0.2, Number(src.w) || 0.6);
-    const d = Math.max(0.2, Number(src.d) || 0.6);
-    // 짧은 쪽(보통 깊이)을 따라 나란히 — 펌프는 옆으로, 탱크는 앞뒤로 줄을 선다.
-    const alongZ = d <= w;
-    const step = (alongZ ? d : w) + 0.4;
-    const base = anchor ? { x: anchor.x, z: anchor.z } : { x: this.cmdCursor.x, z: this.cmdCursor.z };
-    const hit = (x, z) => this.state.equipment.some((e) => Math.abs(e.x - x) < (w + Number(e.w || 0)) / 2 + 0.15
-      && Math.abs(e.z - z) < (d + Number(e.d || 0)) / 2 + 0.15);
-    let x = base.x;
-    let z = base.z;
-    for (let i = 0; i < 8; i += 1) {
-      if (alongZ) z = base.z + step * (i + 1); else x = base.x + step * (i + 1);
-      if (!hit(x, z)) break;
-    }
-    return { x, z, alongZ };
+    return this.sideSpot(src, anchor);
   }
 
   pasteClipboard() {
@@ -13428,6 +13472,8 @@ class App {
       this.updateTwoBar();
     });
     on('#twoFit', 'click', () => this.twoD.fit());
+    // v140 — 2D에서도 📐 CAD 뷰 토글 (3D 보기 바는 2D에서 숨겨지므로 2D 도구 바에 따로 둔다).
+    on('#twoCadView', 'click', () => this.setCadView(!this.cadView));
 
     // ── 2D 보기 방향(평면·정면·측면) + 방향 조이스틱 (v103) ──────────────
     $$('#twoViews [data-view]').forEach((b) => b.addEventListener('click', () => {
@@ -13591,6 +13637,12 @@ class App {
     if (s) { s.classList.toggle('active', two.snapOn); s.setAttribute('aria-pressed', two.snapOn ? 'true' : 'false'); }
     const d = $('#twoDims');
     if (d) { d.classList.toggle('active', two.showDims); d.setAttribute('aria-pressed', two.showDims ? 'true' : 'false'); }
+    const cv = $('#twoCadView');
+    if (cv) {
+      const on = !!this.cadView;
+      cv.classList.toggle('active', on);
+      cv.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
     const hint = $('#twoHint');
     if (hint) {
       const vName = two.view === 'front' ? '정면' : two.view === 'side' ? '측면'
@@ -13688,22 +13740,82 @@ class App {
   }
 
   // ── DXF · DWG 입출력 ─────────────────────────────────────────────────
+  // v140 — 버튼을 눌렀는데 아무 일도 없어 보이지 않게:
+  //  ① 도면을 만들다 실패하면 안내 토스트  ② 결과 안내를 먼저 띄우고  ③ Blob → data: URL 순으로 내려받기
+  //  ④ 내려받기가 막힌 환경에서는 다시 시도·내용 복사 안내 창(안드로이드 WebView는 Downloads에 저장).
   dxfExport(modeHint) {
     const mode = modeHint || (this.mode === 'pid' ? 'pid' : 'plan');
     const view = this.twoD ? this.twoD.view : 'top';
     // 2D 화면의 `📏 치수` 상태와 **보는 방향(평면·정면·측면)**을 그대로 따른다.
     const opt = { selId: null, dimAll: this.twoD ? this.twoD.showDims : this.dimMode === 'all', view };
-    const sheet = mode === 'pid' ? buildPid(this.state, opt) : buildPlan(this.state, opt);
-    if (!sheet.prims.length) {
-      this.toast('내보낼 도면이 없습니다 — 배관이나 장비를 먼저 그려 주세요', { type: 'err' });
-      return;
+    let sheet = null, txt = '', name = '';
+    try {
+      sheet = mode === 'pid' ? buildPid(this.state, opt) : buildPlan(this.state, opt);
+      if (!sheet.prims.length) {
+        this.toast('내보낼 도면이 없습니다 — 배관이나 장비를 먼저 그려 주세요', { type: 'err' });
+        return false;
+      }
+      txt = toDXF(sheet.prims, { title: this.state.name });
+      const base = String(this.state.name || '이지배관').replace(/[\\/:*?"<>|\s]+/g, '-');
+      const tag = mode === 'pid' ? 'PANDID' : (view === 'front' ? '2D정면' : view === 'side' ? '2D측면' : '2D평면');
+      name = `${base}-${tag}.dxf`;
+    } catch (e) {
+      console.warn('DXF 내보내기 실패', e);
+      this.toast('DXF를 만들지 못했습니다 — 다시 시도하거나 잠시 후 이용해 주세요', { type: 'err' });
+      return false;
     }
-    const txt = toDXF(sheet.prims, { title: this.state.name });
-    const base = String(this.state.name || '이지배관').replace(/[\\/:*?"<>|\s]+/g, '-');
-    const tag = mode === 'pid' ? 'PANDID' : (view === 'front' ? '2D정면' : view === 'side' ? '2D측면' : '2D평면');
-    const name = `${base}-${tag}.dxf`;
-    downloadText(name, txt, 'application/dxf');
+    // 결과 안내를 먼저 띄우고 파일을 내려받는다 — 다운로드가 가려져도 화면에 결과가 남는다.
     this.toast(`📤 DXF 내보냄 — ${name} (도형 ${sheet.prims.length}개 · AutoCAD·캐디안에서 바로 열립니다)`, { timeout: 3200 });
+    const ok = this.saveDxfFile(name, txt);
+    if (!ok) this.showDxfFallback(name, txt);
+    return ok;
+  }
+
+  /** DXF 파일을 내려받는다 — Blob URL, 실패하면 data: URL. 성공하면 true. */
+  saveDxfFile(name, txt) {
+    const fire = (href) => {
+      try {
+        const a = document.createElement('a');
+        a.href = href;
+        a.download = name;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return true;
+      } catch (e) { return false; }
+    };
+    try {
+      if (window.Blob && window.URL && typeof URL.createObjectURL === 'function') {
+        const url = URL.createObjectURL(new Blob([txt], { type: 'application/dxf;charset=utf-8' }));
+        if (fire(url)) {
+          setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ } }, 5000);
+          return true;
+        }
+      }
+    } catch (e) { console.warn('DXF Blob 내려받기 실패 — data URL로 다시 시도', e); }
+    try { return fire('data:application/dxf;charset=utf-8,' + encodeURIComponent(txt)); } catch (e) { return false; }
+  }
+
+  /** 내려받기가 막힌 환경의 안내 창 — 다시 시도·내용 복사. */
+  showDxfFallback(name, txt) {
+    this.openModal({
+      title: '📤 DXF 내려받기 안내',
+      body: `<p class="hint">브라우저가 파일 내려받기를 막았을 수 있습니다. <b>다시 시도</b>를 누르거나, 아래 내용을 복사해 메모장·AutoCAD에 붙여넣어 <b>${esc(name)}</b>으로 저장해 주세요.</p>
+        <p class="hint">안드로이드 앱에서는 파일이 자동으로 <b>Downloads</b> 폴더에 저장됩니다.</p>
+        <textarea id="dxfFallbackText" readonly rows="6" style="width:100%;font-size:10.5px">${esc(String(txt).slice(0, 2000))}</textarea>`,
+      actions: [
+        { label: '📤 다시 시도', cls: 'accent', onClick: () => { if (this.saveDxfFile(name, txt)) this.toast(`📤 DXF 내보냄 — ${name}`); } },
+        { label: '📋 내용 복사', onClick: () => {
+          try {
+            const ta = document.getElementById('dxfFallbackText');
+            if (ta) { ta.select(); document.execCommand('copy'); }
+            this.toast('📋 DXF 앞부분을 복사했습니다');
+          } catch (e) { this.toast('복사하지 못했습니다 — 직접 선택해 복사해 주세요', { type: 'err' }); }
+        } },
+        { label: '닫기' },
+      ],
+    });
   }
 
   async dxfImport(file) {
@@ -14035,9 +14147,9 @@ class App {
       list.addEventListener('input', (e) => this.onCutListInput(e));
     }
     // 인쇄 창을 닫으면 시트를 지금 컷 목록으로 다시 맞춘다(다음 인쇄가 바로 되게).
-    window.addEventListener('afterprint', () => {
-      if (this.ppPrinted) { this.ppPrinted = false; this.buildPrintSheet(this.cuts); }
-    });
+    // v140 — afterprint·beforeprint는 recoverAfterPrint 한 곳으로 모아 인쇄 복귀 뒤 상태를 보장한다.
+    window.addEventListener('afterprint', () => this.recoverAfterPrint());
+    window.addEventListener('beforeprint', () => { document.body.classList.add('printing'); this.printing = true; });
     this.syncPrintOptions();
     this.applyPrintPageStyle();
     this.renderCutList();
@@ -14412,19 +14524,16 @@ class App {
       return null;
     }
     const cap = this.captureView();
-    // v134 — 2D·P&ID 컷 썸네일은 같은 도면(sheet)을 도면 경계에 맞춰 다시 그린다(twoD.captureThumb).
-    //  흰 배경이면 저장되는 PNG 원본과 같은 paper 팔레트·인쇄용 굵기 — 둘이 같은 그림이다.
-    const canVecThumb = this.mode !== '3d' && this.twoD && typeof this.twoD.captureThumb === 'function';
-    let thumb = cap.url;
-    if (canVecThumb) {
-      try { thumb = this.twoD.captureThumb({ white: cap.white }).url; } catch (e) { thumb = cap.url; }
-    }
+    // v140 — 컷 썸네일은 **저장 PNG 원본을 그대로 줄여** 만든다(2D·P&ID 포함).
+    //  예전(v134~139) 2D는 벡터로 따로 다시 그려(캡쳐Thumb) 썸네일이 원본과 달랐다 — 펌프가 잘리고
+    //  치수 라벨이 없으며 아래 빈 공간이 큰 썸네일(뮤즈 v139 재검증: "썸네일과 PNG 원본 불일치").
+    //  이제 모든 모드가 같은 makeThumb 경로 — 썸네일 = 원본 PNG의 축소본(비율·외곽틀·표제란·치수 모두 같다).
     const cut = {
       id: `cut${++this.cutSeq}`,
       title: `컷 ${this.cuts.length + 1}`,
       memo: '',
       url: cap.url,
-      thumb,                // 목록에는 먼저 원본(2D는 벡터 썸네일)을 쓰고, 작은 사본이 준비되면 바꿔 끼운다
+      thumb: cap.url,       // 작은 사본이 준비되면 바꿔 끼운다
       w: cap.w,
       h: cap.h,
       bg: cap.white ? 'white' : 'dark',
@@ -14436,15 +14545,13 @@ class App {
     const list = $('#ppList');
     const box = list && list.closest ? list.closest('.pp-body') : null;
     if (box) box.scrollTop = box.scrollHeight;
-    if (!canVecThumb) {
-      this.makeThumb(cap.url, cap.white).then((t) => {
-        cut.thumb = t;
-        // 다시 그리지 않고 그 칸의 그림만 바꾼다(제목을 치는 중이면 초점을 잃지 않게).
-        const el = document.querySelector(`#ppList img[data-id="${cut.id}"]`);
-        if (el && el.src !== t) el.src = t;
-      });
-    }
-    this.toast(`📷 ${cut.title} 담았습니다 — 3D를 다음 구역으로 옮겨 또 담으세요.`);
+    this.makeThumb(cap.url, cap.white).then((t) => {
+      cut.thumb = t;
+      // 다시 그리지 않고 그 칸의 그림만 바꾼다(제목을 치는 중이면 초점을 잃지 않게).
+      const el = document.querySelector(`#ppList img[data-id="${cut.id}"]`);
+      if (el && el.src !== t) el.src = t;
+    });
+    this.toast(`📷 ${cut.title} 담았습니다 — ${this.mode === '3d' ? '3D를' : '화면을'} 다음 구역으로 옮겨 또 담으세요.`);
     return cut;
   }
 
@@ -14772,12 +14879,59 @@ class App {
     });
   }
 
+  // v140 — 인쇄 실행 + 복귀 보장.
+  //  · window.print() 는 보통 인쇄 창을 닫은 뒤에 돌아온다. 돌아오면 곧바로 recoverAfterPrint() 로
+  //    화면 상태(인쇄 패널·2D 버튼·손가락 상태)를 되돌리고, afterprint 이벤트·안전 타이머도 함께 받는다.
+  //  · 인쇄 창이 떠 있는 동안 다시 누르면 중복 인쇄하지 않고 안내만 한다.
   doPrint() {
+    if (this.printing) {
+      this.toast('🖨️ 인쇄 창이 이미 열려 있습니다 — 창을 닫은 뒤 다시 눌러 주세요', { timeout: 2400 });
+      return;
+    }
+    this.printing = true;
+    this.ppRestorePending = true;
+    document.body.classList.add('printing');
+    try { clearTimeout(this._printWatch); } catch (e) { /* ignore */ }
+    // 안전망: 인쇄 창이 막혀 afterprint 도 늦게 오면 2분 뒤 자동 복구(버튼이 영영 먹통이 되지 않게)
+    this._printWatch = setTimeout(() => this.recoverAfterPrint(), 120000);
     try {
       window.print();
     } catch (e) {
       console.warn('인쇄 창을 열지 못했습니다', e);
       this.toast('인쇄 창을 열지 못했습니다 — 브라우저의 인쇄를 이용해 주세요.', { type: 'err' });
+    }
+    // 창을 닫고 돌아온 직후(또는 WebView·비동기 인쇄처럼 바로 돌아온 경우) 상태를 되돌린다.
+    setTimeout(() => this.recoverAfterPrint(), 60);
+  }
+
+  // 인쇄·복귀 뒤 화면 상태 복구 — 인쇄 패널·컷 목록·2D 버튼·손가락 상태를 정상으로 되돌린다.
+  recoverAfterPrint() {
+    const wasPrinting = !!this.printing;
+    this.printing = false;
+    try { clearTimeout(this._printWatch); } catch (e) { /* ignore */ }
+    this._printWatch = null;
+    document.body.classList.remove('printing');
+    // 인쇄 창이 떠 있는 동안 pointerup 없이 끊긴 조이스틱·끌기 상태를 푼다.
+    try {
+      if (this.twoD) {
+        if (this.twoD.pointers && this.twoD.pointers.clear) this.twoD.pointers.clear();
+        this.twoD.gesture = null;
+        this.twoD.pinch = null;
+        this.twoD.preview = null;
+      }
+    } catch (e) { /* ignore */ }
+    try { if (this.moveDragState) { this.moveDragState = null; this.moveDrag = false; } } catch (e) { /* ignore */ }
+    // 인쇄가 실제로 돌았다면 시트를 지금 컷 목록으로 다시 맞추고 패널 표시를 다시 맞춘다.
+    if (this.ppRestorePending || wasPrinting) {
+      this.ppRestorePending = false;
+      this.renderCutList();
+      this.syncPrintOptions();
+      if (this.cuts && this.cuts.length) this.buildPrintSheet(this.cuts).catch(() => {});
+    }
+    this.updateTwoBar();
+    if (this.twoD && this.mode !== '3d') {
+      try { this.positionTwoPad(); } catch (e) { /* ignore */ }
+      this.twoD.schedule();
     }
   }
 

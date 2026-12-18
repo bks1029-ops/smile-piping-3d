@@ -5,12 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=139';
-import { parseCommand } from './cmd.js?v=139';
+import { makePipe } from './store.js?v=140';
+import { parseCommand } from './cmd.js?v=140';
 import {
   buildPlan, buildPid, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
   PLAN_VIEWS, projectPoint, normView, isIsoView, textBox,
-} from './dxf.js?v=139';
+} from './dxf.js?v=140';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -28,6 +28,15 @@ const THEME = {
     pipe: '#10161d', center: '#44535f', fill: 'rgba(22,32,42,0.04)',
     fitting: '#6e4800', equip: '#17457e', dim: '#26333f', text: '#0b1118',
     ref: '#7e8b98', sel: '#b26b00', frame: '#1b2530', chrome: '#1b2530',
+    ui: 'rgba(255,255,255,0.86)',
+  },
+  // v140 — 📐 CAD 뷰(3D 밝은 도면 바탕 #f4f6f9)를 2D·P&ID 5보기에도 같은 톤으로.
+  //  흰 종이(paper)와 같은 어두운 선 팔레트이되 바탕만 3D CAD 뷰와 같은 #f4f6f9.
+  cad: {
+    bg: '#f4f6f9', grid: '#e4e9ef', grid5: '#d3dbe4', axis: '#bcc9d6',
+    pipe: '#111820', center: '#4f5f6e', fill: 'rgba(17,24,32,0.05)',
+    fitting: '#6b4200', equip: '#12407a', dim: '#23303c', text: '#0b1118',
+    ref: '#6f7c8a', sel: '#b26b00', frame: '#1b2530', chrome: '#1b2530',
     ui: 'rgba(255,255,255,0.86)',
   },
 };
@@ -172,12 +181,29 @@ export class TwoD {
     take(document.getElementById('props'));
     take(document.getElementById('printPanel'));
     take(document.getElementById('focusBar'));
+    // v140 — 상단 안내 배너(토스트)가 떠 있으면 위쪽 여백으로 잡는다 — 보기 전환 안내가
+    //  대각·정면·측면 도면의 위쪽 치수선·배관 끝을 가리지 않게(뮤즈 v139 재검증).
+    const toastHost = document.getElementById('toastHost');
+    if (toastHost) {
+      const live = Array.from(toastHost.querySelectorAll('.toast')).filter((el) => {
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
+        const q = el.getBoundingClientRect();
+        return q.width >= 40 && q.height >= 12 && q.bottom > vq.top + 2 && q.top < vq.bottom - 2;
+      });
+      if (live.length) {
+        const qs = live.map((el) => el.getBoundingClientRect());
+        const bt = Math.min(...qs.map((q) => q.top)) - vq.top;
+        const bb = Math.max(...qs.map((q) => q.bottom)) - vq.top;
+        if (bt < h * 0.3) t = Math.max(t, bb + 12);
+      }
+    }
     // 하단 도구 바(#twoBar · 2D 조이스틱 #twoPad · 키보드 바) — 화면 아래쪽이면 아래 여백으로
     ['twoBar', 'twoPad', 'kbDirBar'].forEach((id) => {
       const q = vis(document.getElementById(id));
       if (!q) return;
-      if (q.top - vq.top > h * 0.45) b = Math.max(b, vq.bottom - q.top + 10);
-      else t = Math.max(t, q.bottom - vq.top + 10);
+      if (q.top - vq.top > h * 0.45) b = Math.max(b, vq.bottom - q.top + 16);
+      else t = Math.max(t, q.bottom - vq.top + 12);
     });
     return { x0: l, y0: t, w: Math.max(80, w - l - r), h: Math.max(80, h - t - b) };
   }
@@ -291,7 +317,9 @@ export class TwoD {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const sheet = this.buildSheet();
-    this.paint(ctx, w, h, { theme: 'dark', sheet, ui: true });
+    // v140 — CAD 뷰가 켜져 있으면 2D·P&ID 5보기도 밝은 도면 바탕 + 어두운 선으로.
+    //  CAD 뷰를 끄면(다크 복귀) 예전 2D 다크 화면 그대로 돌아온다.
+    this.paint(ctx, w, h, { theme: this.app.cadView ? 'cad' : 'dark', sheet, ui: true });
   }
 
   paint(ctx, w, h, o) {
@@ -313,7 +341,7 @@ export class TwoD {
 
     if (!o.print) this.paintGrid(ctx, w, h, T, X, Y, S); // v132: 인쇄 도면에 격자 없음
     if (!o.cam && this.mode !== 'pid' && this.view === 'top') this.paintFloorPlan(ctx, T, S, X, Y);
-    if (!o.cam && this.mode !== 'pid' && this.view !== 'top') this.paintFloorLine(ctx, T, X, Y, S);
+    if (!o.cam && this.mode !== 'pid' && this.view !== 'top') this.paintFloorLine(ctx, T, X, Y, S, V);
 
     // ── 원시 도형 ──
     const used = [];
@@ -360,7 +388,7 @@ export class TwoD {
   }
 
   /** 정면·측면 — 바닥(EL 0) 기준선을 조금 진하게 그어 준다 */
-  paintFloorLine(ctx, T, X, Y, S) {
+  paintFloorLine(ctx, T, X, Y, S, V) {
     const { w } = this.size();
     const y = Math.round(Y(0)) + 0.5;
     ctx.save();
@@ -371,7 +399,9 @@ export class TwoD {
     ctx.font = `500 9px ${FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('FL 0', 6, y - 8);
+    // v140 — 왼쪽 도구 패널 뒤로 숨던 `FL 0` 꼬리표를 가시 영역(V) 안쪽에 적는다.
+    const lx = V ? Math.round(V.x0 + 8) : 6;
+    ctx.fillText('FL 0', lx, y - 8);
     ctx.restore();
   }
 
@@ -1126,7 +1156,7 @@ export class TwoD {
     const sc = opt.scale || 2;
     const white = !!opt.white;
     const sheet = this.buildSheet();
-    const b = sheet.bounds;
+    const b = this.sheetBounds(sheet);               // v140 — 글자 상자까지 포함(가장자리 라벨 잘림 방지)
     const bw = Math.max(0.4, b.max[0] - b.min[0]);
     const bh = Math.max(0.4, b.max[1] - b.min[1]);
     const pad = 64;                                      // 출력 픽셀 여백(프레임 18 CSS px 바깥)
@@ -1150,7 +1180,8 @@ export class TwoD {
       w: (cvW - pad * 2) / sc, h: (cvH - pad - padB) / sc,
     };
     this.paint(ctx, w, h, {
-      theme: white ? 'paper' : 'dark',
+      // v140 — CAD 뷰가 켜져 있으면 흰 배경 대신 밝은 도면 바탕(#f4f6f9) 팔레트
+      theme: white ? 'paper' : (this.app.cadView ? 'cad' : 'dark'),
       sheet,
       ui: false,
       print: white,
@@ -1207,11 +1238,22 @@ export class TwoD {
     ctx.lineWidth = 0.8;
     ctx.strokeRect(m + 4, m + 4, w - m * 2 - 8, h - m * 2 - 8);
 
-    // 축척기 (아래 왼쪽)
+    // 표제란 · 푸터 띠 (아래) — v140: 축척기와 표제란을 프레임 하단의 한 줄 띠 안에 나란히 둔다.
+    //  예전에는 축척기 숫자가 프레임 하단 테두리에 닿아 잘렸고, 도면 아래가 빈 종이처럼 보였다.
+    const tw = Math.min(300, w * 0.42), th = 74;
+    const tx = w - m - 8 - tw, ty = h - m - 8 - th;
+    // 푸터 띠 윗선 — 프레임 안쪽 왼쪽에서 표제란 왼쪽까지. 도면(위)과 푸터(아래)를 나눈다.
+    ctx.strokeStyle = T.frame;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(m + 4, ty); ctx.lineTo(tx, ty);
+    ctx.stroke();
+
+    // 축척기 — 푸터 띠 왼쪽 안(테두리·띠 선에 닿지 않게). 글자 아래끝이 프레임 하단보다 30px 위.
     const S = frameCam.scale;
     let barM = 1;
     [0.5, 1, 2, 5, 10, 20].forEach((cand) => { if (cand * S <= 140) barM = cand; });
-    const bx = m + 16, by = h - m - 18;
+    const bx = m + 18, by = ty + 30;
     ctx.strokeStyle = T.chrome;
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -1225,12 +1267,10 @@ export class TwoD {
     ctx.fillStyle = T.chrome;
     ctx.font = `500 9px ${FONT}`;
     ctx.textAlign = 'left';
-    ctx.fillText(`0`, bx - 2, by + 16);
-    ctx.fillText(`${barM} m`, bx + barM * S - 6, by + 16);
+    ctx.fillText(`0`, bx - 2, by + 15);
+    ctx.fillText(`${barM} m`, bx + barM * S - 6, by + 15);
 
     // 표제란 (아래 오른쪽)
-    const tw = Math.min(300, w * 0.42), th = 74;
-    const tx = w - m - 8 - tw, ty = h - m - 8 - th;
     ctx.fillStyle = T.bg; // 도면 선이 표제란 밑으로 비치지 않게
     ctx.fillRect(tx, ty, tw, th);
     ctx.strokeStyle = T.frame;

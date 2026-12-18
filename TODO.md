@@ -1,3 +1,32 @@
+## 완료 — v140 (2026-12-19) · v1.0.51 — **📐 CAD 뷰 2D·P&ID 연동 · 컷 썸네일=PNG 원본 · DXF/A4 인쇄 복구 · 정면·측면 치수·펌프 호 · 🧲 맞춤 먼 거리 · #48293 장비 복제 겹침**
+
+2026-12-19 06:39 아침 브리핑 「이지배관 v140 2D·CAD 뷰 다듬기」 승인(`"업데이트 해줘"`, 근거: 뮤즈 12-19 01:10·02:29 「피클과 뮤즈의 소통창」 실사용 재검증) + 사용자 제보 `#48293`(물탱크 복제 겹침 캡처 `34736`).
+
+- **① 📐 CAD 뷰 → 2D·P&ID 5보기 연동 (`js/twod.js` `THEME.cad` · `draw()` · `js/main.js` `setCadView` · `applyCadView` · `updateTwoBar`, `index.html` `#twoCadView`)**
+  - `THEME.cad` = 밝은 도면 바탕 `#f4f6f9` · 밝은 격자 · 어두운 선 팔레트(paper 계열). `twoD.draw()` 가 `this.app.cadView` 면 `cad`, 끄면 기존 `dark` 복귀. `capture()` 도 CAD 뷰면 cad(밝은 도면).
+  - 2D 도구 바에 `📐 CAD` 토글 버튼 추가(3D 보기 바 `#btnCadView` 와 같은 `cadView` 상태 공유 · `active`/`aria-pressed` 동기화 · `localStorage('smilePiping3D.cadView')`).
+  - 검증: 3D에서 켜기 → 2D 평면 5보기·P&ID 5보기 모두 배경 rgb(244,246,249)+어두운 선 · 2D 버튼으로 끄면 (13,16,20)+밝은 선 · 3D에서 끄면 2D도 다크.
+- **② 흰 배경 컷 썸네일 = PNG 원본 축소본 (`addCut` · `makeThumb`) · PNG 푸터 띠·축척기·여백 (`capture` · `paintSheetFrame`)**
+  - 컷 썸네일: 2D·P&ID 도 `makeThumb(cap.url)`(저장 PNG 원본을 그대로 줄인 360px JPEG) — 벡터 재그림 `captureThumb` 경로 제거(비율 2.811 vs 2.812 · 잉크맵 유사도 0.985 · 목록 img 도 같은 썸네일).
+  - PNG: 하단 푸터 띠 구분선(표제란 윗선 높이 `ty`, 프레임 안쪽 왼쪽→표제란 왼쪽) · 축척기 `by = ty + 30` 안쪽(글자 아래끝과 하단 테두리 간격 67px · 이전 0px 잘림) · `capture()` 경계는 `sheetBounds`(글자 상자 포함) — 위/아래 여백 17px vs 27px 균형.
+- **③ 📤 DXF 내보내기 · A4 인쇄 후 버튼 복구 (`dxfExport` · `saveDxfFile` · `showDxfFallback` · `doPrint` · `recoverAfterPrint`)**
+  - DXF: try/catch(실패 안내 토스트) → 안내 토스트 먼저 → Blob URL → 실패 시 data: URL → 둘 다 막히면 '📤 DXF 내려받기 안내' 창(다시 시도 · 내용 복사 · DXF 앞부분 표시). 실제 클릭 다운로드 검증(2D 측면 4,630B · P&ID 4,307B · AC1024/SECTION).
+  - 인쇄: `printing` 재진입 가드 · 2분 안전 타이머 · `window.print()` 반환 직후 + `beforeprint`/`afterprint` → `recoverAfterPrint()`(인쇄 패널·컷 목록·2D 버튼·`twoD.pointers`·`gesture`·`moveDragState` 초기화 · `updateTwoBar` · `positionTwoPad` · `twoD.schedule`). 스텁·실제 `window.print` 모두 복귀 후 패널 닫기·보기 전환·CAD 토글·모드 전환 정상.
+- **④ 2D 정면·측면 직교 치수·기호·펌프 호·여백 (`js/dxf.js` `collapsedPipeDim` · `pushCollapsedDim` · `collapseQ` · `drawSectionFitting` · `sectionStackOffsets`, `js/twod.js` `usable` · `paintFloorLine`)**
+  - 접힘 치수: in-plane 치수선을 다 그린 뒤로 미룸(`o.collapseQ`) · 바닥선 띠(`|v|<0.075`) 후보 제외 · 라벨 축 먼저 `Z 500` / `X 1,000`(축 글자 0.076) · 점선 지시선 · 같은 높이 좌우 후보 확대. 정면 → 배관 왼쪽 같은 높이(v=-0.4 bar x -3.406~-2.970) · 측면 → 펌프 위(v=-0.98).
+  - 측면 펌프 원 호: 펼친 단면 기호(`o.anchor`)는 MASK 생략(0개) · 간격 2.6r → 2.8r(0.2313 간격). 캔버스 픽셀 검사 — 펌프 원(R=0.216) 360° 누락은 다른 선과의 교차점 3곳뿐(연속 누락 0).
+  - safe rect: `usable()` 에 보이는 `#toastHost .toast` 상단 여백 포함 · `#twoBar`/`#twoPad` 하단 여유 +16/상단 +12 · `FL 0` 꼬리표를 `V.x0+8` 안쪽으로. 10보기 전부 도면 경계가 safe rect 안 · 토스트 반영 10/10.
+- **⑤ 🧲 맞춤 먼 거리 판정 (`alreadyAlignedTarget` · `collectPipeStretch` `alongMove`)**
+  - '이미 맞음' 판정을 5mm 이내(`ALREADY = 0.005`)로 — 예전 `|along| <= 0.15` 로 150mm 떨어져도 "이미 중심축에 맞아 있습니다 (0.0mm)" 가 떴다.
+  - 수직 이동 때 부속이 딸려가던 것: `planEq` 에서 장비 접합면 축이 이동축 `u` 와 나란할 때만(`|axis·u| > 0.98`) 따라옴 — 예시 도면 PL-001 ↑500mm 에 FL-101 이 안 따라옴(y 0.4 그대로).
+  - 검증: 원래 자리 "이미 접합면에 맞아 있습니다 (0.0mm) (EL-101 90° 엘보 입구)" 유지 · ↑/앞/→ 500mm 뒤 매번 "60mm 안에 맞출 접합면·중심축이 없습니다 — 더 가까이 옮긴 뒤 눌러 주세요." · 좌표 유지.
+- **⑥ #48293 장비 복제·붙여넣기 겹침 (`equipXZSize` · `sideSpot` · `duplicateSelected` · `pasteSpot`)**
+  - 고정 `+0.8m` → 회전 반영 XZ 바운딩(`wx = w|cos|+d|sin|`, `dz = w|sin|+d|cos|`) + 여유 0.4m · 기존 장비 AABB(회전 반영) 충돌 회피(한 칸씩 더 밀기 12회).
+  - 검증: 사각 탱크(2.4×1.8) 복제 → z +2.2m(간격 0.400) · 2번 → 3대 z 0/2.2/4.4 최소 간격 0.400 · 90° 회전 탱크 wx 1.8·dz 2.4 → x +2.2m · 저장탱크(2.0) → z +2.4m · 회전 탱크 복사→붙여넣기 겹침 0 · 스크린샷 `preview-v140-dup-tank.png`(물탱크 3대 CAD 뷰).
+- **검증 — `tools/verify-v140.py` 72/72 PASS** (파일 27 + 실브라우저 45 · 1536×900 · 실제 버튼 클릭) · `tools/verify-download.py` 배포 뒤 · 라이브 확인
+  - ⓪ 파일: js 13파일 esprima OK · index `?v=140` 2곳(`?v=139` 0) · js 6파일 `?v=140` · `#appVer` v140(`웹 v140 · 앱 v1.0.51`) · `#twoCadView` · version.json 1.0.51/53/v140 · APK 9,644,019 B · MD5 `48d44f36d560397905fcc8f0d07dc73a` · AAB 7,107,818 B · download.html v1.0.51 · gradle 53/1.0.51 · version-log v140 · docs/android-app.md · APK badging 53/1.0.51 · assets `?v=140` · 스크린샷 7장
+  - 스크린샷: `preview-v140-2d-cad-light.png` · `preview-v140-2d-side.png` · `preview-v140-2d-front.png` · `preview-v140-pid-side.png` · `preview-v140-print-cut.png` · `preview-v140-cad-dark-2d.png` · `preview-v140-dup-tank.png`
+
 ## 완료 — v139 (2026-12-19) · v1.0.50 — **📏 3D 치수 3단계(평소엔 고른 배관만) · 📝 명령창 말풍선 · 도면 지시선 태그 말풍선 · 모바일 서랍↔속성 겹침 · 원근 라벨 배율**
 
 사용자 요청(`#47989` "치수가 떠있어서 화면이 가린다" + 사진 `34726` → `#47994` "2" 2번 선택 · `#48030` "명령창에 말풍선 쓰면 나오게 해줘" · `#48045` "어떤걸 선택하고 말풍선 명령하면 선택한거에 대한 말풍선이 나오게 해줘" · `#48057` "배관 설정창 켜진 상태로 메뉴 누르니까 겹쳐버리네" + 사진 `34728` · `#48069` "축소하니까 말풍선은 커지고 배관만 작아져" + 사진 `34730` · `#48078` "그리고 말풍선 디자인 별로야" · `#48126` 시안 3종 중 **3안 · 도면 지시선 태그** 선택 + 이미지 `memo-sample-dual-3.png`).

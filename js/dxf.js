@@ -9,7 +9,7 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody,
-} from './store.js?v=139';
+} from './store.js?v=140';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -598,21 +598,25 @@ function collapsedPipeDim(sh, occ, c, a3, b3, sel, opt) {
   const axTxt = v === 'front' ? 'Z' : v === 'side' ? 'X' : '↑';
   const txt = fmtInt(mm);
   const h = T_DIM;
+  const axH = 0.076;                             // v140 — 축 글자를 숫자에 가깝게 키워 `Z 500`처럼 축을 먼저 읽게
   const tw = approxTextW(txt, h);
-  const aw = approxTextW(axTxt, T_SMALL);
-  const labelW = tw + 0.025 + aw;
+  const aw = approxTextW(axTxt, axH);
+  const labelW = aw + 0.035 + tw;
   const bw = Math.max(0.36, labelW + 0.20);      // 치수선 막대 길이(m)
   const as = Math.min(0.045, bw * 0.14);          // 화살촉 크기
   // 치수선 막대 중심(c 기준 dx, dy) 후보 — 가까운 곳부터. dy < 0 은 화면 위쪽.
+  // v140 — 같은 높이 좌우(도면 옆 빈 자리) 후보를 더 두고, 바닥선 띠에 걸리는 자리는 건너뛴다.
   const cands = [
     [0, 0.32], [0.42, 0], [-0.42, 0], [0, -0.30],
     [0.42, 0.32], [-0.42, 0.32], [0.42, -0.30], [-0.42, -0.30],
-    [0.62, 0], [-0.62, 0], [0, 0.60], [0, -0.58],
+    [0.62, 0], [-0.62, 0], [0.95, 0], [-0.95, 0],
+    [0, 0.60], [0, -0.58],
     [0.62, 0.56], [-0.62, 0.56], [0.62, -0.52], [-0.62, -0.52],
     [0, 0.86], [0, -0.84], [0.92, 0], [-0.92, 0],
     [0.92, 0.5], [-0.92, 0.5], [0.92, -0.5], [-0.92, -0.5],
     [1.2, 0.3], [-1.2, 0.3], [1.2, -0.3], [-1.2, -0.3],
   ];
+  const floorView = (v === 'front' || v === 'side');   // 바닥선(v=0)이 있는 입면 보기
   const drawAt = (cx, cy) => {
     const half = bw / 2;
     // ① 치수선(가로 막대) + 양 끝 화살촉 + 보조 틱 — 다른 치수선(dimLine)과 같은 모양
@@ -621,15 +625,15 @@ function collapsedPipeDim(sh, occ, c, a3, b3, sel, opt) {
     dimArrow(sh, [cx + half, cy], [-1, 0], as, sel);
     sh.l(LAYERS.DIM, [cx - half, cy - 0.042], [cx - half, cy + 0.042], { thin: true, sel });
     sh.l(LAYERS.DIM, [cx + half, cy - 0.042], [cx + half, cy + 0.042], { thin: true, sel });
-    // ② 끊김 표시 → 막대(가까운 자리) 지시선 + 기준점 동그라미
+    // ② 끊김 표시 → 막대(가까운 자리) 지시선 + 기준점 동그라미 (v140 — 점선 지시선: 보기 밖 깊이 치수임을 표시)
     const ex = Math.max(cx - half, Math.min(cx + half, c[0]));
     const near = [ex, cy];
-    sh.l(LAYERS.DIM, [c[0], c[1]], near, { thin: true, sel });
+    sh.l(LAYERS.DIM, [c[0], c[1]], near, { thin: true, sel, dash: [0.035, 0.03] });
     sh.c(LAYERS.DIM, [c[0], c[1]], 0.013, { thin: true, sel });
-    // ③ 숫자 + 깊이 축 글자(작게) — 막대 위에 나란히
+    // ③ 축 글자 + 숫자 — v140: `Z 500` · `X 1,000` 처럼 축을 먼저 적어 가로 길이 치수와 헷갈리지 않게
     const x0 = cx - labelW / 2;
-    sh.t(LAYERS.DIM, [x0, cy - 0.035], txt, h, { al: 'l', sel });
-    sh.t(LAYERS.DIM, [x0 + tw + 0.025, cy - 0.035], axTxt, T_SMALL, { al: 'l', sel });
+    sh.t(LAYERS.DIM, [x0, cy - 0.035], axTxt, axH, { al: 'l', sel });
+    sh.t(LAYERS.DIM, [x0 + aw + 0.035, cy - 0.035], txt, h, { al: 'l', sel });
   };
   const boxAt = (cx, cy) => ({
     x0: cx - bw / 2 - 0.02, x1: cx + bw / 2 + 0.02,
@@ -639,6 +643,9 @@ function collapsedPipeDim(sh, occ, c, a3, b3, sel, opt) {
     const cx = c[0] + dx, cy = c[1] + dy;
     const box = boxAt(cx, cy);
     if (occ.hit(box)) continue;
+    // v140 — 입면(정면·측면)의 바닥선(FL 0) 띠 위에는 놓지 않는다 — 예전에는 500 Z · 1,000 X 막대가
+    //  바닥선·펌프 받침에 걸려 가로 치수처럼 보였다.
+    if (floorView && box.y0 - 0.02 < 0.075 && box.y1 + 0.02 > -0.075) continue;
     drawAt(cx, cy);
     occ.add(box);
     return true;
@@ -648,6 +655,12 @@ function collapsedPipeDim(sh, occ, c, a3, b3, sel, opt) {
   return true;
 }
 
+/** v140 — 접힘 치수는 바툼쪽 치수선·숫자를 다 그린 뒤에 그려 자리를 피한다(옵에 대기열이 있으면 모아 둔다). */
+function pushCollapsedDim(o, sh, occ, c, a3, b3, sel, view) {
+  if (o && Array.isArray(o.collapseQ)) { o.collapseQ.push({ c, a3, b3, sel, view }); return; }
+  collapsedPipeDim(sh, occ, c, a3, b3, sel, { view });
+}
+
 /**
  * 2D 평면 · 정면 · 측면 도면.
  * @param state  store.js 상태
@@ -655,7 +668,8 @@ function collapsedPipeDim(sh, occ, c, a3, b3, sel, opt) {
  * @returns { prims, items, bounds, mode:'plan', view }
  */
 export function buildPlan(state, opt) {
-  const o = opt || {};
+  const o = Object.assign({}, opt || {});
+  o.collapseQ = [];                              // v140 — 접힘 치수는 바툼 치수선을 그린 뒤에
   const view = normView(o.view);
   const P = (q) => projectPoint(q, view);
   const sh = new Sheet();
@@ -772,6 +786,8 @@ export function buildPlan(state, opt) {
       dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000) });
     });
   }
+  // v140 — 접힘(깊이 방향) 치수 막대는 바툼 치수선·숫자 자리를 피해 이제 막대를 놓는다.
+  o.collapseQ.forEach((q) => collapsedPipeDim(sh, occ, q.c, q.a3, q.b3, q.sel, { view: q.view }));
 
   return { prims: sh.prims, items: sh.items, bounds: sh.bounds(), mode: 'plan', view };
 }
@@ -1071,7 +1087,7 @@ function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets, fa
       breakMark(sh, c, sel);
     }
     // v136 — 접혀서 점으로 보이는 배관도 3D 길이 치수는 남긴다(모든 보기에서 구간 치수 일관).
-    collapsedPipeDim(sh, occ, c, pts3[0], pts3[pts3.length - 1], sel, { view });
+    pushCollapsedDim(o, sh, occ, c, pts3[0], pts3[pts3.length - 1], sel, view);
     const d = outOfPlane(pts3[0], pts3[pts3.length - 1], view);
     // v104 — 글자로 도면을 덮지 않는다: 라이저는 원 표시만, 깊이 거리는 표시하지 않는다
     if (sel && d && tag) putText(sh, occ, LAYERS.TEXT, [c[0] + r + 0.08, c[1] - 0.05], tag, T_SMALL, { sel });
@@ -1097,11 +1113,11 @@ function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets, fa
       sh.c(layerW, c, r, { sel });
       sh.l(layerW, [c[0] - r * 1.6, c[1]], [c[0] + r * 1.6, c[1]], { thin: true, sel });
       sh.l(layerW, [c[0], c[1] - r * 1.6], [c[0], c[1] + r * 1.6], { thin: true, sel });
-      collapsedPipeDim(sh, occ, c, pts3[i], pts3[i + 1], sel, { view });   // v136 — 라이저 높이 치수
+      pushCollapsedDim(o, sh, occ, c, pts3[i], pts3[i + 1], sel, view);   // v136 — 라이저 높이 치수
     } else {
       if (Math.abs(pts3[i + 1].z - pts3[i].z) + Math.abs(pts3[i + 1].x - pts3[i].x) < 0.05) continue;
       breakMark(sh, c, sel);
-      collapsedPipeDim(sh, occ, c, pts3[i], pts3[i + 1], sel, { view });   // v136 — 깊이 구간 길이 치수
+      pushCollapsedDim(o, sh, occ, c, pts3[i], pts3[i + 1], sel, view);   // v136 — 깊이 구간 길이 치수
     }
   }
 
@@ -1802,7 +1818,7 @@ function sectionStackOffsets(eqs, view) {
     if (g.length < 2) return;
     g.sort((a, b) => a.dep - b.dep);        // 깊이 먼 것부터 왼쪽으로
     const rMax = Math.max(...g.map((it) => odOf(it.e.bore1 || it.e.bore || '100A') / 2));
-    const step = Math.max(0.17, rMax * 2.6);
+    const step = Math.max(0.17, rMax * 2.8);   // v140 — 2.6 → 2.8: 기호 힌트(스템·Y자 다리·링)가 이웃 기호와 붙지 않게
     g.forEach((it, i) => {
       out.set(it.e.id, { dx: -(i + 0.45) * step, dy: 0, step, idx: i, n: g.length, anchor: it.c });
     });
@@ -1834,11 +1850,13 @@ function drawSectionFitting(sh, e, c, rr, sel, opt) {
     sh.l(LAYERS.FITTING, [sx, sy], an, { sel, thin: true, dash: [0.035, 0.03] });
     sh.c(LAYERS.FITTING, an, 0.013, { sel, thin: true });
   }
-  if (o.mask !== false) {
+  if (o.mask !== false && !o.anchor) {
     const mp = [];
     const k = 22;
     // v137 — 가리기 판을 기호 외곽 원(r) 바로 안쪽까지만. 예전 1.55r 판은 이웃한 펌프 외곽 원 호가
     //  지나가는 자리까지 덮어 파란 호가 끊겨 보였다(뮤즈 v136 재검증: 2D 측면 펌프 왼쪽 아래 호).
+    // v140 — 페짐(깊이) 기호처럼 옆으로 펠쳐 놓은 기호(o.anchor)는 서로 겹치지 않으니 MASK를 깔다.
+    //  펌프 외곽 원 호가 플랜지 이중원 안쪽에서 끊겨 보이던 문제(뮤즈 v139 재검증)를 없앤다.
     const mr = r * 1.05;
     for (let i = 0; i < k; i += 1) {
       const a = (i / k) * Math.PI * 2;
@@ -2551,7 +2569,8 @@ function pidCloseGaps(sh, lines, eqs, view, selId) {
  * @returns { prims, items, bounds, mode:'pid', view }
  */
 export function buildPid(state, opt) {
-  const o = opt || {};
+  const o = Object.assign({}, opt || {});
+  o.collapseQ = [];                              // v140 — 접힘 치수는 바툼 치수선을 그린 뒤에
   const view = normView(o.view);
   const P = (q) => projectPoint(q, view);
   const sh = new Sheet();
@@ -2626,7 +2645,7 @@ export function buildPid(state, opt) {
       else breakMark(sh, c0, sel);
       // v136 — 접힌 배관도 3D 길이 치수를 남긴다(정면의 500·측면의 1,000 누락 방지).
       const q3 = ln.q3 || [];
-      if (q3.length >= 2) collapsedPipeDim(sh, occ, c0, q3[0], q3[q3.length - 1], sel, { view });
+      if (q3.length >= 2) pushCollapsedDim(o, sh, occ, c0, q3[0], q3[q3.length - 1], sel, view);
       sh.item({ kind: 'pipe', id: ln.pipe.id, pts: [c0] });
       return;
     }
@@ -2805,6 +2824,8 @@ export function buildPid(state, opt) {
       dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000) });
     });
   }
+  // v140 — 접힘(깊이 방향) 치수 막대는 바툼 치수선·숫자 자리를 피해 이제 막대를 놓는다.
+  o.collapseQ.forEach((q) => collapsedPipeDim(sh, occ, q.c, q.a3, q.b3, q.sel, { view: q.view }));
 
   return { prims: sh.prims, items: sh.items, bounds: sh.bounds(), mode: 'pid', view };
 }
