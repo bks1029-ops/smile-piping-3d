@@ -72,6 +72,24 @@ html, body {
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
 .brand-text strong { font-size: 14px; letter-spacing: -0.2px; white-space: nowrap; }
 .brand-text span { font-size: 10px; color: var(--dim2); letter-spacing: 0.4px; text-transform: uppercase; }
+/* v134 — 작은 버전 표기(캐시 확인용) · 브랜드 옆 · 작업 화면을 가리지 않는 상단 모서리 */
+.app-ver {
+  flex: 0 0 auto;
+  margin-left: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line-soft);
+  background: #0f1419;
+  color: var(--dim2);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
 
 .viewbar {
   display: flex; gap: 4px;
@@ -1650,11 +1668,12 @@ body.tutorial-on #toastHost { top: 192px; }
 }
 .pp-thumb {
   width: 58px; height: 58px; flex: 0 0 auto;
-  object-fit: cover;
+  object-fit: contain;              /* v134: 도면 전체가 보이게 — 잘라내지 않는다(전에는 cover) */
   border-radius: 6px;
   background: #0f1419;
   border: 1px solid var(--line-soft);
 }
+.pp-thumb.white { background: #ffffff; }   /* v134: 흰 배경(인쇄용) 컷 — 흰 바탕 썸네일 */
 .pp-cut-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .pp-title-in, .pp-memo-in {
   width: 100%;
@@ -2479,6 +2498,14 @@ body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
   .two-el-in input { width: 54px; font-size: 12px; }
   /* 모바일에서 2D는 명령창을 그대로 쓰되 조이스틱만 감춘다 */
   #viewport.mode-2d .cmd-bar { bottom: calc(8px + env(safe-area-inset-bottom)); }
+  /* v134 — 서랍·속성 시트가 열린 동안에는 2D 바를 잠시 숨긴다(바텀 시트에 가리지 않게) */
+  body.mode-2d.two-sheet #twoBar,
+  body.mode-2d.two-sheet #twoPad { display: none !important; }
+}
+
+/* v134 — 아주 좁은 화면에서도 버전 표기는 계속 보인다(캐시 확인용) */
+@media (max-width: 400px) {
+  .app-ver { margin-left: 0; padding: 1px 5px; font-size: 9.5px; }
 }
 
 /* 2D에서는 3D 시점 버튼(등각·위에서·정면·리셋·손그리기)을 감춘다 — 2D 도구 바가 그 자리를 맡는다 */

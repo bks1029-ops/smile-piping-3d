@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=133';
-import { buildScene } from './builders.js?v=133';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=133';
-import { buildOBJ } from './obj.js?v=133';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=133';
-import { parseCommand, CMD_HELP } from './cmd.js?v=133';
-import { buildDimItems } from './dims.js?v=133';
-import { buildAiImageParts } from './zoom.js?v=133';
-import { TwoD } from './twod.js?v=133';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=133';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=133';
+} from './store.js?v=134';
+import { buildScene } from './builders.js?v=134';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=134';
+import { buildOBJ } from './obj.js?v=134';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=134';
+import { parseCommand, CMD_HELP } from './cmd.js?v=134';
+import { buildDimItems } from './dims.js?v=134';
+import { buildAiImageParts } from './zoom.js?v=134';
+import { TwoD } from './twod.js?v=134';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=134';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=134';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=133';
+import { gateOutput } from './monetize.js?v=134';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -7010,10 +7010,12 @@ class App {
       this.focusKey = null;
       this.hideEndPick();
       this.releaseOverlayEntry();
+      if (this.twoD && this.mode !== '3d') this.positionTwoPad();   // v134 — 속성 창을 닫으면 2D 바 복귀(모바일)
       return;
     }
     const wasHidden = panel.hidden;
     panel.hidden = false;
+    if (wasHidden && this.twoD && this.mode !== '3d') this.positionTwoPad();   // v134 — 속성 창이 열리면 2D 바가 겹치지 않게
     // 속성 창을 열 때 다른 곳(명령창 등)에 잡혀 있던 초점은 놓아 준다.
     // 창 안의 입력칸에는 자동 초점을 주지 않는다 — 사용자가 그 칸을 직접 눌렀을 때만 키보드가 뜬다.
     this.blurForeignInput();
@@ -12716,6 +12718,7 @@ class App {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     if (this.twoD) this.twoD.resize();
+    if (this.twoD) this.positionTwoPad();   // v134 — 창 크기가 바뀌면 2D 바 자리도 다시
   }
 
   loop() {
@@ -12960,12 +12963,71 @@ class App {
     const pad = $('#twoPad');
     const bar = $('#twoBar');
     if (!pad || !bar) return;
-    if (this.mode !== 'plan' && this.mode !== 'pid') { pad.style.bottom = ''; return; }
+    if (this.mode !== 'plan' && this.mode !== 'pid') {
+      pad.style.bottom = '';
+      document.body.classList.remove('two-sheet');
+      return;
+    }
+    this.layoutTwoBars();
     const host = pad.parentElement.getBoundingClientRect();
     const br = bar.getBoundingClientRect();
     if (!br.height) return;
     const gap = Math.max(0, host.bottom - br.top) + 8;
     pad.style.bottom = `${Math.round(gap)}px`;
+  }
+
+  /**
+   * v134 — 2D 하단 바(#twoBar·#twoPad)가 왼쪽 도구 패널(#drawer)·오른쪽 속성 패널(#props)을
+   *  가로질러 덮지 않게 한다. 넓은 화면(>860px): 두 패널 사이의 빈 폭에만 바를 놓는다
+   *  (전에는 twoPad 가 left:8·right:8 전폭이라 서랍 하단 버튼 위를 덮었고, twoBar 중심도 서랍에 걸렸다).
+   *  모바일(≤860px): 서랍·속성 창이 바텀 시트로 열리면 2D 바를 잠시 숨긴다(body.two-sheet).
+   */
+  layoutTwoBars() {
+    const bar = $('#twoBar');
+    const pad = $('#twoPad');
+    if (!bar || !pad) return;
+    const vw = window.innerWidth || 0;
+    const clearWide = () => {
+      ['left', 'right', 'maxWidth', 'width', 'transform', 'marginLeft', 'marginRight'].forEach((k) => { bar.style[k] = ''; });
+      ['left', 'right'].forEach((k) => { pad.style[k] = ''; });
+    };
+    if (vw <= 860) {
+      clearWide();
+      const drawer = $('#drawer');
+      const props = $('#props');
+      const sheetOpen = (drawer && drawer.classList.contains('open')) || (props && !props.hidden);
+      document.body.classList.toggle('two-sheet', !!sheetOpen);
+      return;
+    }
+    document.body.classList.remove('two-sheet');
+    const visBox = (el) => {
+      if (!el) return null;
+      const st = getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || el.hidden) return null;
+      const q = el.getBoundingClientRect();
+      if (q.width < 40 || q.height < 40) return null;
+      if (q.bottom <= 0 || q.top >= window.innerHeight || q.right <= 0 || q.left >= vw) return null;
+      return q;
+    };
+    const dw = visBox($('#drawer'));
+    const pr = visBox($('#props'));
+    const pp = visBox($('#printPanel'));
+    const l = dw ? Math.max(8, Math.round(dw.right + 10)) : 8;
+    let r = pr ? Math.min(vw - 8, Math.round(pr.left - 10)) : vw - 8;
+    // 인쇄·컷 패널이 오른쪽에 떠 있으면 그 왼쪽까지 비운다(하단 보기 바가 패널 밑으로 들어가지 않게)
+    if (pp && pp.left > vw * 0.4) r = Math.min(r, Math.round(pp.left - 10));
+    r = Math.max(l + 160, r);
+    const avail = r - l;
+    pad.style.left = `${l}px`;
+    pad.style.right = `${Math.max(0, vw - r)}px`;
+    // 두 패널 사이 빈 폭에서 가운데 정렬 — left/right 를 양쪽 다 묶고 margin auto + fit-content
+    bar.style.left = `${l}px`;
+    bar.style.right = `${Math.max(0, vw - r)}px`;
+    bar.style.marginLeft = 'auto';
+    bar.style.marginRight = 'auto';
+    bar.style.width = 'fit-content';
+    bar.style.maxWidth = `${Math.min(720, Math.max(160, avail - 4))}px`;
+    bar.style.transform = 'none';
   }
 
   // ── DXF · DWG 입출력 ─────────────────────────────────────────────────
@@ -13638,19 +13700,38 @@ class App {
   // ── 컷 목록 ──────────────────────────────────────────────
   // 목록용 작은 그림(JPEG). 원본 PNG는 그대로 두고 목록에만 작은 사본을 쓴다 —
   // <img>를 만든 직후 drawImage하면 아직 안 풀렸을 때 검은 칸이 되므로 onload 뒤에 줄인다.
-  makeThumb(url) {
+  // v134 — 컷 썸네일. 예전에는 2200px 도면을 168px 로 그냥 줄여 JPEG 로 만들었다 — 가는 선이
+  //  0.2px 로 옅어져 패널 안 썸네일이 빈 종이처럼 보였다(뮤즈 v133 재검증). 이제 같은 PNG 원본을
+  //  360px 로 줄인 뒤 곱하기 합성으로 두 번 더 얹어, 흰 배경은 그대로 두고 회색으로 옅어진 선만 진하게
+  //  만든다. 목록 CSS 는 object-fit: contain 이라 도면 전체가 잘리지 않고 보인다.
+  makeThumb(url, white) {
     return new Promise((resolve) => {
       const img = new Image();
       const fallback = () => resolve(url);
       img.onload = () => {
         try {
-          const w = 168;
-          const h = Math.max(1, Math.round(w * ((img.naturalHeight || img.height) / (img.naturalWidth || img.width || 1))));
+          const nw = img.naturalWidth || img.width || 1;
+          const nh = img.naturalHeight || img.height || 1;
+          const w = 360;
+          const h = Math.max(1, Math.round(w * (nh / nw)));
           const c = document.createElement('canvas');
           c.width = w;
-          c.height = Math.min(h, w * 2);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          const t = c.toDataURL('image/jpeg', 0.72);
+          c.height = h;
+          const g = c.getContext('2d');
+          if (white) { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); }
+          g.imageSmoothingEnabled = true;
+          g.imageSmoothingQuality = 'high';
+          g.drawImage(img, 0, 0, w, h);
+          if (white) {
+            const tmp = document.createElement('canvas');
+            tmp.width = w; tmp.height = h;
+            tmp.getContext('2d').drawImage(c, 0, 0);
+            g.globalCompositeOperation = 'multiply';
+            g.drawImage(tmp, 0, 0);
+            g.drawImage(tmp, 0, 0);
+            g.globalCompositeOperation = 'source-over';
+          }
+          const t = c.toDataURL('image/jpeg', 0.9);
           resolve(t.length > 64 ? t : url);
         } catch (e) { fallback(); }
       };
@@ -13666,12 +13747,19 @@ class App {
       return null;
     }
     const cap = this.captureView();
+    // v134 — 2D·P&ID 컷 썸네일은 같은 도면(sheet)을 도면 경계에 맞춰 다시 그린다(twoD.captureThumb).
+    //  흰 배경이면 저장되는 PNG 원본과 같은 paper 팔레트·인쇄용 굵기 — 둘이 같은 그림이다.
+    const canVecThumb = this.mode !== '3d' && this.twoD && typeof this.twoD.captureThumb === 'function';
+    let thumb = cap.url;
+    if (canVecThumb) {
+      try { thumb = this.twoD.captureThumb({ white: cap.white }).url; } catch (e) { thumb = cap.url; }
+    }
     const cut = {
       id: `cut${++this.cutSeq}`,
       title: `컷 ${this.cuts.length + 1}`,
       memo: '',
       url: cap.url,
-      thumb: cap.url,       // 목록에는 먼저 원본을 쓰고, 작은 사본이 준비되면 바꿔 끼운다
+      thumb,                // 목록에는 먼저 원본(2D는 벡터 썸네일)을 쓰고, 작은 사본이 준비되면 바꿔 끼운다
       w: cap.w,
       h: cap.h,
       bg: cap.white ? 'white' : 'dark',
@@ -13683,12 +13771,14 @@ class App {
     const list = $('#ppList');
     const box = list && list.closest ? list.closest('.pp-body') : null;
     if (box) box.scrollTop = box.scrollHeight;
-    this.makeThumb(cap.url).then((t) => {
-      cut.thumb = t;
-      // 다시 그리지 않고 그 칸의 그림만 바꾼다(제목을 치는 중이면 초점을 잃지 않게).
-      const el = document.querySelector(`#ppList img[data-id="${cut.id}"]`);
-      if (el && el.src !== t) el.src = t;
-    });
+    if (!canVecThumb) {
+      this.makeThumb(cap.url, cap.white).then((t) => {
+        cut.thumb = t;
+        // 다시 그리지 않고 그 칸의 그림만 바꾼다(제목을 치는 중이면 초점을 잃지 않게).
+        const el = document.querySelector(`#ppList img[data-id="${cut.id}"]`);
+        if (el && el.src !== t) el.src = t;
+      });
+    }
     this.toast(`📷 ${cut.title} 담았습니다 — 3D를 다음 구역으로 옮겨 또 담으세요.`);
     return cut;
   }
@@ -13706,7 +13796,7 @@ class App {
     }
     host.innerHTML = this.cuts.map((c, i) => `
       <li class="pp-cut" data-id="${c.id}">
-        <img class="pp-thumb" data-id="${c.id}" alt="" src="${c.thumb || c.url}">
+        <img class="pp-thumb${c.bg === 'white' ? ' white' : ''}" data-id="${c.id}" alt="" src="${c.thumb || c.url}">
         <div class="pp-cut-body">
           <input class="pp-title-in" data-id="${c.id}" value="${esc(c.title)}" maxlength="40" placeholder="제목 (예: 펌프 구역)" aria-label="컷 ${i + 1} 제목">
           <input class="pp-memo-in" data-id="${c.id}" value="${esc(c.memo)}" maxlength="70" placeholder="메모 (선택 · 예: P-101 토출 정면)" aria-label="컷 ${i + 1} 메모">
@@ -15511,6 +15601,7 @@ class App {
     el.classList.toggle('open', !!on);
     // 화면이 확대된 상태에서도 서랍이 화면 밖으로 잘리지 않게 보이는 영역에 맞춘다.
     this.fitPanelsToView();
+    if (this.twoD && this.mode !== '3d') this.positionTwoPad();   // v134 — 2D 바가 서랍과 겹치지 않게
     if (on) this.syncOverlayEntry();
     else this.releaseOverlayEntry();
   }

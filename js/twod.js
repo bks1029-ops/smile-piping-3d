@@ -5,12 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=133';
-import { parseCommand } from './cmd.js?v=133';
+import { makePipe } from './store.js?v=134';
+import { parseCommand } from './cmd.js?v=134';
 import {
   buildPlan, buildPid, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
   PLAN_VIEWS, projectPoint, normView, isIsoView,
-} from './dxf.js?v=133';
+} from './dxf.js?v=134';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -287,9 +287,10 @@ export class TwoD {
   paint(ctx, w, h, o) {
     const T = THEME[o.theme] || THEME.dark;
     const sheet = o.sheet || this.buildSheet();
-    const cam = this.cam;
+    const cam = o.cam || this.cam;            // v134 — 썸네일은 도면 경계에 맞춘 임시 카메라를 넘긴다
     const S = cam.scale;
-    const V = this.usable();
+    const V = o.usable || this.usable();
+    const lwMul = o.lineMul || 1;             // v134 — 작은 썸네일에서도 선이 살아남도록 굵기 배수
     const X = (u) => V.x0 + V.w / 2 + (u - cam.cx) * S;
     const Y = (v) => V.y0 + V.h / 2 + (v - cam.cy) * S;
     const PT = (q) => [X(q[0]), Y(q[1])];
@@ -301,12 +302,12 @@ export class TwoD {
     ctx.lineJoin = 'round';
 
     if (!o.print) this.paintGrid(ctx, w, h, T, X, Y, S); // v132: 인쇄 도면에 격자 없음
-    if (this.mode !== 'pid' && this.view === 'top') this.paintFloorPlan(ctx, T, S, X, Y);
-    if (this.mode !== 'pid' && this.view !== 'top') this.paintFloorLine(ctx, T, X, Y, S);
+    if (!o.cam && this.mode !== 'pid' && this.view === 'top') this.paintFloorPlan(ctx, T, S, X, Y);
+    if (!o.cam && this.mode !== 'pid' && this.view !== 'top') this.paintFloorLine(ctx, T, X, Y, S);
 
     // ── 원시 도형 ──
     const used = [];
-    sheet.prims.forEach((p) => this.paintPrim(ctx, p, T, PT, S, used, !!o.print));
+    sheet.prims.forEach((p) => this.paintPrim(ctx, p, T, PT, S, used, !!o.print, lwMul));
 
     // ── 화면 전용 표시(스냅·미리보기·기준선) ──
     if (o.ui) {
@@ -385,7 +386,7 @@ export class TwoD {
     ctx.restore();
   }
 
-  paintPrim(ctx, p, T, PT, S, used, print) {
+  paintPrim(ctx, p, T, PT, S, used, print, lwMul) {
     const byLayer = {
       [LAYERS.PIPE]: T.pipe,
       [LAYERS.PIPE_C]: T.center,
@@ -397,12 +398,12 @@ export class TwoD {
     const color = p.sel ? T.sel : (p.ref ? T.ref : (p.dim ? T.dim : (byLayer[p.layer] || T.text)));
     // v132: 굵기 위계 — 장비 외곽(thick 2) > 배관·부속(thick 1) > 일반 > 치수 > 중심·보조선(thin).
     //  인쇄에서는 한 단계씩 굵게(축소 인쇄에서도 선이 살아남게).
-    const base = p.ref ? 0.9
+    const base = (p.ref ? 0.9
       : p.thick >= 2 ? (print ? 3.4 : 2.6)
         : p.thick ? (print ? 2.6 : 2.0)
           : p.thin ? (print ? 1.15 : 1.0)
             : p.layer === LAYERS.DIM ? (print ? 1.3 : 1.1)
-              : (print ? 2.0 : 1.6);
+              : (print ? 2.0 : 1.6)) * (lwMul || 1);
     ctx.save();
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
@@ -1101,6 +1102,40 @@ export class TwoD {
     });
     if (opt.white) this.paintSheetFrame(ctx, w, h, THEME.paper, opt);
     return { url: cv.toDataURL('image/png'), w: cv.width, h: cv.height, white: !!opt.white };
+  }
+
+  /**
+   * v134 — 컷 썸네일(2D 평면·P&ID). 같은 도면(sheet)을 **도면 경계에 맞춰** 작은 캔버스에
+   *  다시 그린다 — 2200px PNG 를 그대로 줄이면 가는 선이 사라져 썸네일이 빈 종이처럼 보였다.
+   *  흰 배경(인쇄용)이면 저장되는 PNG 원본과 **같은 paper 팔레트·인쇄용 굵기**에 배수(lowMul)만 더한다.
+   * @param opt { white:boolean, w:number, h:number }
+   */
+  captureThumb(o) {
+    const opt = o || {};
+    const W = Math.max(120, Math.round(opt.w || 360));
+    const H = Math.max(90, Math.round(opt.h || Math.round(W * 0.68)));
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    const sheet = this.buildSheet();
+    const b = sheet.bounds;
+    const bw = Math.max(0.4, b.max[0] - b.min[0]);
+    const bh = Math.max(0.4, b.max[1] - b.min[1]);
+    const pad = Math.max(10, Math.min(W, H) * 0.09);
+    let sc = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh);
+    if (!Number.isFinite(sc) || sc <= 0) sc = 30;
+    const cam = { scale: sc, cx: (b.min[0] + b.max[0]) / 2, cy: (b.min[1] + b.max[1]) / 2 };
+    const white = !!opt.white;
+    this.paint(ctx, W, H, {
+      theme: white ? 'paper' : 'dark',
+      sheet,
+      ui: false,
+      print: white,
+      cam,
+      usable: { x0: 0, y0: 0, w: W, h: H },
+      lineMul: opt.lineMul || 1.55,
+    });
+    return { url: cv.toDataURL('image/png'), w: W, h: H, white };
   }
 
   paintSheetFrame(ctx, w, h, T, o) {

@@ -9,7 +9,7 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody,
-} from './store.js?v=133';
+} from './store.js?v=134';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -1062,18 +1062,8 @@ function planBody(sh, occ, e, sel, view) {
         sh.l(selL, [c[0] - hw, top + sy * 0.18], [c[0] + hw, top + sy * 0.18], { thin: true, sel });
       }
     }
-    // 노즐 스텁 — v133: 장비 외벽(base)에서 노즐 끝(tip)까지 그대로 이어, 외곽선과 배관 사이가
-    //  떨어져 보이지 않게 한다(이 뷰에서 깊이 방향으로 짧게 보이는 노즐만 예전처럼 짧은 표시선).
-    try {
-      equipNozzles(e).forEach((n) => {
-        if (!n || !n.tip) return;
-        const tip = projectPoint(n.tip, v);
-        const ax = n.axis ? projectPoint(n.axis, v) : [0, 0];
-        const base = projectPoint(n.base || n.tip, v);
-        if (Math.hypot(tip[0] - base[0], tip[1] - base[1]) > 0.02) sh.l(selL, base, tip, { thin: true, sel });
-        else sh.l(selL, [tip[0] - ax[0] * 0.12, tip[1] - ax[1] * 0.12], tip, { thin: true, sel });
-      });
-    } catch (err) { /* 노즐 계산 실패는 무시 */ }
+    // 노즐 — v134: 외경 두 줄 + 중심선 + 끝 플랜지 틱 (drawNozzle2D)
+    try { equipNozzles(e).forEach((n) => drawNozzle2D(sh, e, n, v, sel)); } catch (err) { /* 노즐 계산 실패는 무시 */ }
     // v104 — 크기·이름·태그 모두 쓰지 않는다(기호만)
     return;
   }
@@ -1164,23 +1154,9 @@ function planBody(sh, occ, e, sel, view) {
     sh.l(selL, [c[0], c[1] - 0.1], [c[0], c[1] + 0.1], { sel });
   }
 
-  // 노즐 — 배관이 물리는 자리. v133: 수평 노즐은 장비 외벽(base)에서 노즐 끝(tip)까지 그대로 긋는다
-  //  (전에는 tip에서 14cm만 뒤로 그어 펌프 윤곽과 사이가 떠 보였다). 수직 노즐은 작은 원.
-  try {
-    equipNozzles(e).forEach((n) => {
-      if (!n || !n.tip) return;
-      const tip = projectPoint(n.tip, 'top');
-      const ax = n.axis ? projectPoint(n.axis, 'top') : [0, 0];
-      if (Math.hypot(ax[0], ax[1]) < 0.2) {
-        // 위·아래로 뻗은 노즐 — 평면에서는 작은 점 하나
-        sh.c(selL, tip, 0.028, { thin: true, sel });
-      } else {
-        const base = projectPoint(n.base || n.tip, 'top');
-        if (Math.hypot(tip[0] - base[0], tip[1] - base[1]) > 0.02) sh.l(selL, base, tip, { thin: true, sel });
-        else sh.l(selL, [tip[0] - ax[0] * 0.14, tip[1] - ax[1] * 0.14], tip, { thin: true, sel });
-      }
-    });
-  } catch (err) { /* 노즐 계산 실패는 무시 */ }
+  // 노즐 — 배관이 물리는 자리. v134: 외경 두 줄 + 중심선 + 끝 플랜지 틱 (drawNozzle2D)
+  //  수직 노즐은 평면에서 작은 단면 원.
+  try { equipNozzles(e).forEach((n) => drawNozzle2D(sh, e, n, 'top', sel)); } catch (err) { /* 노즐 계산 실패는 무시 */ }
 
   // v104 — 이름표 없음(기호만)
 }
@@ -1529,18 +1505,8 @@ function planBodyIso(sh, occ, e, sel, view) {
       isoBox(sh, isoRingPts(e.x, e.z, w / 2, d / 2, pb, 0), y0, y0 + ht, view, sel);
     }
   }
-  // 노즐 스텁 — v133: 등각에서도 외벽(base)에서 노즐 끝(tip)까지 그대로
-  try {
-    equipNozzles(e).forEach((n) => {
-      if (!n || !n.tip) return;
-      const tip = projectPoint(n.tip, view);
-      const ax = n.axis ? projectPoint(n.axis, view) : [0, 0];
-      const base = projectPoint(n.base || n.tip, view);
-      if (Math.hypot(tip[0] - base[0], tip[1] - base[1]) > 0.02) { sh.l(LAYERS.EQUIP, base, tip, { thin: true, sel }); return; }
-      const L = Math.hypot(ax[0], ax[1]) || 1;
-      sh.l(LAYERS.EQUIP, [tip[0] - (ax[0] / L) * 0.16, tip[1] - (ax[1] / L) * 0.16], tip, { thin: true, sel });
-    });
-  } catch (err) { /* 노즐 계산 실패는 무시 */ }
+  // 노즐 — v134: 등각에서도 외경 두 줄 + 중심선 + 끝 플랜지 틱 (drawNozzle2D)
+  try { equipNozzles(e).forEach((n) => drawNozzle2D(sh, e, n, view, sel)); } catch (err) { /* 노즐 계산 실패는 무시 */ }
 }
 
 /** 부속의 유로 축을 이 뷰의 2D 축으로 투영한다(화면 밖이면 세로). */
@@ -1640,6 +1606,104 @@ export function pidFittingExtent(e, L, W, tType) {
   }
   const base = Math.max(0.05, Math.min((e.w || 0.2) / 2, 0.115));
   return pidFittingExtent(e, base, W, t);
+}
+
+// ── v134 2D 노즐 외곽선 ────────────────────────────────────────────────
+//  예전에는 base→tip 얇은 선 한 줄뿐이라, 평면·정면·대각에서 배관 외곽선(두 줄)이 밸브·펌프
+//  앞에서 끊기고 노즐만 중심선처럼 붕 떴다(뮤즈 v133 재검증). 이제 배관과 같은 외경 두 줄(±r)을
+//  장비 몸통(base)에서 노즐 끝(tip)까지 긋는다 — 배관 벽선이 끝나는 노즐 끝(tip)에서 정확히 만나
+//  펌프 외곽/케이싱 경계까지 끊김 없이 이어진다. 중심선(가는 점선)과 노즐 끝 플랜지 틱도 함께.
+function drawNozzle2D(sh, e, n, view, sel) {
+  if (!n || !n.tip) return;
+  const v = normView(view);
+  const tip = projectPoint(n.tip, v);
+  const base = projectPoint(n.base || n.tip, v);
+  const ax = n.axis ? projectPoint(n.axis, v) : [0, 0];
+  const dx = tip[0] - base[0], dy = tip[1] - base[1];
+  const L = Math.hypot(dx, dy);
+  const r = Math.max(0.012, Number(n.r) || 0.03);
+  if (L > 0.02) {
+    const ux = dx / L, uy = dy / L;
+    const px = -uy, py = ux;
+    // ① 노즐 외경 두 줄 — 몸통(base, 몸통 외곽 안쪽)에서 노즐 끝(tip)까지
+    sh.l(LAYERS.PIPE, [base[0] + px * r, base[1] + py * r], [tip[0] + px * r, tip[1] + py * r], { sel });
+    sh.l(LAYERS.PIPE, [base[0] - px * r, base[1] - py * r], [tip[0] - px * r, tip[1] - py * r], { sel });
+    // ② 중심선 — 가는 점선
+    sh.l(LAYERS.PIPE_C, base, tip, { sel, thin: true, lt: 'center', dash: [0.30, 0.06, 0.06, 0.06] });
+    // ③ 노즐 끝 플랜지 — 배관·밸브 플랜지와 맞닿는 수직 틱(용접 노즐은 플랜지 없음)
+    if (n.conn !== 'weld') {
+      const fr = Math.max(r * 1.5, Math.min(0.09, r * 1.95));
+      sh.l(LAYERS.EQUIP, [tip[0] + px * fr, tip[1] + py * fr], [tip[0] - px * fr, tip[1] - py * fr], { sel, thin: true });
+    }
+    // ④ 기존 중심 얇은 선 유지(base→tip)
+    sh.l(LAYERS.EQUIP, base, tip, { thin: true, sel });
+    return;
+  }
+  // 이 보기에서 깊이 방향(점) — 위·아래 노즐은 평면에서 작은 단면 원, 그 밖에는 짧은 표시선(0길이 선 금지)
+  const al = Math.hypot(ax[0], ax[1]);
+  if (v === 'top') sh.c(LAYERS.EQUIP, tip, 0.028, { thin: true, sel });
+  else if (al > 0.05) sh.l(LAYERS.EQUIP, [tip[0] - (ax[0] / al) * 0.12, tip[1] - (ax[1] / al) * 0.12], tip, { thin: true, sel });
+}
+
+// ── v134 깊이 방향 부속의 단면 기호 ────────────────────────────────────────
+//  측면(또는 정면에서 깊이 방향) 부속은 배관 단면 원으로 그린다. 예전에는 밸브·Y스트레이너·
+//  플랜지가 모두 **금색 동심원 하나**로 겹쳐 구분되지 않았다(뮤즈 v133 재검증).
+//  이제 종류별 힌트로 구분한다 — 게이트밸브: 위로 뻗은 스템 + 핸들바(T자) · Y스트레이너:
+//  45° 아래로 뻗은 Y자 드레인 다리 + 캡 판 + 메시 · 볼: 안쪽 원 + 레버 · 체크: 플래퍼 ·
+//  버터플라이: 대각 디스크 · 플랜지·니쁠·유니온: 안쪽 링.
+//  중심 십자선은 없앤다 — 배관 중심선·외곽선과 겹쳐 기호와 배관이 서로 묻히던 원인.
+function drawSectionFitting(sh, e, c, rr, sel, opt) {
+  const o = opt || {};
+  const lay = LAYERS.FITTING;
+  const t = e.type;
+  const r = Math.max(0.02, rr);
+  const L = (a, b, op) => sh.l(lay, a, b, Object.assign({ sel }, op || {}));
+  // ① 외곽 원 — 배관 외경 단면
+  sh.c(lay, c, r, { sel, thick: o.thick == null ? 1 : o.thick });
+  if (t === 'valve') {
+    // 게이트밸브 — 스템(수직) + 핸들바(T자)
+    const hy = c[1] - r * 1.95;
+    L([c[0], c[1] - r], [c[0], hy], { thin: true });
+    L([c[0] - r * 0.85, hy], [c[0] + r * 0.85, hy], { thin: true });
+    L([c[0] - r * 0.45, hy], [c[0] - r * 0.45, hy + r * 0.26], { thin: true });
+    L([c[0] + r * 0.45, hy], [c[0] + r * 0.45, hy + r * 0.26], { thin: true });
+  } else if (t === 'ball') {
+    // 볼밸브 — 안쪽 원(볼) + 위쪽 레버
+    sh.c(lay, c, r * 0.42, { sel, thin: true });
+    L([c[0], c[1] - r * 0.42], [c[0], c[1] - r * 0.98], { thin: true });
+    L([c[0], c[1] - r * 0.98], [c[0] + r * 0.95, c[1] - r * 0.98], { thin: true });
+  } else if (t === 'check') {
+    // 체크밸브 — 안쪽 원 + 오른쪽 수직 플래퍼
+    sh.c(lay, c, r * 0.42, { sel, thin: true });
+    L([c[0] + r * 0.42, c[1] - r * 0.62], [c[0] + r * 0.42, c[1] + r * 0.62], { thin: true });
+  } else if (t === 'bfly') {
+    // 버터플라이 — 안쪽 원 + 대각 디스크
+    sh.c(lay, c, r * 0.42, { sel, thin: true });
+    const d = Math.SQRT1_2 * r * 0.78;
+    L([c[0] - d, c[1] + d], [c[0] + d, c[1] - d], { thin: true });
+  } else if (t === 'yvalve') {
+    // Y스트레이너 — 45° 아래로 뻗은 드레인 다리 + 끝 캡 판 + 메시 2줄
+    const d = Math.SQRT1_2, px = -d, py = d;
+    const a0 = [c[0] + d * r * 0.45, c[1] + d * r * 0.45];
+    const a1 = [c[0] + d * r * 2.15, c[1] + d * r * 2.15];
+    L(a0, a1, { thin: true });
+    L([a1[0] + px * r * 0.62, a1[1] + py * r * 0.62], [a1[0] - px * r * 0.62, a1[1] - py * r * 0.62], { thin: true });
+    [0.5, 0.72].forEach((k) => {
+      const q = [a0[0] + (a1[0] - a0[0]) * k, a0[1] + (a1[1] - a0[1]) * k];
+      L([q[0] + px * r * 0.3, q[1] + py * r * 0.3], [q[0] - px * r * 0.3, q[1] - py * r * 0.3], { thin: true });
+    });
+  } else if (t === 'safety_valve') {
+    // 안전밸브 — 위로 스프링 지그재그
+    const top = c[1] - r;
+    L([c[0], top], [c[0], top - r * 0.3], { thin: true });
+    const zig = [];
+    for (let i = 0; i <= 5; i += 1) zig.push([c[0] + (i % 2 ? 1 : -1) * r * 0.42, top - r * 0.3 - i * r * 0.3]);
+    sh.p(lay, zig, { sel, thin: true });
+    L([c[0], top - r * 0.3 - 5 * r * 0.3], [c[0], top - r * 2.1], { thin: true });
+  } else if (t === 'flange' || t === 'nipple' || t === 'union') {
+    // 플랜지·니쁠·유니온 — 판 바깥 링을 조금 큰 원으로(배관 외경 원보다 플랜지 외경이 크다)
+    sh.c(lay, c, r * 1.16, { sel, thin: true });
+  }
 }
 
 // ── 2D 평면 부속 — 배관과 같은 이중선으로 (v108) ──────────────
@@ -1987,16 +2051,10 @@ function planFitting(sh, occ, e, sel, view, segs2d, opt) {
   const L = Math.max(0.05, Math.min((e.w || 0.2) / 2, 0.115));
   const W = Math.max(0.03, Math.min(Math.max((e.d || od) / 2, od * 0.85), 0.11));
   const lay = LAYERS.FITTING;
-  // v132: 유로가 이 보기에서 깊이 방향이면 옆모습 기호 대신 단면(원+중심 십자)으로 —
-  //  측면·정면에서 밸브가 풀사이즈 보우타이로 겹쳐 별 모양이 되던 문제.
+  // v134: 유로가 이 보기에서 깊이 방향이면 종류별 힌트가 있는 단면 기호(drawSectionFitting)로 —
+  //  측면에서 게이트밸브(스템·핸들바)와 Y스트레이너(Y자 드레인 다리)가 구분된다.
   if (fittingProjK(e, v) < 0.35 && !INSTR_FAM.has(t) && t !== 'elbow' && t !== 'elbow45' && t !== 'tee') {
-    const rr = Math.max(0.03, od / 2);
-    sh.c(lay, c, rr, { sel, thick: 1 });
-    sh.l(LAYERS.PIPE_C, [c[0] - rr * 1.35, c[1]], [c[0] + rr * 1.35, c[1]],
-      { sel, thin: true, lt: 'center', dash: [0.30, 0.06, 0.06, 0.06] });
-    sh.l(LAYERS.PIPE_C, [c[0], c[1] - rr * 1.35], [c[0], c[1] + rr * 1.35],
-      { sel, thin: true, lt: 'center', dash: [0.30, 0.06, 0.06, 0.06] });
-    if (VALVE_FAM.has(t)) sh.c(lay, c, rr * 0.38, { sel, thin: true });
+    drawSectionFitting(sh, e, c, Math.max(0.03, od / 2), sel);
     return;
   }
   // 심볼이 유로 축으로 뻗는 반길이 — 접합면(±w/2)보다 짧으면 그 틈을 선으로 잇는다.
@@ -2920,11 +2978,10 @@ function pidFittingStd(sh, e, sel, view, segs2d, pipeEnds) {
   const od = odOf(bore);
   // 기호 반높이 — 배관 외경을 따르되 도면에서 읽히는 크기로 묶는다
   const W = Math.min(Math.max(Math.min((e.d || od) / 2, od * 0.62), 0.028), 0.062);
-  // v132: 깊이 방향 부속은 단면 원으로 (측면 P&ID 겹침 방지) — planFitting과 같은 규칙
+  // v134: 깊이 방향 부속은 2D와 같은 단면 기호(drawSectionFitting)로 — 게이트밸브 스템·핸들바,
+  //  Y스트레이너 Y자 다리 힌트로 구분(측면 P&ID).
   if (fittingProjK(e, v) < 0.35 && !INSTR_FAM.has(t) && t !== 'tee') {
-    const rr = Math.max(0.032, Math.min(0.07, od / 2));
-    sh.c(LAYERS.FITTING, c, rr, { sel, thick: 1 });
-    if (VALVE_FAM.has(t)) sh.c(LAYERS.FITTING, c, rr * 0.38, { sel, thin: true });
+    drawSectionFitting(sh, e, c, Math.max(0.032, Math.min(0.07, od / 2)), sel, { thick: 1 });
     return;
   }
 
