@@ -1,3 +1,33 @@
+## 완료 — v131 (2026-12-18) · v1.0.42 — 밸브·부속·장비 **플랜지까지 몸통 색으로 통일**
+
+사용자 제보(2026-12-18 아침): 웨이퍼 체크밸브(`CV-101`)를 파랑(`#3b82f6`)으로 바꿨더니 가운데 몸통만 파래지고
+**양쪽 플랜지가 은색/검정색으로 남아 "이건 왜 색상이 부분만 바뀌지?"**.
+
+- **원인** — 게이트밸브(`buildValve`)·Y스트레이너(`buildYValve`)·버터플라이(`buildButterfly`)는 양단 플랜지에 `bodyMat`(도장 재질)을 쓰는데,
+  체크밸브(`buildCheck`)·볼밸브(`buildBall`)·유량계(`buildFlow`)는 `equipFlangeSide(..., { mat: steel })`,
+  벨로우즈(`buildBellows`)는 `flangeMesh(..., T, steel, bore)` 로 **고정 강재 회색(`steel`)** 을 박아 두었다.
+- **수정 (`js/builders.js`)** — `facePaintMat(spec, bodyMat, steel)` 헬퍼: 색을 입힌 부속·장비(`isPaintedFitting(spec)`)는
+  몸통과 **같은 도장 재질**(0.86 / 0.02 — 직관·v125 도장 부속과 같은 톤), 무도장 기본은 예전 은색 강재 그대로.
+  - ① 체크밸브·볼밸브·유량계의 양단 플랜지 + 목, 벨로우즈 양단 플랜지 → `facePaintMat`
+  - ② 같은 기준으로 전체 점검해 통일: 안전·감압밸브 입구·토출·본넷 플랜지 4장 · Y 스트레이너 바스켓 볼트 캡 판 ·
+    유니온 소켓(테이퍼) 끝단 · 입형 인라인 펌프 흡입·토출 플랜지 + 흡입 목 · 횡형 펌프 토출 목 윗면 ·
+    대형 저장탱크 맨홀 뚜껑 · 장비 노즐(`buildNozzles`) — 색 입힌 장비(펌프·헤더·탱크…)는 노즐 목·플랜지·보강 칼라까지 몸통 색
+  - ③ 손잡이·스템·볼트·배수 마개·아이볼트·계기 눈금판 같은 작은 금속 포인트는 그대로 금속(강재색 유지)
+- **검증 — `tools/verify-v131.py` 32/32 PASS** (390×844 실브라우저, 색 칩을 실제로 클릭 · 3D 메쉬 재질 검사)
+  - ⓪ 파일: version.json 1.0.42 / 44 / v131 · index·js `?v=131` · gradle 44 / 1.0.42 · download.html 1.0.42 · APK 크기·MD5 일치
+  - ① `PAINT_FITTING_TYPES` **16종 전수**: 파랑 칩 → 양단 플랜지·캡·소켓 끝까지 모두 `#3b82f6`(금속성 0.02) · 몸통에 재질색(`#base`) 남음 0 · [기본] → 메쉬 색 구성표가 기준과 완전히 같음
+  - ② 체크밸브 파랑·볼밸브 빨강·유량계 파랑·벨로우즈 초록: 플랜지 2장 모두 그 색·도장 재질 · [기본] → 기준 재질색(`#9aa3ab`/`#8f979f`, 금속 0.85) 복귀 · 스크린샷
+  - ③ 추가 색: 체크밸브 빨강 · 게이트밸브 초록 · 안전밸브 파랑(플랜지 4장) · Y 스트레이너 초록
+  - ④ 장비 8종(pump·mpump·header·hx·tank·stank·rtank·vpump): 파랑 → 노즐·플랜지까지 `#3b82f6` · [기본] → 기준 그대로
+  - ⑤ 무도장 기본 6종 플랜지 금속성 ≥ 0.7 유지 · 기본 도장색 부속(bfly·yvalve) 플랜지도 기본부터 몸통 색 · 체크밸브 기본 `#9aa3ab`/0.85 · ⑥ 콘솔 오류 0
+  - 회귀: **verify-v130 24/24 PASS**(색상 UI 390·1280px) · **verify-download 114/114 PASS**
+- **배포** 커밋 `869398c` · 라이브 `?v=131` · `tools/verify-v131-live.py` **14/14 PASS**(라이브에서 체크밸브 파랑 → 플랜지 2장 `#3b82f6` → [기본] `#9aa3ab`/0.85 ·
+  볼·유량계·벨로우즈 · 안전밸브 4장 · Y·유니온 · 펌프·헤더·탱크 노즐 · APK 바이트 동일 · 콘솔 0) · 라이브 스크린샷 `v131-live-01..07-*.png`(원본 `/workspace/shots-v131/`)
+- **빌드** `downloads/easypipe-v1.0.42.apk` 9,506,311 B (MD5 `9a37ede51caf8e16532c010186520a1b` · versionCode 44 / 1.0.42 · assets `?v=131`·`facePaintMat` 확인) ·
+  `downloads/easypipe-v1.0.42.aab` 7,066,200 B. **Play Console 업로드는 하지 않음**.
+- **스크린샷** `preview-v131-check-blue.png`(체크밸브 양쪽 플랜지 파랑) · `preview-v131-ball-red.png` · `preview-v131-flow-blue.png` ·
+  `preview-v131-bellows-green.png` · `preview-v131-safety-valve-blue.png` · `preview-v131-pump-blue.png` · `preview-v131-header-blue.png` · `preview-v131-vpump-blue.png`.
+
 ## 완료 — v130 (2026-12-18) · v1.0.41 — 부속·장비도 배관과 **같은 색상 UI**(기본 + 7색 칩 + 직접 고르기)
 
 사용자 제보(2026-12-17 밤): **"파이프 기본 색상선택이랑 엘보 색상 선택이랑 왜 달라?"** ·
