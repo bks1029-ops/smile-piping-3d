@@ -1,3 +1,26 @@
+## 완료 — v136 (2026-12-18) · v1.0.47 — **부속 자석 스냅 · 15mm 미세 중심 맞춤 · 🧲 맞춤 버튼 · 2D·P&ID 10보기 치수 · 흰 배경 컷 여백 · 인쇄 패널 vs 2D 하단 바 · 측면 단면 기호 펼침**
+
+사용자 제보 1건(사진 34674: 수직 50A 배관 사이 게이트밸브·스윙체크밸브가 5mm 미만 어긋나 플랜지가 계단처럼 엇갈림) + 뮤즈 v135 재검증 4건을 함께 반영했다.
+
+- **① 부속 자석 스냅 (`js/main.js` `moveMagnetSnap` · `specAnchorPoints` · `alignTargets3D`)** — 예전에는 `Array.isArray(spec.points)` 인 배관만 처리하고 밸브·체크밸브·엘보·티·플랜지(`equipment`)는 건너뛰었다. 이제 새 `specAnchorPoints(spec)` 로 배관 양 끝·부속 `equipConnectFaces` 접합면·노즐 끝을 모두 후보로 보고, 옮기는 대상이 부속일 때도 그 접합면이 상대 배관 끝·다른 부속 접합면·장비 노즐의 `MOVE_SNAP_DIST`(60mm) 안에 오면 0.0mm로 정확히 붙는다(마주 보는 면 우선, `preContact` 로 방금 붙어 있던 면은 건너뜀 · `magnetContactKeys` 도 부속 접합면을 기억).
+- **② 15mm 미세 어긋남 자동 중심 맞춤 (`js/main.js` `microAlignSnap` · `microAlignSkipKeys`)** — 배치(`addEquipment` · `addFittingAtCursor` · `commitCmd` · `commitLinkRoute`)와 이동(`moveSelectedStep` · 드래그 놓기) 때, 마주 보는 접합면의 옆 어긋남 또는 같은 축(수직선의 X·Z) 옆 어긋남이 1~15mm면 옆 좌표(마주 보고 앞뒤 틈도 15mm 안이면 틈까지)를 0.0mm로 맞춘다. 15mm를 넘는 의도적 이격과 배관 4mm 겹침(`ov`) 설계는 건드리지 않고, 이미 0.0mm로 맞춰져 있던 중심축에서 떠나는 보폭 이동은 `microAlignSkipKeys` 로 끌려 돌아오지 않게 했다. 같은 축 후보 점수는 축 방향으로 가까운(닿은) 접합면을 우선한다.
+- **③ 🧲 맞춤 버튼 (`js/main.js` `snapSelectedToNearest` · `movePanelHtml`)** — 속성 창 ↔️ 위치 이동 줄에 `🧲 맞춤`(data-act="alignsnap") 추가. 고른 배관·부속에서 60mm 안 가장 가까운 접합면·중심축(옆 15mm 이내 · 축 방향 0.30m 이내)에 0.0mm로 바로 맞춘다(🧲 자석이 꺼져 있어도 동작 · 되돌리기).
+- **④ 2D·P&ID 10보기 `1,000`·`500` 구간 치수 (`js/dxf.js` `collapsedPipeDim`)** — 정면(FRONT)에서 Z 방향·측면(SIDE)에서 X 방향·평면(TOP)에서 높이(Y) 방향 배관은 한 점으로 접혀 끊김 표시만 남아, 정면에서 `500`·측면에서 `1,000` 이 그 보기에서만 빠졌다. 이제 접힌 배관의 실제 3D 길이를 다른 치수와 같은 DIM 레이어 숫자로 적고 깊이 축 글자(X·Z·↑)를 작게 옆에 붙인다(끊김 표시에서 지시선 · 글자 자리는 펼친 단면 기호 자리도 피함).
+- **⑤ 흰 배경 컷 여백 정리 (`js/twod.js` `capture`)** — 뷰포트 비율(3072×1374) 그대로 저장해 오른쪽 빈 여백이 넓던 것을 도면 바운딩 박스에 맞춘 크기(긴 변 2000px 기준)로 사방 같은 여백(64px) + 흰 배경이면 표제란(74 CSS px) 자리 띠를 두고 다시 그린다(`cam`·`usable` · `paintSheetFrame` 이 임시 배율 사용).
+- **⑥ 인쇄 패널 vs 2D 하단 바 (`js/main.js` `layoutTwoBars` · `openPrintPanel` · `closePrintPanel` · `setPrintMin`)** — 오른쪽 `도면 인쇄 · 컷 담기` 패널이 열려 있으면(접어 둔 한 줄 포함) 높이와 무관하게 패널 왼쪽 12px 까지만 `#twoBar`·`#twoPad` 가 쓰게 하고, 패널 열기·닫기·접기 때 `positionTwoPad()` 를 다시 불러 배치한다. 1280·1024·900 폭 모두 패널·자식 버튼과 겹침 0.
+- **⑦ 측면 단면 기호 겹침 정리 (`js/dxf.js` `sectionStackOffsets` · `drawSectionFitting` · `LAYERS.MASK`)** — 한 점에 접힌 깊이 방향 부속(게이트밸브·Y스트레이너·플랜지 등)을 깊이 순서대로 왼쪽으로 펼쳐, 각 기호에 배경 가리기 판(MASK · 화면 배경색, DXF 에서는 제외)·기준점까지 점선 지시선·기준점 원을 그린다. 펌프 원·동심원과 겹쳐도 종류별 기호가 구분된다.
+- **검증 — `tools/verify-v136.py` 47/47 PASS** (1280×800 실브라우저 · 🎓 예시 도면 불러오기 실제 버튼 클릭) · **`tools/verify-download.py` 114/114 PASS** · **`tools/verify-v136-live.py` 7/7 PASS**
+  - ⓪ 파일: js 13파일 esprima OK · index `?v=136` 2곳(`?v=135` 0) · js 6파일 `?v=136` · `#appVer` v136 · version.json 1.0.47/49/v136 · APK 9,581,871 B · MD5 `d5e69aa662e31e789463e3f1245a712f` · AAB 7,088,461 B · download.html v1.0.47 · gradle 49/1.0.47 · version-log v136 · APK badging 49/1.0.47 · apksigner v2 OK · APK assets `?v=136`·`microAlignSnap` 포함
+  - ① 사진 34674 재현(수직 50A 배관 기둥 · 게이트밸브 x=1.005 5mm · 스윙체크밸브 x=1.004 4mm): 속성 창 `🧲 맞춤` 클릭 → 게이트밸브 x=1.000 · 체크밸브 x=1.000 · 접합면 4곳 모두 0.0mm · 토스트 `0.0mm` · `preview-v136-align-valves.png`
+  - ② 보폭 +1mm X: 자석 켜짐 → `PL-LOW 끝`에 붙어 x=1.000(0.0mm) · 꺼짐 → 1.006 그대로 · ③ 40mm 뜬 밸브 −10mm → 60mm 자석이 0.0mm로 붙임 · 옆 20mm(>15mm)는 미세 맞춤이 안 끌음(null) · ④ 옆 5mm·축 25mm → 중심축만 맞춤(delta x=−0.005 · y 유지) · ⑤ 이미 맞춰진 밸브 +10mm X → 그대로 1.010(끌려오지 않음) · ⑥ `commitCmd` 새 배관 옆 5mm → x=1.000
+  - ⑦ 예시 도면: 배관 2개 1,000(X)·500(Z) 길이 그대로(평행이동만) · 장비 5종 · 2D·P&ID 10보기 DIM 모두 `1,000`·`500`(정면 `500 Z`+`1,000` · 측면 `1,000 X`+`500`) · 측면 단면 기호 3개 펼침(원 x 1.474/1.689/1.903 · MASK 3 · 점선 지시선 3) · `preview-v136-2d-side.png`
+  - ⑧ 흰 배경 컷: 2128×754(뷰포트 3072×1374 아님) · 왼쪽/오른쪽 여백 1.6% · 내용 가로 채움 96.7% · 흰 픽셀 96% · `preview-v136-print-cut.png`
+  - ⑨ 인쇄 패널 열림(1280×800 `bar.r=824 ≤ pp.l=932` · 1024×768 · 900×700): `#twoBar`·`#twoPad`·패널 자식 버튼 겹침 0 · 닫으면 `bar.r` 824→1000 복귀 · `preview-v136-print-panel.png`
+  - ⑩ 콘솔·페이지 에러 0
+  - **회귀**: `tools/verify-v134.py` FAIL 은 모두 의도된 변경(버전 문자열 · 깊이 방향 치수 이제 표시 · 측면 단면 기호 펼침으로 자리 이동 · 컷 저장 틀 변경), 그 밖 기능 PASS. `verify-download.py` 114/114(로컬+라이브)
+- **배포**: 캐시 버스터 `?v=136` · version.json v1.0.47/v136/49 · download.html v1.0.47 · build.gradle versionCode 49 / versionName 1.0.47 · APK/AAB 빌드·서명(Smile Industry 인증서 `89519bca…3c250f86`, apksigner v2 OK · aapt2 badging 49/1.0.47) · 커밋 `ee9e36d` `git push` → GitHub Pages 배포 뒤 **라이브 확인**: `index.html?v=136` 200(`?v=136` 2 · `#appVer` v136 · 타이틀 `웹 v136 · 앱 v1.0.47`) · `version.json` 1.0.47/v136/49 · `js/main.js` 200(`microAlignSnap`·`?v=136`) · `download.html` 200(v1.0.47) · `downloads/easypipe-v1.0.47.apk` 200(9,581,871 B · MD5 `d5e69aa662e31e789463e3f1245a712f` 일치) · `.aab` 200(7,088,461 B) · `verify-v136-live.py` 7/7 PASS · `verify-download.py` 114/114 PASS. **GitHub Release `v1.0.47`** 생성 — `easypipe-v1.0.47.apk`(9,581,871 B)·`easypipe-v1.0.47.aab`(7,088,461 B) 자산 업로드. **Play Console 업로드·제출 안 함**
+- **스크린샷**: `preview-v136-align-valves.png` · `preview-v136-2d-side.png` · `preview-v136-print-panel.png` · `preview-v136-print-cut.png` · `preview-v136-live.png`
+
 ## 완료 — v135 (2026-12-18) · v1.0.46 — **Y자 스트레이너 기본색 은색·회색 · 자동 잇기 직선/45° 미세 오차 우선**
 
 사용자 제보 2건을 함께 반영했다.
