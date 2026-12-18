@@ -8,7 +8,7 @@
 <meta name="description" content="이지배관 — 현장 사진·도면으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 배관 레이아웃 앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./css/style.css?v=138">
+<link rel="stylesheet" href="./css/style.css?v=139">
 <!-- 인쇄 용지 방향은 인쇄 시점에 이 한 줄을 바꿔 정한다(v83) — @page는 클래스로 못 바꾼다. -->
 <style id="printPageStyle">@media print { @page { size: A4 landscape; margin: 12mm 13mm; } }</style>
 <script type="importmap">
@@ -25,7 +25,7 @@
         <span>3D 배관 레이아웃</span>
       </div>
       <!-- v134 — 작은 버전 표기: 실사용 중 브라우저 캐시(구버전) 여부를 바로 확인한다 -->
-      <span class="app-ver" id="appVer" title="이지배관 웹 v138 · 앱 v1.0.49">v138</span>
+      <span class="app-ver" id="appVer" title="이지배관 웹 v139 · 앱 v1.0.50">v139</span>
     </div>
 
     <!-- 보기 바 — 넓은 화면은 가로 한 줄, 모바일은 '등각 ▲' 1개로 접혀 있다가 누르면 위로 펼쳐진다 -->
@@ -34,8 +34,8 @@
       <button class="vbtn" data-view="top">위에서</button>
       <button class="vbtn" data-view="front">정면</button>
       <button class="vbtn ghost" data-view="reset">리셋</button>
-      <button class="vbtn dims active" id="btnDims" type="button" aria-pressed="true"
-              title="배관 치수(mm·관경) 표시 켜기/끄기">📏 치수</button>
+      <button class="vbtn dims active" id="btnDims" type="button" aria-pressed="true" data-dim-mode="selected"
+              title="📏 선택한 배관만 치수 표시 — 누르면 전체 치수 표시">📏 치수</button>
       <!-- 손 그리기 — 켜면 한 손가락 드래그가 카메라 회전 대신 배관 그리기가 된다 (두 손가락은 확대·이동) -->
       <button class="vbtn hand" id="btnHand" type="button" aria-pressed="false"
               title="손 그리기 — 화면을 끌어 배관을 그립니다. 켜면 한 손가락 드래그가 그리기, 두 손가락은 확대·이동">✏️<span class="hand-txt"> 손 그리기</span></button>
@@ -509,6 +509,6 @@
 
 <!-- AI 사진 첨부 입력은 AI 분석 창 안에서 만든다(#aiPhotos, multiple) -->
 
-<script type="module" src="./js/main.js?v=138"></script>
+<script type="module" src="./js/main.js?v=139"></script>
 </body>
 </html>

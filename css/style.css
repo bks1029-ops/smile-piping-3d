@@ -191,7 +191,9 @@ html, body {
 #viewport .dim-layer { touch-action: none; }
 #scene { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
 
-/* ── 📝 메모 라벨 레이어 (v114) — 배관·부속 메모(📝 내용)와 도면 위 독립 메모 ── */
+/* ── 📝 메모 말풍선 레이어 (v114 → v139 3안 · 도면 지시선 태그) — 배관·부속 메모와 도면 위 독립 메모 ──
+   기준점(빨간 점)은 3D 좌표에 그대로 꽂히고, 사선 지시선을 따라 오른쪽 위로 태그 박스가 붙는다.
+   (배관을 비켜 떠 있어 도면 가림이 가장 적은 3안 — 사용자 선택 `#48126`) */
 .memo-layer {
   position: absolute;
   inset: 0;
@@ -203,37 +205,69 @@ html, body {
   position: absolute;
   top: 0;
   left: 0;
-  pointer-events: auto;
+  pointer-events: none;              /* 박스(.memo-txt)만 누를 수 있다 */
   cursor: pointer;
-  max-width: 42vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 11px;
-  line-height: 1.2;
-  color: #d8f5ff;
-  background: rgba(10, 22, 30, 0.82);
-  border: 1px solid rgba(73, 199, 255, 0.45);
-  border-radius: 6px;
-  padding: 2px 6px;
+  transform-origin: 0 100%;           /* v139 — 꼬리 대신 기준점(빨간 점, 왼쪽 아래)이 꽂힌 자리로 scale */
+  display: inline-block;
+  padding: 0 0 16px 16px;            /* 왼쪽 아래 16px = 기준점 ~ 태그 박스 사이(사선 지시선 자리) */
+  font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.1px;
   white-space: nowrap;
   will-change: transform;
 }
-.memo-label.note {
-  color: #fff3d0;
-  border-color: rgba(245, 196, 66, 0.55);
-  background: rgba(34, 26, 8, 0.86);
+/* 태그 박스 — 글자만 깔끔하게(📝 이모지 없음), 긴 글은 말줄임 */
+.memo-label .memo-txt {
+  display: block;
+  pointer-events: auto;
+  max-width: 42vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid #94a3b8;
+  border-bottom: 2px solid #f87171;   /* 아래쪽 포인트 선 */
+  border-radius: 6px;
+  padding: 4px 9px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
-.memo-label.sel { outline: 2px solid #49c7ff; }
-.memo-label[hidden] { display: none; }
-.memo-label.stem::before {
+/* 빨간 기준점 — 3D 좌표(왼쪽 아래 모서리)에 정확히 꽂히는 7px 원 + 흰 테두리 */
+.memo-label::before {
   content: '';
   position: absolute;
-  left: 50%;
-  bottom: -6px;
-  width: 1px;
-  height: 6px;
-  background: rgba(73, 199, 255, 0.5);
+  left: 0;
+  bottom: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #dc2626;
+  border: 1.5px solid #fff;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.4), 0 1px 3px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, 50%);
+  z-index: 2;
+  pointer-events: none;
 }
+/* 사선 지시선 — 기준점에서 오른쪽 위 태그 박스 모서리로 (45° · 1.5px) */
+.memo-label::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  width: 18px;
+  height: 1.5px;
+  background: #cbd5e1;
+  transform-origin: 0 50%;
+  transform: rotate(-45deg);
+  z-index: 1;
+  pointer-events: none;
+}
+.memo-label.note { /* 독립 말풍선도 같은 지시선 태그 스타일(예전 노란 박스 제거) */ }
+.memo-label.sel .memo-txt { outline: 2px solid #49c7ff; }
+.memo-label[hidden] { display: none; }
 /* 색상 칩 — 배관 라인 구분 */
 .color-chip { min-width: 34px; height: 22px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.28); }
 .color-chip.on { outline: 2px solid #49c7ff; }
@@ -2529,17 +2563,21 @@ body.cad-view .dim-label {
   text-shadow: none;
   font-weight: 700;
 }
-body.cad-view .memo-label {
-  color: #0b2b3d;
-  background: rgba(255, 255, 255, 0.94);
-  border-color: rgba(19, 100, 145, 0.55);
+body.cad-view .memo-label .memo-txt {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #334155;
+  border-bottom: 2px solid #dc2626;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.16);
 }
-body.cad-view .memo-label.note {
-  color: #3d2a00;
-  background: rgba(255, 249, 230, 0.95);
-  border-color: rgba(150, 105, 0, 0.55);
+body.cad-view .memo-label::after { background: #1e293b; }
+body.cad-view .memo-label::before { border-color: #fff; }
+body.cad-view .memo-label.note .memo-txt {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #334155;
+  border-bottom: 2px solid #dc2626;
 }
-body.cad-view .memo-label.stem::before { background: rgba(19, 100, 145, 0.6); }
 body.cad-view .align-badge {
   color: #062a44;
   background: rgba(225, 244, 255, 0.96);

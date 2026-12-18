@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=138';
-import { buildScene, setCadDetail } from './builders.js?v=138';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=138';
-import { buildOBJ } from './obj.js?v=138';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=138';
-import { parseCommand, CMD_HELP } from './cmd.js?v=138';
-import { buildDimItems } from './dims.js?v=138';
-import { buildAiImageParts } from './zoom.js?v=138';
-import { TwoD } from './twod.js?v=138';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=138';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=138';
+} from './store.js?v=139';
+import { buildScene, setCadDetail } from './builders.js?v=139';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=139';
+import { buildOBJ } from './obj.js?v=139';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=139';
+import { parseCommand, CMD_HELP } from './cmd.js?v=139';
+import { buildDimItems } from './dims.js?v=139';
+import { buildAiImageParts } from './zoom.js?v=139';
+import { TwoD } from './twod.js?v=139';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=139';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=139';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=138';
+import { gateOutput } from './monetize.js?v=139';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -2206,16 +2206,19 @@ class App {
 
   // ── 배관 치수 라벨 ───────────────────────────────────────
   // 각 배관 구간 중점 옆에 "1000mm (50A)"를 3D 좌표 → 화면 투영으로 얹는다.
-  // 기본은 **선택한 배관(또는 방금 그린·수정한 배관) 1개만** 표시해 시야를 가리지 않고,
-  // 📏 치수를 켜면 예전처럼 모든 배관 라벨을 한꺼번에 보여 준다(2026-11-25 사용자 선택 1안).
+  // v139 — 3단계 치수 모드: 'selected'(기본) · 'all' · 'off'.
+  //  · 'selected' — **고른 배관만** 치수를 보여 준다. 아무것도 고르지 않았거나 선택을 비우면
+  //    라벨이 0개라 화면을 가리지 않는다(사용자 2026-12-19 `#47989` "치수가 떠있어서 화면이 가린다" → 2번 선택).
+  //    방금 그린 배관을 골라 둔 상태거나 손 그리기로 그리는 중이면 그 배관의 치수는 보인다.
+  //  · 'all' — 예전처럼 모든 배관 치수.
+  //  · 'off' — 3D 치수 라벨 완전히 끔.
+  //  (2D 평면·P&ID의 치수선은 이 모드와 무관하게 `twoD.showDims`/`#twoDims`가 따로 다룬다.)
   setupDims() {
     this.dimLayer = $('#dimLayer');
     this.dimNodes = [];
     this.dimItems = [];
     this.dimV = new THREE.Vector3();
-    let saved = null;
-    try { saved = localStorage.getItem('smilePiping3D.dimsAll'); } catch (e) { /* ignore */ }
-    this.dimsAll = saved === 'on';   // 기본 꺼짐 — 한 개만
+    this.dimMode = this.loadDimMode();   // 'selected' | 'all' | 'off'
     this.applyDimToggle();
     // v122 — 말풍선은 **보기 전용**이다: 탭 이벤트를 받지 않고(pointer-events:none) 3D 픽으로 통과한다.
     //  예전에는 라벨을 탭하면 '치수 수정' 창이 열려, 몰려 있는 배관을 터치할 때 자꾸 그 창만 떴다
@@ -2223,40 +2226,74 @@ class App {
     //  치수 수정은 속성 창 맨 위의 입력칸(_dimQuickHtml)과 하단 직관 절단 목록에서 한다.
   }
 
-  // 📏 치수 버튼 — 전체 치수 켜기/끄기 (끄면 선택한 배관 1개만)
-  setDims(on) {
-    this.dimsAll = !!on;
-    try { localStorage.setItem('smilePiping3D.dimsAll', this.dimsAll ? 'on' : 'off'); } catch (e) { /* ignore */ }
+  // 저장된 3D 치수 모드 — 새 키 `smilePiping3D.dimsMode`('selected'|'all'|'off')를 읽는다.
+  //  · 저장 이력이 없거나 구버전 `smilePiping3D.dimsAll` 값이 'on'이었으면 새 기본값 'selected'.
+  //  · 구버전에서 사용자가 명시적으로 'off'를 저장해 둔 경우만 그대로 존중한다.
+  loadDimMode() {
+    let saved = null;
+    let legacy = null;
+    try {
+      saved = localStorage.getItem('smilePiping3D.dimsMode');
+      legacy = localStorage.getItem('smilePiping3D.dimsAll');
+    } catch (e) { /* ignore */ }
+    if (saved === 'selected' || saved === 'all' || saved === 'off') return saved;
+    if (legacy === 'off') return 'off';
+    return 'selected';
+  }
+
+  // 📏 치수 버튼 — 선택 배관만 → 전체 → 끔 → 선택 배관만 순환.
+  cycleDimMode() {
+    const order = ['selected', 'all', 'off'];
+    const i = order.indexOf(this.dimMode);
+    this.setDimMode(order[(i + 1) % order.length]);
+  }
+
+  setDimMode(mode) {
+    const order = ['selected', 'all', 'off'];
+    this.dimMode = order.includes(mode) ? mode : 'selected';
+    try { localStorage.setItem('smilePiping3D.dimsMode', this.dimMode); } catch (e) { /* ignore */ }
     this.applyDimToggle();
     this.refreshDims();
-    this.toast(this.dimsAll ? '📏 모든 배관 치수 표시' : '📏 선택한 배관 치수만 표시');
+    this.toast(this.dimMode === 'all' ? '📏 전체 치수 표시'
+      : this.dimMode === 'off' ? '📏 치수 끔' : '📏 선택 배관만 치수 표시');
   }
 
   applyDimToggle() {
     const btn = $('#btnDims');
     if (btn) {
-      btn.classList.toggle('active', this.dimsAll);
-      btn.setAttribute('aria-pressed', this.dimsAll ? 'true' : 'false');
-      btn.title = this.dimsAll
-        ? '모든 배관 치수 표시 켜짐 — 누르면 선택한 배관 1개만 표시'
-        : '선택한 배관 1개만 치수 표시 — 누르면 모든 배관 치수 표시';
+      const on = this.dimMode !== 'off';
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.dataset.dimMode = this.dimMode;
+      btn.title = this.dimMode === 'all'
+        ? '📏 전체 치수 표시 — 누르면 치수 끔'
+        : this.dimMode === 'off'
+          ? '📏 치수 꺼짐 — 누르면 선택한 배관만 표시'
+          : '📏 선택한 배관만 치수 표시 — 누르면 전체 치수 표시';
     }
-    // 치수 레이어는 언제나 살아 있다 (한 개짜리 라벨을 그리기 위해).
+    // 치수 레이어는 언제나 살아 있다 (모드를 바꾸면 라벨을 다시 그린다).
     if (this.dimLayer) this.dimLayer.hidden = false;
   }
 
-  // 지금 치수를 보여 줄 배관 — 선택한 배관 → 방금 그린/수정한 배관 → 마지막 배관.
-  dimsFocusPipeId() {
+  // 'selected' 모드에서 지금 치수를 보여 줄 배관 — 고른 배관(주 선택 + ☑️ 여러 개 선택)만.
+  //  · 아무것도 고르지 않았으면 빈 집합 → 라벨 0개(화면을 가리지 않는다).
+  //  · 손 그리기로 새 배관을 그리는 중에는 방금 그린 배관(lastAdded)의 치수를 이어 보여 준다.
+  //  (구버전 '선택 없음 → 방금 그린 배관 → 마지막 배관' 폴백은 없앴다 — 그 라벨이 화면을 가렸다.)
+  dimsFocusPipeIds() {
+    const ids = new Set();
     const has = (id) => !!id && this.state.pipes.some((p) => p.id === id);
-    if (this.selection && this.selection.kind === 'pipe' && has(this.selection.id)) return this.selection.id;
-    if (this.lastAdded && this.lastAdded.kind === 'pipe' && has(this.lastAdded.id)) return this.lastAdded.id;
-    const last = this.state.pipes[this.state.pipes.length - 1];
-    return last ? last.id : null;
+    (this.selectionList() || []).forEach((sel) => {
+      if (sel && sel.kind === 'pipe' && has(sel.id)) ids.add(sel.id);
+    });
+    if (!ids.size && this.handMode && this.lastAdded && this.lastAdded.kind === 'pipe' && has(this.lastAdded.id)) {
+      ids.add(this.lastAdded.id);
+    }
+    return ids;
   }
 
   refreshDims() {
     const all = buildDimItems(this.state);
-    const focus = this.dimsFocusPipeId();
+    const mode = this.dimMode || 'selected';
     // v121 — 집중 보기 중에는 보이는 구간의 치수만 단다 (숨긴 배관·구간의 라벨이 허공에 뜨지 않게)
     const vis = (it) => {
       const f = this.focusView;
@@ -2264,8 +2301,15 @@ class App {
       const k = `p:${it.pipeId}:${Math.max(0, it.index - 1)}`;
       return f.base.has(k) || f.extra.has(k);
     };
-    // 전체 치수가 꺼져 있으면 선택(또는 방금 그린) 배관 하나만 — 나머지는 숨긴다.
-    this.dimItems = (this.dimsAll ? all : all.filter((it) => it.pipeId === focus)).filter(vis);
+    // v139 — 모드별로 보여 줄 구간: 전체 / 끔(0개) / 고른 배관만.
+    let keep;
+    if (mode === 'all') keep = () => true;
+    else if (mode === 'off') keep = () => false;
+    else {
+      const focus = this.dimsFocusPipeIds();
+      keep = (it) => focus.has(it.pipeId);
+    }
+    this.dimItems = all.filter(keep).filter(vis);
     this.dimOrder = null; // 라벨 배치 순서(긴 구간 우선)를 다시 계산한다.
     if (!this.dimItems.length) {
       this.clearDimNodes();
@@ -2293,6 +2337,14 @@ class App {
   clearDimNodes() {
     this.dimNodes.forEach((n) => n.remove());
     this.dimNodes = [];
+  }
+
+  // v139 — 오버레이 라벨(치수·말풍선)의 원근 배율: 카메라가 멀어지면 같이 작아진다.
+  //  기준 거리 5m에서 1.0 · 가까우면 최대 1.1 · 아주 멀어도 최소 0.42(읽을 수 있게).
+  labelScaleAt(x, y, z) {
+    const c = this.camera.position;
+    const d = Math.hypot(x - c.x, y - c.y, z - c.z);
+    return Math.min(1.1, Math.max(0.42, 5 / Math.max(d, 0.5)));
   }
 
   updateDims() {
@@ -2349,7 +2401,8 @@ class App {
         for (let ry = r0; ry <= r1; ry += 1) cells.add(cx + ':' + ry);
       }
       if (el.style.display === 'none') el.style.display = '';
-      el.style.transform = `translate(-50%, -50%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+      const sc = this.labelScaleAt(it.x, it.y, it.z);   // v139 — 줌아웃하면 치수 라벨도 같이 작아진다
+      el.style.transform = `translate(-50%, -50%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) scale(${sc.toFixed(2)})`;
     }
   }
 
@@ -2665,6 +2718,7 @@ class App {
     this.multiMode = this.selectionList().length > 1;
     this.refreshHighlight();
     this.ensureVisibleInFocus(kind, id);   // 집중 보기 중 숨겨진 것도 목록에서 골랐으면 보이게 (v121)
+    this.refreshDims();                     // v139 — 고른 배관의 치수만 맞춰 다시 그린다
     this.renderProps();
     this.renderLists();
     const n = this.selectionList().length;
@@ -2711,6 +2765,7 @@ class App {
       .filter((s) => this.specOf(s));
     this.multiMode = this.selectionList().length > 1;
     this.refreshHighlight();
+    this.refreshDims();                     // v139 — 고른 배관의 치수만 맞춰 다시 그린다
     this.renderProps();
     this.renderLists();
     const n = this.selectionList().length;
@@ -7498,6 +7553,11 @@ class App {
     }
     const wasHidden = panel.hidden;
     panel.hidden = false;
+    // v139 — 모바일 바텀시트: 속성 창이 열리면 ≡ 도구 서랍이 열려 있을 때 자동으로 닫아 겹침을 막는다(`#48057`).
+    if (wasHidden && this.isMobileLayout()) {
+      const dr = $('#drawer');
+      if (dr && dr.classList.contains('open')) this.setDrawerOpen(false);
+    }
     if (wasHidden && this.twoD && this.mode !== '3d') this.positionTwoPad();   // v134 — 속성 창이 열리면 2D 바가 겹치지 않게
     // 속성 창을 열 때 다른 곳(명령창 등)에 잡혀 있던 초점은 놓아 준다.
     // 창 안의 입력칸에는 자동 초점을 주지 않는다 — 사용자가 그 칸을 직접 눌렀을 때만 키보드가 뜬다.
@@ -7840,6 +7900,7 @@ class App {
     }
     this.multiMode = this.selectionList().length > 1;
     this.refreshHighlight();
+    this.refreshDims();
     this.renderProps();
     this.renderLists();
   }
@@ -8800,10 +8861,15 @@ class App {
         el = document.createElement('span');
         el.className = 'memo-label stem';
         el.dataset.key = key;
+        const tx = document.createElement('span');
+        tx.className = 'memo-txt';
+        el.appendChild(tx);
         this.memoLayer.appendChild(el);
         this.memoNodes.set(key, el);
       }
-      el.textContent = (it.kind === 'note' ? '📝 ' : '📝 ') + it.text;
+      // v139 — 📝 이모지를 뻐고 글자만 깔끔하게(세련된 CAD 콜아웃 말풍선 · `#48078`)
+      const tx = el.querySelector('.memo-txt');
+      if (tx) tx.textContent = it.text;
       el.classList.toggle('note', it.kind === 'note');
       el.title = it.kind === 'note' ? '눌러서 고치기·옮기기·지우기' : '눌러서 이 항목 열기';
     });
@@ -8836,8 +8902,82 @@ class App {
       el.hidden = false;
       const sx = ((v.x + 1) / 2) * w;
       const sy = ((1 - v.y) / 2) * h;
-      el.style.transform = `translate(-50%, -100%) translate(${Math.round(sx)}px, ${Math.round(sy)}px)`;
+      // v139 — 3안 · 도면 지시선 태그: 기준점(왼쪽 아래 모서리 = 빨간 점)이 투영 좌표에 꽂히고,
+      //  태그 박스는 그 위 오른쪽으로 비켜 붙는다. transform-origin: 0 100% 라서
+      //  줌아웃으로 scale이 줄어도 빨간 점은 이 3D 좌표 그대로 남는다(카메라 거리 비툀 · `#48069`).
+      const sc = this.labelScaleAt(a.x, a.y, a.z);
+      el.style.transform = `translate(0, -100%) translate(${Math.round(sx)}px, ${Math.round(sy)}px) scale(${sc.toFixed(2)})`;
     });
+  }
+
+  // 📝 명령창 말풍선 (v139 — 사용자 `#48030` "명령창에 말풍선 쓰면 나오게 해줘" · `#48045` "선택한거에 대한 말풍선")
+  //  · 고른 배관·부속·장비가 있으면 → **그 대상의 말풍선(spec.memo)** 에 단다.
+  //    - "말풍선 냉수 공급" · "메모 철거 예정" · "말풍선: 냉수 공급" → 곧바로 spec.memo 저장
+  //    - "말풍선" 만 → "📝 <이름>에 말풍선 달기" 창(기존 memo 미리 채움)
+  //    ☑️ 여러 개를 골랐으면 고른 대상 모두에 같은 말풍선을 단다.
+  //  · 고른 것이 없으면 → 지금 커서(this.cmdCursor) 자리에 독립 말풍선(state.notes)으로 단다.
+  //    - "말풍선" 만 → openNewNote() 창
+  //  · 첫 낱어이 말풍선/메모/주석일 때만 받는다 — 판경·부속·길이 명령과 섞인 문장은 그대로 둔다.
+  runNoteCommand(text) {
+    const m = /^(?:말풍선|메모|주석)(?:\s*[:：]\s*|\s+|$)([\s\S]*)$/.exec(String(text || '').trim());
+    if (!m) return false;
+    const body = String(m[1] || '').trim();
+    const picked = this.selectedSpecs();          // [{ sel, spec }] — 주 선택 + ☑️ 여러 개 선택
+    if (picked.length) {
+      if (!body) { this.openMemoModal(picked); return true; }
+      this.applyMemoToSpecs(picked, body);
+      return true;
+    }
+    if (!body) { this.openNewNote(); return true; }
+    const at = { ...this.cmdCursor };
+    this.pushUndo('📝 메모 달기');
+    if (!Array.isArray(this.state.notes)) this.state.notes = [];
+    this.state.notes.push({ id: uid('n'), text: body.slice(0, 200), x: r3(at.x), y: Math.max(0, r3(at.y)), z: r3(at.z) });
+    this.refreshMemos();
+    this.toast('📝 메모를 달았습니다');
+    return true;
+  }
+
+  // 고른 대상(들)의 말풍선(spec.memo)에 글을 쓴다 — undo · 라벨 갱신 · 속성 창 갱신 · 토스트.
+  applyMemoToSpecs(picked, text) {
+    const body = String(text || '').trim().slice(0, 160);   // 속성 창 메모 칸과 같은 길이 제한
+    if (!body || !picked.length) return;
+    this.pushUndo('📝 메모');
+    picked.forEach(({ spec }) => { spec.memo = body; });
+    this.refreshMemos();
+    this.renderProps();
+    const name = picked[0].spec.name || '대상';
+    this.toast(picked.length > 1
+      ? `📝 ${name} 등 ${picked.length}개에 말풍선을 달았습니다`
+      : `📝 ${name}에 말풍선을 달았습니다`);
+  }
+
+  // "말풍선"만 쳤고 고른 대상이 있을 때 — 그 대상에 말풍선 달기 창(기존 메모는 미리 채워 보여 준다).
+  openMemoModal(picked) {
+    const first = picked[0].spec;
+    const multi = picked.length > 1;
+    const title = multi
+      ? `📝 ${first.name || '고른 것'} 등 ${picked.length}개에 말풍선 달기`
+      : `📝 ${first.name || '고른 것'}에 말풍선 달기`;
+    const cur = picked.map(({ spec }) => String(spec.memo || '').trim()).find((t) => t) || '';
+    this.openModal({
+      title,
+      body: `
+        <p class="hint">${multi ? `고른 ${picked.length}개에 같은 말풍선을 답니다.` : '고른 대상 위에 📝 말풍선으로 붙습니다.'}</p>
+        <label class="field">내용
+          <input type="text" id="noteText" maxlength="160" value="${esc(cur)}" placeholder="예: 냉수 공급 / 기존 배관 / 철거 예정" autocomplete="off">
+        </label>`,
+      actions: [
+        { label: '달기', cls: 'accent', onClick: () => {
+          const el = $('#noteText');
+          const text = el ? String(el.value || '').trim() : '';
+          if (!text) return;
+          this.applyMemoToSpecs(picked, text);
+        } },
+        { label: '취소', cls: 'ghost' },
+      ],
+    });
+    setTimeout(() => { const el = $('#noteText'); if (el) { el.focus(); el.select(); } }, 80);
   }
 
   // 📝 메모 버튼 — 지금 커서 자리에 독립 메모를 놓는다.
@@ -10495,6 +10635,9 @@ class App {
   runCommandLine(raw) {
     const text = String(raw || '').trim();
     this.lastRawCommand = text;
+    // 📝 말풍선 명령 (v139 — 사용자 `#48030` "명령창에 말풍선 쓰면 나오게 해줘")
+    //  "말풍선"만 → 메모 달기 창 · "말풍선 냉수 공급" → 커서 자리에 그 내용으로 바로 말풍선.
+    if (text && this.runNoteCommand(text)) return;
     // 2D 모드 — 같은 명령을 2D 좌표로 실행한다(`150a 1000`, `위로 500`, `el+2700`).
     if (this.mode !== '3d' && this.twoD) {
       this.twoD.runCommand(text);
@@ -13549,7 +13692,7 @@ class App {
     const mode = modeHint || (this.mode === 'pid' ? 'pid' : 'plan');
     const view = this.twoD ? this.twoD.view : 'top';
     // 2D 화면의 `📏 치수` 상태와 **보는 방향(평면·정면·측면)**을 그대로 따른다.
-    const opt = { selId: null, dimAll: this.twoD ? this.twoD.showDims : !!this.dimsAll, view };
+    const opt = { selId: null, dimAll: this.twoD ? this.twoD.showDims : this.dimMode === 'all', view };
     const sheet = mode === 'pid' ? buildPid(this.state, opt) : buildPlan(this.state, opt);
     if (!sheet.prims.length) {
       this.toast('내보낼 도면이 없습니다 — 배관이나 장비를 먼저 그려 주세요', { type: 'err' });
@@ -13658,7 +13801,7 @@ class App {
   async dwgExport() {
     const mode = this.mode === 'pid' ? 'pid' : 'plan';
     const view = this.twoD ? this.twoD.view : 'top';
-    const opt = { selId: null, dimAll: this.twoD ? this.twoD.showDims : !!this.dimsAll, view };
+    const opt = { selId: null, dimAll: this.twoD ? this.twoD.showDims : this.dimMode === 'all', view };
     const sheet = mode === 'pid' ? buildPid(this.state, opt) : buildPlan(this.state, opt);
     if (!sheet.prims.length) {
       this.toast('내보낼 도면이 없습니다 — 배관이나 장비를 먼저 그려 주세요', { type: 'err' });
@@ -15306,9 +15449,9 @@ class App {
     if (fbPlus) fbPlus.addEventListener('click', () => this.setFocusHops(1));
     const fbClear = $('#focusClear');
     if (fbClear) fbClear.addEventListener('click', () => this.clearFocusView());
-    // 치수 표시 토글 (기본 켜짐 · localStorage에 기억)
+    // 📏 치수 버튼 — 선택 배관만 → 전체 → 끔 순환 (localStorage에 기억 · v139)
     const btnDims = $('#btnDims');
-    if (btnDims) btnDims.addEventListener("click", () => this.setDims(!this.dimsAll));
+    if (btnDims) btnDims.addEventListener("click", () => this.cycleDimMode());
     // 📝 메모 — 지금 커서 자리에 독립 메모를 단다 (v114)
     const btnMemo = $('#btnMemo');
     if (btnMemo) btnMemo.addEventListener('click', () => this.openNewNote());
@@ -15692,6 +15835,7 @@ class App {
         }
         this.renderProps();
         this.refreshHighlight();
+        this.refreshDims();
         this.toast(this.multiMode
           ? `☑️ 여러 개 선택 켜짐${draggedOff ? ' (드래그 이동은 잠시 꺼 둠)' : ''} — 3D에서 다른 장비·부속·배관을 톡톡 누르면 함께 골라집니다.`
           : '여러 개 선택을 껐습니다 — 하나씩 고릅니다.');
@@ -16121,12 +16265,25 @@ class App {
   setDrawerOpen(on) {
     const el = $('#drawer');
     if (!el) return;
+    // v139 — 모바일 바텀시트: ≡ 도구 서랍을 열면 속성 창(#props, z 45)이 아래에 깔려 겹쳤다(사용자 `#48057`).
+    //  서랍을 여는 순간 속성 시트만 닫아 준다 — 선택(고른 강조 상자)은 그대로 둔다.
+    if (on && this.isMobileLayout()) this.closePropsSheet();
     el.classList.toggle('open', !!on);
     // 화면이 확대된 상태에서도 서랍이 화면 밖으로 잘리지 않게 보이는 영역에 맞춘다.
     this.fitPanelsToView();
     if (this.twoD && this.mode !== '3d') this.positionTwoPad();   // v134 — 2D 바가 서랍과 겹치지 않게
     if (on) this.syncOverlayEntry();
     else this.releaseOverlayEntry();
+  }
+
+  // 속성 시트(#props)만 닫는다 — 선택은 유지한다(선택 해제는 clearSelection).
+  closePropsSheet() {
+    const p = $('#props');
+    if (!p || p.hidden) return;
+    p.hidden = true;
+    this.hideEndPick();
+    if (this.twoD && this.mode !== '3d') this.positionTwoPad();   // v134 — 속성 창을 닫으면 2D 바 복귀(모바일)
+    this.releaseOverlayEntry();
   }
 
   // ── 모달 ────────────────────────────────────────────────

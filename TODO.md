@@ -1,3 +1,51 @@
+## 완료 — v139 (2026-12-19) · v1.0.50 — **📏 3D 치수 3단계(평소엔 고른 배관만) · 📝 명령창 말풍선 · 도면 지시선 태그 말풍선 · 모바일 서랍↔속성 겹침 · 원근 라벨 배율**
+
+사용자 요청(`#47989` "치수가 떠있어서 화면이 가린다" + 사진 `34726` → `#47994` "2" 2번 선택 · `#48030` "명령창에 말풍선 쓰면 나오게 해줘" · `#48045` "어떤걸 선택하고 말풍선 명령하면 선택한거에 대한 말풍선이 나오게 해줘" · `#48057` "배관 설정창 켜진 상태로 메뉴 누르니까 겹쳐버리네" + 사진 `34728` · `#48069` "축소하니까 말풍선은 커지고 배관만 작아져" + 사진 `34730` · `#48078` "그리고 말풍선 디자인 별로야" · `#48126` 시안 3종 중 **3안 · 도면 지시선 태그** 선택 + 이미지 `memo-sample-dual-3.png`).
+
+- **① 📏 3D 치수 모드 3단계 — `selected`(기본) · `all` · `off` (`js/main.js` `setupDims` · `loadDimMode` · `cycleDimMode` · `setDimMode` · `applyDimToggle` · `dimsFocusPipeIds` · `refreshDims`)**
+  - 기본 `selected`: **고른 배관만** 치수 라벨을 단다 — 주 선택(`this.selection`) + ☑️ 여러 개 선택(`multiSel`) 중 배관만. 아무것도 고르지 않았거나 선택을 비우면 **라벨 0개**(화면을 가리지 않음). 구버전 '선택 없음 → 방금 그린 → 마지막 배관' 폴백 제거.
+  - 손 그리기로 새 배관을 그리는 중(`handMode`)에는 방금 그린 배관(`lastAdded`)의 치수를 이어 보여 준다(손 치수 창이 연 동안은 mm 창이 그 역할). 방금 그린 배관을 선택해 둔 상태(예: 그리기 완료·붙여넣기)면 당연히 그 배관 라벨만.
+  - `📏 치수` 버튼(`#btnDims`) — `선택 배관만 → 전체 → 끔 → 선택 배관만` 순환 + 토스트(`📏 선택 배관만 치수 표시` / `📏 전체 치수 표시` / `📏 치수 끔`). 버튼 `aria-pressed`(selected·all = true, off = false) · `data-dim-mode` · title 안내.
+  - `localStorage('smilePiping3D.dimsMode')` 기억. 구버전 `smilePiping3D.dimsAll` 마이그레이션: `'off'`(명시적으로 끔)만 존중, `'on'`/`'true'`/이력 없음 → 새 기본 `selected`. 새 키가 구버전 값보다 우선.
+  - 2D 평면·P&ID 치수선(`twoD.showDims` · `#twoDims`)은 **그대로** — 3D 치수 모드와 무관(2D에서는 3D 라벨 레이어·3D 치수 버튼 숨김). DXF·DWG 내보내기 `dimAll` = 2D면 `twoD.showDims`, 3D면 `dimMode === 'all'`.
+  - 선택 변경 경로(`toggleMulti` · `linkAllConnected` · `removeFromSelection` · props `multitoggle`)에도 `refreshDims()` 연결.
+- **② 📝 명령창 말풍선 (`runCommandLine` → `runNoteCommand` · `applyMemoToSpecs` · `openMemoModal`, `js/cmd.js` CMD_HELP)**
+  - 명령 첫 낱말이 `말풍선` · `메모` · `주석` 이면 동작(그 밖의 명령과 섞인 문장은 그대로). 구분자: 공백 또는 `:`/`：`.
+  - **고른 배관·부속·장비가 있으면 → 그 대상의 `spec.memo`**: `말풍선 테스트` · `메모 철거 예정` · `말풍선: 밸브 교체` → 창 없이 바로 저장(`pushUndo('📝 메모')` · `refreshMemos()` · `renderProps()` · 토스트 `📝 <이름>에 말풍선을 달았습니다`). ☑️ 여러 개 선택이면 고른 것 **모두**에 같은 말풍선(토스트 `📝 <이름> 등 N개에 말풍선을 달았습니다`).
+  - 고른 대상 + `말풍선`만 → **`📝 <이름>에 말풍선 달기` 모달**(기존 `spec.memo` 미리 채움 · `#noteText` maxlength 160 = 속성 창 메모 칸과 동일).
+  - **고른 것이 없으면 → 지금 커서(`cmdCursor`) 자리에 독립 말풍선(`state.notes`)**: 내용까지 치면 바로(`pushUndo('📝 메모 달기')` · 토스트 `📝 메모를 달았습니다`), `말풍선`만 → `openNewNote()` 모달. 2D·P&ID에서도 같은 규칙.
+- **③ 말풍선 디자인 3안 · 도면 지시선 태그 (`css/style.css` `.memo-label` · `.memo-txt` · `::before` · `::after`, `js/main.js` `refreshMemos` · `updateMemos`)**
+  - `📝` 이모지 제거 — 글자만(`.memo-txt` span). 예전 노란 `note` 박스 제거(모든 말풍선 같은 태그 스타일).
+  - 구조: 3D 좌표에 꽂히는 **7px 빨간 기준점**(`::before`, `#dc2626`, 흰 테두리 1.5px, `translate(-50%, 50%)`) + 왼쪽 아래에서 오른쪽 위로 45° 뻗는 **사선 지시선**(`::after`, 18×1.5px, `rotate(-45deg)`) + 그 끝의 **직각 태그 박스**(`.memo-txt`, 아래쪽 포인트 선 2px). 래퍼 `padding: 0 0 16px 16px` — 박스가 기준점에서 16px 비켜 떠 배관 가림 최소.
+  - 기본(다크): 태그 `rgba(15,23,42,0.92)` · 테두리 `1px solid #94a3b8` · 아래 선 `2px solid #f87171` · 글자 `#f8fafc` · 지시선 `#cbd5e1` · `backdrop-filter: blur(6px)`.
+  - 📐 CAD 뷰(`body.cad-view`): 태그 `rgba(255,255,255,0.95)` · 테두리 `1px solid #334155` · 아래 선 `2px solid #dc2626` · 글자 `#0f172a` · 지시선 `#1e293b` · 은은한 그림자.
+  - 11.5px · 굵기 600 · 패딩 4px 9px · 모서리 6px · 긴 글은 말줄임(`.memo-txt` overflow hidden).
+- **④ 원근 배율 — 줌아웃하면 치수 라벨·말풍선도 같이 작아짐 (`labelScaleAt(x,y,z)` = `clamp(5/d, 0.42, 1.1)` · `#48069`)**
+  - `updateDims`(치수 라벨) · `updateMemos`(말풍선) `transform` 에 `scale(sc)` 추가. 5m 기준 1.0 · 최대 1.1 · 최소 0.42.
+  - `transform-origin`: `.dim-label` 가운데, `.memo-label` **`0 100%`(왼쪽 아래 = 빨간 기준점)** — 줄어도 기준점은 3D 좌표에 그대로 꽂힘(래퍼 왼쪽 아래 모서리 = 투영 좌표).
+  - 말풍선 transform: `translate(0, -100%) translate(sx, sy) scale(sc)`.
+- **⑤ 모바일 바텀시트 겹침 (`setDrawerOpen` · `closePropsSheet` · `renderProps`, `#48057`)**
+  - 모바일(`isMobileLayout()`, ≤860px)에서 `≡` 메뉴(`#drawer`)를 열면 **속성 시트(`#props`)만 닫는다**(`closePropsSheet` — 선택·강조 상자는 유지). 속성 창이 열릴 때(`renderProps`) 드로어가 열려 있으면 드로어를 자동으로 닫는다(기존 `select()`의 모바일 드로어 닫기와 함께 이중 안전).
+  - 데스크톱(좌측 서랍 + 우측 속성 패널)은 그대로 — 서랍을 열어도 속성 패널 유지.
+- **검증 — `tools/verify-v139.py` 99/99 PASS** (파일 26 + 실브라우저 73 · 1536×900 · 실제 버튼 클릭 · 모바일 390×844 · `tools/verify-v139-live.py` · `verify-download.py` 는 배포 뒤 기록)
+  - ⓪ 파일: js 13파일 esprima OK · index `?v=139` 2곳(`?v=138` 0) · js 6파일 `?v=139` · `#appVer` v139(`웹 v139 · 앱 v1.0.50`) · `#btnDims` 초기 `data-dim-mode="selected"` · version.json 1.0.50/52/v139 · APK 9,628,927 B · MD5 `e7386deeee9adfa14b4cbac950c5d847` · AAB 7,102,831 B · download.html v1.0.50 · gradle 52/1.0.50 · version-log v139 · android-app.md 1.0.50/52 · APK badging 52/1.0.50 · apksigner v2 OK(`89519bca…3c250f86`) · APK assets `?v=139`·dimMode·runNoteCommand·labelScaleAt·closePropsSheet
+  - ① 기본 진입(저장 이력 없음) `selected` · 버튼 켜짐 · 라벨 0개 → 예시 도면 불러오기(배관 2개 1,000·500 · 장비 5종 · `lastAdded` 있어도) **라벨 0개** · 📐 CAD 뷰에서도 **0개**
+  - ② 배관 1(1,000mm 150A) 선택 → 라벨 1개만 `1,000mm (150A)`(CAD 흰 카드 rgb(16,32,46)) · 배관 2 선택 → `500mm (150A)`만 · 장비(펌프) 선택 → 0개 · 선택 해제 → 0개 · 명령으로 배관 그린 직후(선택 없음) → **0개**(폴백 제거) · 그 배관 선택 → `1,000mm (50A)`
+  - ③ ☑️ 여러 개 선택(A+B) → A·B 라벨만 · +밸브 → 여전히 A·B만 · B 빼기 → A만
+  - ④ `📏 치수` 클릭 순환: `selected` → `all`(`📏 전체 치수 표시` · 3배관 라벨 3개 · 저장 all) → `off`(`📏 치수 끔` · 0개 · aria-pressed false · 저장 off) → `selected`(`📏 선택 배관만 치수 표시` · A만) · all에서 선택 해제해도 3개 유지
+  - ⑤ 저장 이력·이행: dimsMode all/off 새로고침 유지 · 구버전 `dimsAll='off'` → off 존중 · `'on'` → selected · `'true'` → selected · 이력 없음 → selected · 새 키 우선
+  - ⑥ 2D·P&ID 회귀 없음: 3D 치수 off 상태에서 2D 평면 — 3D 라벨 레이어·3D 치수 버튼 숨김 · 2D 치수선 켜짐(prims 33 vs 15 · `2,000` 글자) · `#twoDims` 토글 그대로 · P&ID delta 18 · 3D 복귀 off 유지
+  - ⑦ 📐 CAD 뷰 토글 회귀: 켜짐 f4f6f9·body.cad-view·외곽선 28 · 끄면 0d1014·치수 모드 유지
+  - ⑧ 손 그리기(그리는 중): commitHand → 새 배관이 dimItems 1개(손 치수 창 열려 라벨은 숨김) → 창 닫으면 `1,000mm (50A)` 표시 → 손 그리기 끄면 0개
+  - ⑨ 📝 명령창 말풍선: 선택 없음 `말풍선` → 메모 달기 모달·입력칸 → `냉수 공급` 달기 → 커서(0,0.5,0) 독립 말풍선 · `메모 철거 예정` → (1.5,0.8,2.5) 바로 · `말풍선: 밸브 교체`·`주석 점검 필요` → 내용만 · 총 4개 · undo `📝 메모 달기` → 3개 · 배관 A 선택 + `말풍선 테스트` → 커서 멀어도(4,0.5,4) **그 배관 spec.memo='테스트'** · notes 그대로 · 토스트 `📝 PL-A에 말풍선을 달았습니다` · undo `📝 메모` · 3D 그 배관 위 `.memo-label` `테스트` hidden false · 속성 창 메모 칸 '테스트' · undo → memo 빈값 · 밸브 선택 + `말풍선` → 모달 `📝 GV-101에 말풍선 달기`(기존 '밸브 점검' 미리 채움) → '밸브 교체' → spec.memo 갱신·토스트·모달 닫힘 · A+B 여러 개 + `말풍선 공통 메모` → 둘 다 '공통 메모' · `…등 2개에 말풍선을 달았습니다` · 선택 해제 후 `말풍선 새 메모` → 다시 커서 독립 말풍선
+  - ⑩ 모바일 390×844: 펼친 보기 바 `📏 치수` 버튼 탭 순환 · 배관 선택 → props 열림·drawer 닫힘 → `≡` 클릭 → **props hidden · drawer만(겹침 0·면적 0)** · 드로어 목록에서 배관 선택 → 드로어 닫힘·props만 · 드로어 열림 → 3D 선택 → 드로어 자동 닫힘 · draw open → renderProps → 드로어 닫힘 · 데스크톱 1536: 서랍 열어도 속성 패널 유지·안 겹침
+  - ⑪ 원근 배율: 가까이(≈2m) scale 1.10(상한) · 5m memo 1.00/dim 0.95 · ≈16m 0.42(하한) · transform-origin memo `0, 41.375`·dim 가운데 · **기준점 꽂힘**: wrapper 왼쪽 아래 = 레이어 기준 투영 좌표(768,337) · 태그 박스는 오른쪽 위 비켜
+  - ⑫ 디자인 3안: 다크 태그 rgba(15,23,42,0.92)·#94a3b8(1px)·#f87171(2px)·#f8fafc · 11.5px/600·4px 9px·6px·blur(6px) · `::before` 7px 원 #dc2626·흰 테두리·matrix(-4.5,4.5) · `::after` 18×1.5px #cbd5e1·rotate(-45deg) · CAD 태그 rgba(255,255,255,0.95)·#334155·#dc2626·#0f172a·지시선 #1e293b · 이모지 없음
+  - ⑬ 스크린샷(`read_file` 직접 확인): `preview-v139-no-select.png`(예시 도면·선택 없음·라벨 0) · `preview-v139-selected-only.png`(선택 배관 1개만 라벨) · `preview-v139-cad-no-select.png`(사용자 사진 34726 상황: CAD 뷰·선택 없음·라벨 0) · `preview-v139-memo-callout.png`(CAD 흰 태그 3안) · `preview-v139-memo-dark.png`(다크 태그 3안)
+  - ⑭ 콘솔·페이지 에러 0
+- **배포**: 캐시 버스터 `?v=139` · version.json v1.0.50/v139/52 · download.html v1.0.50 · build.gradle versionCode 52 / versionName 1.0.50 · APK/AAB 빌드·서명(Smile Industry 인증서 `89519bca…3c250f86`, apksigner v2 OK · aapt2 badging 52/1.0.50) · `downloads/easypipe.apk` 교체 — (커밋·푸시·Release·라이브 확인은 이어서 기록)
+- **스크린샷**: `preview-v139-no-select.png` · `preview-v139-selected-only.png` · `preview-v139-cad-no-select.png` · `preview-v139-memo-callout.png` · `preview-v139-memo-dark.png`
+
 ## 완료 — v138 (2026-12-19) · v1.0.49 — **📐 CAD 보기 모드 & 플랜트 3D 부속 디테일 + H빔 파이프 랙**
 
 사용자 요청(`#47833` AutoCAD Plant 3D 참고 사진 `34718` "이지캐드는 이정도 퀄리티는 나오기 힘들어?" · `#47838` "해보고 맘에 안들면 다시 원상복귀 할 수 있지?" · `#47844` "응" · `#47849` "묻지말고 바로 시작해줘").
