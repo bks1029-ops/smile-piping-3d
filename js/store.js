@@ -621,9 +621,11 @@ export const EQUIP_TYPES = {
   },
   // Y자 스트레이너 — 손잡이(핸드휠·스템)가 없는 부속이라 HANDLE_TYPES에도 넣지 않는다.
   // 형상은 buildYValve()가 관경·면간(w)에서 m 단위 실제 치수로 그린다(v69).
+  // v135 — 기본색을 빨강(#c0392b)에서 체크밸브·안전밸브와 같은 은색·회색 금속(#b9bfc6)으로 바꿨다.
+  //  (예전에는 [기본]을 눌러도 빨간색으로 돌아와 재질색으로 보이지 않았다)
   yvalve: {
     cat: 'valve', label: 'Y자 스트레이너 (경사형)', short: 'YV',
-    defaults: { w: 0.296, h: 0.34, d: 0.3 }, color: '#c0392b',
+    defaults: { w: 0.296, h: 0.34, d: 0.3 }, color: '#b9bfc6',
   },
   ball: {
     cat: 'valve', label: '볼밸브', short: 'BV',

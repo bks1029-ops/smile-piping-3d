@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=134';
+import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=135';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -58,8 +58,9 @@ function isNeutralMetalHex(hex) {
 
 // 이 부속이 **도장 상태**인가.
 //  · 은색·아연도 같은 중성 밝은 회색은 금속 그대로(사진에서 읽은 '은색' 포함).
-//  · 색을 고르지 않았어도 부속 **기본색 자체가 도장색**이면(파란 버터플라이·빨간 Y스트레이너
+//  · 색을 고르지 않았어도 부속 **기본색 자체가 도장색**이면(파란 버터플라이(`bfly`)
 //    처럼 주물에 칠한 색) 그 색도 도장으로 본다 — 기계 회색(#c9d0d6·#9aa3ab …)만 금속이다.
+//    (v135 — Y자 스트레이너 기본색도 은색·회색 금속 #b9bfc6 이라 무도장 금속으로 그린다)
 //  · 그 밖의 색(파랑·초록·검정 …)은 사용자가 입힌 도장색.
 export function isPaintedFitting(spec) {
   if (!spec) return false;
@@ -1052,6 +1053,8 @@ function buildButterfly(spec) {
 //    (50A 155 < 65A 175 < 80A 185 < 100A 210mm).
 function buildYValve(spec) {
   const g = new THREE.Group();
+  // v135 — 기본색(#b9bfc6)은 중성 금속이라 isPaintedFitting=false → 몸통·캡 판 모두 은색·회색 금속 톤.
+  //  색을 입히면(파랑 등) 몸통·볼트 캡 판이 같은 도장 재질로 칠해진다(facePaintMat).
   const bodyMat = fittingMat(spec, 0.42, 0.62);
   const steel = MAT('#9aa3ab', 0.35, 0.85);
   const dark = MAT('#2c3238', 0.65, 0.5);

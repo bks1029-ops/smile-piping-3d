@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=134';
-import { buildScene } from './builders.js?v=134';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=134';
-import { buildOBJ } from './obj.js?v=134';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=134';
-import { parseCommand, CMD_HELP } from './cmd.js?v=134';
-import { buildDimItems } from './dims.js?v=134';
-import { buildAiImageParts } from './zoom.js?v=134';
-import { TwoD } from './twod.js?v=134';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=134';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=134';
+} from './store.js?v=135';
+import { buildScene } from './builders.js?v=135';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=135';
+import { buildOBJ } from './obj.js?v=135';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=135';
+import { parseCommand, CMD_HELP } from './cmd.js?v=135';
+import { buildDimItems } from './dims.js?v=135';
+import { buildAiImageParts } from './zoom.js?v=135';
+import { TwoD } from './twod.js?v=135';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=135';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=135';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=134';
+import { gateOutput } from './monetize.js?v=135';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -135,8 +135,9 @@ const INLINE_TYPES = new Set([
 ]);
 // v128 — 앞 배관의 도장 색을 그대로 이어받는 부속. 피팅(엘보·티·레듀샤·플랜지·캡·니쁠·유니온…)과
 // 일반 밸브(게이트·볼·체크·안전)는 배관과 같은 라인 색으로 칠해 준다.
-//  · 파란 버터플라이(`bfly`)·빨간 Y 스트레이너(`yvalve`)처럼 **기본색 자체가 뜻을 가진 특수 밸브**와
-//    장비·계기는 건드리지 않는다(색을 덮으면 현장에서 보는 구분이 사라진다).
+//  · 파란 버터플라이(`bfly`)처럼 **기본색 자체가 뜻을 가진 특수 밸브**와 장비·계기는 건드리지 않는다
+//    (색을 덮으면 현장에서 보는 구분이 사라진다). Y 스트레이너(`yvalve`)는 v135부터 기본이 은색·회색 금속이라
+//    여기 넣지 않는다 — 색 있는 배관에 붙여도 기본은 재질색이고 [기본]을 누르면 그 은색으로 돌아간다.
 const PAINT_INHERIT_TYPES = new Set([
   'elbow', 'elbow45', 'tee', 'reducer', 'flange', 'cap', 'nipple', 'union', 'bellows',
   'valve', 'ball', 'check', 'safety_valve',
@@ -5833,7 +5834,14 @@ class App {
     const preOk = !!(Bpre && Bpre.y >= -1e-6);
     const pushRoute = (moves, bias, info) => {
       const pre = !!(info && info.pre);
-      const pts = [{ ...A }];
+      // v135 — 미세 오차 흡수(직선) 후보는 좌표 오차를 그대로 안고 한 줄로 이으므로,
+      //  방향 판정(al)·점수를 정면 진입과 똑같이 대해 준다(absorbed 표시).
+      const absorb = !!(info && info.absorb);
+      let pts;
+      if (info && Array.isArray(info.rawPts) && info.rawPts.length >= 2) {
+        pts = info.rawPts.map((q) => ({ ...q }));
+      } else {
+      pts = [{ ...A }];
       let cur = { ...A };
       moves.forEach((mv) => {
         if (!(Math.abs(mv.len) > 1e-4)) return;
@@ -5850,6 +5858,7 @@ class App {
       });
       const last = pts[pts.length - 1];
       if (Math.hypot(last.x - B.x, last.y - B.y, last.z - B.z) > 0.002) pts.push({ ...B });
+      }
       if (pts.length < 2) return;
       // v116 — 같은 방향으로 이어지는 중간 점은 하나로 합친다. 진입 여유 구간이 앞 이동과 같은
       //  축·방향이면 꺾임 없는 점이 남아 배관이 두 토막 나고 엘보 판정이 흔들린다.
@@ -5901,11 +5910,11 @@ class App {
       if (endA) {
         // v116 — 마지막 진입 구간이 접속구 방향(endA)과 **정확히 같아야** 한다. 옆면·등 뒤로
         //  꽂히는 길(수직·반대)은 크게 깎아, 정면 진입 후보가 항상 1순위가 되게 한다.
-        al = dot(dirv, o.toDir);
-        score += al > 0.999 ? 5 : (al < -0.999 ? -20 : -8);
+        al = absorb ? 1 : dot(dirv, o.toDir);
+        score += absorb ? 5 : (al > 0.999 ? 5 : (al < -0.999 ? -20 : -8));
         // 진입 구간이 엘보 하나 앉을 길이도 안 되면(20mm 진입 등) 방향만 맞는 척하는 길이다 —
         //  위로 올라갔다가 내려오는 정식 진입(B_pre 경유)을 고르게 한다.
-        if (al > 0.999 && lastSeg < stub - 1e-6) score -= 6;
+        if (!absorb && al > 0.999 && lastSeg < stub - 1e-6) score -= 6;
       } else if (o.toDir) {
         // 대각 방향으로 들어가는 것도 어느 정도는 봐준다.
         score += dot(dirv, o.toDir);
@@ -5930,6 +5939,7 @@ class App {
       out.push({
         points: P, runs: pe.runs, elbows: pe.elbows, len, score, al, pre, lastSeg, legBad,
         colCount: col.count, colOverlap: col.overlap, colHits: col.hits,
+        absorbed: absorb, jog45: !!(info && info.jog45),
       });
     };
     // 대상 T 까지의 직교 후보를 만든다.
@@ -5997,6 +6007,53 @@ class App {
     emit(B, null);
     // ④ 정면 진입 — 사전 진입점 B_pre 를 거쳐 B_pre → B 를 정확히 endA 방향으로 들어간다 (v116).
     if (preOk) emit(Bpre, { axis: endA.ax, sg: endA.sg, len: entryLen });
+    // ⑤ v135 — 미세 오차 흡수(직선 · 45° 오프셋).
+    //  사용자 제보 `#47407`(사진 34670, 150A 펌프 2라인) — 왼쪽 엘보 출구에서 오른쪽 티 분기구로
+    //  잇는데 두 접속구가 서로 마주 보며 0.9m 떨어져 있고 좌표만 몇 cm 어긋나 있었다.
+    //  · 그 몇 cm 를 축에 맞추려면 2~3엘보 짧은 꺾임이 필요한데, 구간 길이가 엘보 face(150A 229mm)
+    //    보다 짧아 legBad 2가 되고, legBad 1인 padLv(55cm) 바깥 ㄷ자 우회(엘보 4개 · 2.0m)에 밀렸다.
+    //  · 이제 ① 어긋남이 작으면(각도 ≤ 6° · 수직 어긋남 ≤ absorbTol) 그 오차를 안고 한 줄 직관
+    //    (엘보 0개)으로 잇는 후보를 더한다. ② 그보다 크면 45° 엘보 2개 + 대각관으로 비키는
+    //    짧은 오프셋 후보(45°)를 더한다 — 55cm ㄷ자 우회는 정말 필요할 때만 남는다.
+    if (startA && endA) {
+      const fv = axisVec({ axis: startA.ax, sg: startA.sg });
+      const tv = axisVec({ axis: endA.ax, sg: endA.sg });
+      const facing = dot(fv, tv) > 0.999;              // 두 접속구가 서로 마주 봄(평행·같은 진입 방향)
+      const dv0 = unitOf(A, B);
+      const dist0 = Math.hypot(B.x - A.x, B.y - A.y, B.z - A.z);
+      if (facing && dist0 > 2 * stub) {
+        const cosF = dot(dv0, fv);
+        const cosT = dot(dv0, tv);
+        const cosTol = Math.cos(12 * Math.PI / 180);   // 12° — 이 안이면 "직선"으로 봐도 되는 미세 오차
+        const absorbTol = Math.min(0.18, Math.max(0.06, stub * 0.75));  // 150A 0.171m · 100A 0.114m · 50A 0.06m
+        const latF = dist0 * Math.sqrt(Math.max(0, 1 - cosF * cosF));
+        const latT = dist0 * Math.sqrt(Math.max(0, 1 - cosT * cosT));
+        if (cosF >= cosTol && cosT >= cosTol && latF <= absorbTol && latT <= absorbTol) {
+          // ① 미세 오차 흡수 직선 — A→B 한 줄(엘보 0개)
+          pushRoute([], 0.3, { absorb: true });
+        } else {
+          // ② 45° 오프셋 — 축 방향(Δu)과 옆 방향(p)으로 나눠 45° 엘보 2개로 비킨다.
+          const f45 = elbowDims('elbow45', bore).face;
+          const au = (B.x - A.x) * fv.x + (B.y - A.y) * fv.y + (B.z - A.z) * fv.z;
+          const wx = (B.x - A.x) - fv.x * au, wy = (B.y - A.y) - fv.y * au, wz = (B.z - A.z) - fv.z * au;
+          const p = Math.hypot(wx, wy, wz);
+          const Ld = p * Math.SQRT2;                      // 45° 대각관 길이(옆 이동 p)
+          const room = au - p;                            // 대각관이 축 방향으로 먹는 p 를 뺀 나머지
+          if (p > 1e-3 && Ld >= 2 * f45 - 1e-4 && room >= 2 * f45 + 0.02) {
+            const vx = wx / p, vy = wy / p, vz = wz / p;
+            const c45 = Math.SQRT1_2;
+            const dg = { x: fv.x * c45 + vx * c45, y: fv.y * c45 + vy * c45, z: fv.z * c45 + vz * c45 };
+            const a0 = Math.max(f45 + 0.005, room * 0.5);
+            const P1 = { x: r3(A.x + fv.x * a0), y: r3(A.y + fv.y * a0), z: r3(A.z + fv.z * a0) };
+            const P2 = { x: r3(P1.x + dg.x * Ld), y: r3(P1.y + dg.y * Ld), z: r3(P1.z + dg.z * Ld) };
+            const agar = room - a0;
+            if (P1.y >= -1e-6 && P2.y >= -1e-6 && agar >= f45 - 1e-4) {
+              pushRoute([], -0.05, { rawPts: [A, P1, P2, B], jog45: true });
+            }
+          }
+        }
+      }
+    }
     // v123 — 장애물 우회 후보(직교 U자·계단 경로)를 만들고, 충돌 없는 후보를 먼저 고른다.
     const cmpCand = (p, q) => {
       const cp = p.colCount ? 1 : 0, cq = q.colCount ? 1 : 0;
@@ -6512,8 +6569,9 @@ class App {
 
   // 커서 자리에 놓을 부속이 물려받을 **도장 색** — 없으면 null (v128).
   //  · 커서에 닿은 색 배관·색 부속의 색(pipeColorNear) → 없으면 조금 넓게 한 번 더.
-  //  · 파랑 버터플라이·빨강 Y 스트레이너처럼 기본색이 뜻을 가진 특수 밸브와
+  //  · 파랑 버터플라이처럼 기본색이 뜻을 가진 특수 밸브와
   //    장비·계기는 제 색을 유지한다(색을 덮으면 현장 구분이 사라진다).
+  //    Y 스트레이너는 v135부터 기본이 은색·회색 금속 재질색이라 이 목록에서 빠져 있다.
   equipPaintAt(p, type) {
     if (!p || !type || !PAINT_INHERIT_TYPES.has(type)) return null;
     return this.pipeColorNear(p, 0.04) || this.pipeColorNear(p, 0.12) || null;
@@ -10324,7 +10382,7 @@ class App {
       //  예전에는 flush()로 만드는 직관에만 pipeColor가 들어가, 보라 배관 끝에 앉은 엘보·티만
       //  은색으로 그려졌다(사용자 2026-12-17 `34593`·`34599`·`34601` "색을 이어받아야지").
       //  · 칠한 색이 이미 있으면 그 색 → 이번 명령에서 물려받은 색 → 커서에 닿은 배관·부속의 색.
-      //  · 특수 밸브(파랑 버터플라이·빨강 Y 스트레이너)와 장비·계기는 제 색을 유지한다.
+      //  · 특수 밸브(파랑 버터플라이)와 장비·계기는 제 색을 유지한다(Y 스트레이너는 v135부터 기본 재질색).
       const paint = (extra && extra.color)
         || pipeColor
         || this.pipeColorNear(cursor, 0.04)

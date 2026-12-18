@@ -1,3 +1,22 @@
+## 완료 — v135 (2026-12-18) · v1.0.46 — **Y자 스트레이너 기본색 은색·회색 · 자동 잇기 직선/45° 미세 오차 우선**
+
+사용자 제보 2건을 함께 반영했다.
+
+- **① Y자 스트레이너 기본색 (`js/store.js` · `js/builders.js` · `js/main.js` · `js/ai.js`)** — `EQUIP_TYPES.yvalve.color` 를 빨강 `#c0392b` → 체크밸브·안전밸브와 같은 은색·회색 금속 `#b9bfc6` 으로 변경. 예전에는 `[기본]` 을 눌러도 빨간색으로 돌아와 재질색으로 보이지 않았다. `buildYValve()` 의 `bodyMat = fittingMat(spec, 0.42, 0.62)` 는 중성 밝은 회색(`isNeutralMetalHex`)이라 `isPaintedFitting=false` → 은색 금속, `facePaintMat(spec, bodyMat, steel)` 는 무도장이면 볼트 캡 판 `#9aa3ab` 강재. 색을 입히면(파랑 `#3b82f6` 등) 몸통·캡 판·숫돌 캡까지 같은 도장 재질(0.86/0.02). `equipLineColor()` 가 `#b9bfc6` 를 재질색으로 인식(기본색과 같으면 null)해 새 배치·예시 도면·[기본] 클릭 시 [기본] 칩이 켜지고, 파란 펌프·파란 배관에 붙어 있어도 새 배치는 은색(`PAINT_INHERIT_TYPES` 에 넣지 않음). 기존 도면에 저장된 `#c0392b` 는 명시적 빨간 도장일 수 있어 자동 변경하지 않음 — [기본] 을 누르면 `#b9bfc6` 로 복귀. `ai.js` 프롬프트의 `(보통 빨강)` → `(기본 은색·회색 금속)`, `main.js`·`builders.js` 주석의 ‘빨간 Y 스트레이너’ 정리.
+- **② 🔗 자동 잇기 — 미세 오차 흡수 직선 · 45° 오프셋 (`js/main.js` `linkRoutes`, 사용자 제보 `#47407` · 사진 `34670`)** — 150A 펌프 2라인, 왼쪽 90° 엘보 출구 → 오른쪽 `TE-106` 티 분기구. 마주 보고 0.9m 떨어져 있는데 좌표가 몇 cm(dx·dy) 어긋나면, 축에 맞추는 2~3엘보 짧은 꺾임은 구간 길이가 엘보 face(150A 228.6mm)보다 짧아 `legBad 2` → `legBad 1` 인 `padLv = max(stub×2.4, 0.34)` = **55cm** 바깥 ㄷ자 우회(엘보 4개 · 2.0m)가 1순위가 되었다(재현 확인: dz 0.8m · dx 3cm · dy 3cm → 4엘보 1.958m). 수정 — ㉮ **미세 오차 흡수(`absorbed`)**: 마주 보는 두 접속구(`dot(fromDir,toDir) > 0.999`)가 거리 > 2×stub, 각도 ≤ 12°, 수직 어긋남 ≤ `absorbTol = min(0.18, max(0.06, stub×0.75))`(150A 0.171m · 100A 0.114m · 50A 0.06m)이면 오차를 안고 **한 줄 직관(엘보 0개)** [A,B]. `pushRoute` 가 `absorb` 를 정면 진입(al=1)과 같게 채점 → `isCleanDirect` 1순위. ㉯ **45° 오프셋(`jog45`)**: 그보다 큰 어긋남은 `aux` 축 방향과 옆 방향으로 나눠 **45° 엘보 2개 + 대각관**(`pathElbows` 가 45° 꺾임을 `elbow45` 로 판정) — 대각 길이 ≥ 2×face45, 양쪽 직관 ≥ face45 일 때만. ㉰ `pushRoute` 에 `rawPts`(임의 점열) 지원 추가. ㉱ 55cm ㄷ자 우회는 위 후보가 안 맞을 때(가까운 접속구 v133 `#47088` 등)만 남김.
+- **검증 — `tools/verify-v135.py` 52/52 PASS** (1280×800 실브라우저, **🎓 예시 도면 불러오기 실제 버튼 클릭**)
+  - ⓪ 파일: js 13파일 esprima OK · index `?v=135` 2곳(`?v=134` 0) · js 6파일 `?v=135` · `#appVer` v135 · version.json 1.0.46/48/v135 · APK 9,556,531 B · MD5 `40b0ff6a67836344ebb4abf34aa31dcc` · AAB 7,081,435 B · download.html v1.0.46 · gradle 48/1.0.46 · version-log v135 · store.js yvalve `#b9bfc6`(`#c0392b` 없음) · ai.js ‘보통 빨강’ 제거
+  - ① 기본 배치: `EQUIP_TYPES.yvalve.color #b9bfc6` · spec.color `#b9bfc6` · `equipLineColor` null · 패널 머리 “재질색” · [기본] 칩 켜짐 · 3D 몸통 `#b9bfc6`(금속성 0.62 · 거칠기 0.42) 8메쉬 · 빨강 0 · 도장 메쉬 0 · `userData.finish painted:false` · 스크린샷 픽셀 빨강 0 · 회색 11,340
+  - ② 파랑 `#3b82f6` 칩: spec·equipLineColor `#3b82f6` · [파랑] 칩 켜짐 · 몸통·캡 판 3장 포함 9메쉬 파랑 도장(0.86/0.02) · 은색 잔여 0 · `painted:true` · 스크린샷 파랑 13,549 · 빨강 0
+  - ③ [기본] 클릭: `#b9bfc6` · `equipLineColor` null · “재질색” · [기본] 켜짐 · 파랑 0 · 은색 금속 8메쉬 복원 · `painted:false` · 스크린샷 파랑 0 · 빨강 0
+  - ④ 파란 펌프(`#1f4f9b`)·파란 배관(`#3b82f6` 물림 확인 `pipeColorNear`) 옆: 새 배치 `#b9bfc6` · [기본] 칩 켜짐 · 파랑 0 · 파랑 칩→[기본] → `#b9bfc6` 복귀(파랑 상속 안 함)
+  - ⑤ 예시 도면: 장비 5(pump·yvalve·valve·flange·elbow)·배관 2 · yvalve `#b9bfc6`·`painted:false`·빨강 0 · 2D 평면 전환 에러 0
+  - ⑥ 사진 34670 재현(150A 펌프 2라인 · 엘보 출구 → 티 분기구 · dx 3cm · dy 3cm · gap 0.9m): 1순위 **엘보 0개 · 0.901m · absorbed true · legBad 0 · 충돌 0** (`preview-v135-link-straight.png`) · 확정 배관 1개(150A)·엘보 0개(`preview-v135-link-straight-committed.png`) · 일직선(0·0cm) 회귀 1후보 0엘보 · 중간 오프셋(20·10cm) 45° 엘보 2개·0.993m·legBad 0·충돌 0 (`preview-v135-link-jog45.png`·`-committed.png`)
+  - ⑦ 콘솔·페이지 에러 0
+  - **회귀**: `tools/verify-v133.py` 1부 — 자동 잇기(깔끔한 1엘보 · 가까운 접속구 3cm · 짧은 오프셋 3·6cm 우회 legBad 0 · 엘보 겹침 0 · 열교환기 몸통 회피 3.84m) 전부 PASS, FAIL 4건은 모두 구버전(v133) 버전 문자열 검사. `tools/verify-download.py` 로컬 112/114(라이브 반영 전 v1.0.45 검사 2건)
+- **배포**: 캐시 버스터 `?v=135` · version.json v1.0.46/v135/48 · download.html v1.0.46 · build.gradle versionCode 48 / versionName 1.0.46 · APK/AAB 빌드·서명(Smile Industry 인증서 `89519bca…3c250f86`, apksigner verify OK) · `git push` → GitHub Pages 배포 뒤 라이브 확인 예정. **Play Console 업로드·제출 안 함**
+- **스크린샷**: `preview-v135-yvalve-default.png` · `preview-v135-yvalve-blue.png` · `preview-v135-yvalve-restored.png` · `preview-v135-yvalve-bluepipe-default.png` · `preview-v135-yvalve-bluepipe-restored.png` · `preview-v135-example.png` · `preview-v135-example-2d.png` · `preview-v135-link-straight.png` · `preview-v135-link-straight-committed.png` · `preview-v135-link-jog45.png` · `preview-v135-link-jog45-committed.png`
+
 ## 완료 — v134 (2026-12-18) · v1.0.45 — **2D 펌프·노즐 외곽선 연결 · 측면 단면 기호 구분 · 흰 배경 컷/썸네일 일치 · 2D 하단 바 겹침 · 작은 버전 표기**
 
 뮤즈 v133 재검증 피드백 5건을 반영했다.
