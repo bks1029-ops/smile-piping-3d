@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=132';
-import { buildScene } from './builders.js?v=132';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=132';
-import { buildOBJ } from './obj.js?v=132';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=132';
-import { parseCommand, CMD_HELP } from './cmd.js?v=132';
-import { buildDimItems } from './dims.js?v=132';
-import { buildAiImageParts } from './zoom.js?v=132';
-import { TwoD } from './twod.js?v=132';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=132';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=132';
+} from './store.js?v=133';
+import { buildScene } from './builders.js?v=133';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=133';
+import { buildOBJ } from './obj.js?v=133';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=133';
+import { parseCommand, CMD_HELP } from './cmd.js?v=133';
+import { buildDimItems } from './dims.js?v=133';
+import { buildAiImageParts } from './zoom.js?v=133';
+import { TwoD } from './twod.js?v=133';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=133';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=133';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=132';
+import { gateOutput } from './monetize.js?v=133';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -58,6 +58,9 @@ const sizeMin = (spec) => (isBoreSized(spec && spec.type) ? 0.01 : 0.1);
 const r3 = (n) => Math.round(Number(n) * 1000) / 1000;
 // 이어 그릴 때 입력한 길이에서 값을 빼는 부속 — 티·레듀샤(중심선 기준).
 const FIT_DEDUCT_TYPES = new Set(['tee', 'reducer']);
+// v133 — 본체 장비(노즐이 있는 장비)는 임의 잇기 충돌 검사에서 통째로 면제하지 않는다.
+//  (열교환기·펌프·탱크 몸통을 뚫고 내려가는 길이 '충돌 0'으로 1순위가 되던 문제 — 사용자 `46937`·`47089`)
+const BODY_EQ_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'mpump', 'tank', 'stank', 'rtank', 'panel']);
 // 접합면 좌표 키 (mm 단위) — 같은 면을 한 번 붙은 뒤 다시 끌려가지 않게 구분한다 (v74).
 const magnetKey = (p) => `${Math.round(Number(p.x) * 1000)}|${Math.round(Number(p.y) * 1000)}|${Math.round(Number(p.z) * 1000)}`;
 // 두 점 사이 단위벡터 (a → b)
@@ -4913,8 +4916,10 @@ class App {
       const uy = (nb.y - e.y) / s0;
       const uz = (nb.z - e.z) / s0;
       // d만큼 옮기면 이 구간 길이 = s0 − d·rate — 50mm 아래로는 못 간다.
+      // v133 — 이동 축과 나란한(|rate|≈1) 배관만 늘고 준다. 수직 배관 끝을 옆으로 끌면
+      //  마지막 구간이 사선으로 비뚤어졌다 — 나란하지 않은 배관은 건드리지 않는다.
       const rate = a.x * ux + a.y * uy + a.z * uz;
-      if (Math.abs(rate) < 1e-6) return;
+      if (Math.abs(rate) < 0.98) return;
       const bound = (s0 - MIN) / rate;
       if (rate > 0) hi = Math.min(hi, bound);
       else lo = Math.max(lo, bound);
@@ -4931,6 +4936,10 @@ class App {
       pt.pts0.forEach((p, i) => { q[i] = { ...p }; });
       if (q.length > pt.pts0.length) q.length = pt.pts0.length;
       const e = pt.pts0[pt.idx];
+      const nb = pt.idx === 0 ? pt.pts0[1] : pt.pts0[pt.pts0.length - 2];
+      const s0 = Math.hypot(e.x - nb.x, e.y - nb.y, e.z - nb.z) || 1;
+      const rate = a.x * (nb.x - e.x) / s0 + a.y * (nb.y - e.y) / s0 + a.z * (nb.z - e.z) / s0;
+      if (Math.abs(rate) < 0.98) return;   // 수직 배관은 그대로 — 사선으로 끌리지 않는다
       q[pt.idx] = {
         x: r3(e.x + a.x * used),
         y: Math.max(0, r3(e.y + a.y * used)),
@@ -4952,14 +4961,201 @@ class App {
     if (len < 1e-9) return null;
     const u = { x: dx / len, y: dy / len, z: dz / len };
     // 배관 유로 축과 나란한 접합면이 하나라도 있어야 '축 방향 이동'이다.
-    const along = found.some((pt) => Math.abs(pt.axis.x * u.x + pt.axis.y * u.y + pt.axis.z * u.z) > 0.99);
-    if (!along) return null;
-    const parts = found.map((pt) => ({
+    // 이동 축과 나란한 면에 물린 배관만 신축 대상으로 삼는다(수직 배관은 끌지 않는다)
+    const par = found.filter((pt) => Math.abs(pt.axis.x * u.x + pt.axis.y * u.y + pt.axis.z * u.z) > 0.98);
+    if (!par.length) return null;
+    const parts = par.map((pt) => ({
       pipe: pt.pipe, idx: pt.idx, pts0: pt.pipe.points.map((q) => ({ ...q })),
     }));
     const base = { x: Number(spec.x) || 0, y: Number(spec.y) || 0, z: Number(spec.z) || 0 };
     const r = this.stretchApply(parts, spec, u, base, len);
     const report = parts.map((pt) => ({
+      name: pt.pipe.name,
+      from: pipeLength(pt.pts0),
+      to: pipeLength(pt.pipe.points),
+    }));
+    return { used: r.used, clamped: r.clamped, report, blocked: !r.used };
+  }
+
+  // ── v133 — 배관 하나를 옮길 때 맞닿은 배관·부속 자동 신축 ─────────────────────
+  //  · 배관 P를 이동 축 u 로 옮기면, P의 시작·끝에 0mm로 맞닿은 ① 다른 배관 끝(직선 이음)
+  //    ② 엘보·밸브 같은 부속(그리고 그 부속의 다른 접속구에 물린 배관)이 **이동 축과 나란하면**
+  //    그 끝도 같이 따라와 길이가 늘거나 준다(0mm 접합 유지 · 배관 최소 50mm).
+  //  · 나란하지 않은 배관은 끌지 않아 수직 배관이 사선으로 비뚤어지지 않는다.
+  //  · 부속이 다른 장비(노즐)에 물려 함께 움직일 수 없으면 그 부속 쪽은 건드리지 않는다.
+  pipeEndGeo(pipe, idx) {
+    const q = (pipe && pipe.points) || [];
+    if (q.length < 2) return null;
+    const p = q[idx];
+    const nb = idx === 0 ? q[1] : q[q.length - 2];
+    const l = Math.hypot(nb.x - p.x, nb.y - p.y, nb.z - p.z);
+    if (l < 1e-6) return null;
+    return { x: (nb.x - p.x) / l, y: (nb.y - p.y) / l, z: (nb.z - p.z) / l, len: l };
+  }
+
+  // 배관 P의 양 끝에 맞닿은 것 중 이동 축 u 로 함께 따라올 수 있는 것들의 계획.
+  //  반환 { parts: [{pipe, idx, pts0, s0, rate}], movers: [{spec, x0, y0, z0}] } — 없으면 null.
+  collectPipeStretch(pipeSpec, u) {
+    if (!pipeSpec || !Array.isArray(pipeSpec.points) || pipeSpec.points.length < 2) return null;
+    const tol = 0.006;
+    const near = (a, b) => !!a && !!b && Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= tol;
+    const parts = [];
+    const movers = [];
+    const seenP = new Set();
+    const seenE = new Set();
+    const addPart = (q, idx) => {
+      const key = `${q.id}:${idx}`;
+      if (seenP.has(key)) return true;
+      const d = this.pipeEndGeo(q, idx);
+      if (!d) return false;
+      const rate = u.x * d.x + u.y * d.y + u.z * d.z;
+      if (Math.abs(rate) < 0.98) return false;
+      seenP.add(key);
+      parts.push({ pipe: q, idx, pts0: q.points.map((pt) => ({ ...pt })), s0: d.len, rate });
+      return true;
+    };
+    const planEq = (eq, seen) => {
+      if (seen.has(eq.id)) return { parts: [], movers: [] };
+      seen.add(eq.id);
+      let faces = [];
+      try { faces = equipConnectFaces(eq) || []; } catch (e) { faces = []; }
+      if (!faces.length) return null;
+      const my = { parts: [], movers: [] };
+      for (const f of faces) {
+        if (!f || !f.tip) continue;
+        // 이 면에 다른 장비(노즐)가 닿아 있으면 부속을 옮길 수 없다
+        for (const e2 of this.state.equipment) {
+          if (!e2 || e2.id === eq.id || !e2.type || !BODY_EQ_TYPES.has(e2.type)) continue;
+          let tips = [];
+          try { tips = [...equipNozzles(e2).map((n) => n.tip), ...equipPorts(e2).map((n) => n.tip)]; } catch (e) { tips = []; }
+          if (tips.some((tp) => near(tp, f.tip))) return null;
+        }
+        // 이 면에 맞닿은 배관 끝 — 나란할 때만 따라온다
+        let bad = false;
+        for (const q of this.state.pipes) {
+          if (!q || q.id === pipeSpec.id) continue;
+          const qp = q.points || [];
+          if (qp.length < 2) continue;
+          [[0, qp[0]], [qp.length - 1, qp[qp.length - 1]]].forEach(([idx, pt]) => {
+            if (bad || !near(pt, f.tip)) return;
+            const d = this.pipeEndGeo(q, idx);
+            if (!d) return;
+            const rate = u.x * d.x + u.y * d.y + u.z * d.z;
+            if (Math.abs(rate) < 0.98) { bad = true; return; }
+            my.parts.push({ pipe: q, idx, pts0: q.points.map((pt2) => ({ ...pt2 })), s0: d.len, rate });
+          });
+          if (bad) return null;
+        }
+        // 이 면에 맞닿은 다른 부속 — 재귀
+        for (const e2 of this.state.equipment) {
+          if (!e2 || !e2.type || e2.id === eq.id || BODY_EQ_TYPES.has(e2.type)) continue;
+          let f2 = [];
+          try { f2 = equipConnectFaces(e2) || []; } catch (e) { f2 = []; }
+          if (!f2.some((x) => x && x.tip && near(x.tip, f.tip))) continue;
+          const sub = planEq(e2, seen);
+          if (!sub) return null;
+          my.parts.push(...sub.parts);
+          my.movers.push(...sub.movers);
+        }
+      }
+      my.movers.push({ spec: eq, x0: Number(eq.x) || 0, y0: Number(eq.y) || 0, z0: Number(eq.z) || 0 });
+      return my;
+    };
+    const fromEnd = (idx) => {
+      const q = pipeSpec.points || [];
+      if (q.length < 2) return;
+      const E = q[idx];
+      const dP = this.pipeEndGeo(pipeSpec, idx);
+      if (!dP) return;
+      // ① 다른 배관 끝이 그대로 맞닿은 직선 이음
+      this.state.pipes.forEach((q2) => {
+        if (!q2 || q2.id === pipeSpec.id) return;
+        const qp = q2.points || [];
+        if (qp.length < 2) return;
+        if (near(qp[0], E)) addPart(q2, 0);
+        if (near(qp[qp.length - 1], E)) addPart(q2, qp.length - 1);
+      });
+      // ② 부속이 맞닿음 — 그 면의 바깥 축이 배관으로 향하면 물린 것
+      this.state.equipment.forEach((eq) => {
+        if (!eq || !eq.type || seenE.has(eq.id) || BODY_EQ_TYPES.has(eq.type)) return;
+        let faces = [];
+        try { faces = equipConnectFaces(eq) || []; } catch (e) { faces = []; }
+        const f = faces.find((fc) => fc && fc.tip && near(fc.tip, E)
+          && (fc.axis.x * dP.x + fc.axis.y * dP.y + fc.axis.z * dP.z) > 0.9);
+        if (!f) return;
+        const seen = new Set();
+        const sub = planEq(eq, seen);
+        if (!sub) return;
+        seen.forEach((id) => seenE.add(id));
+        sub.parts.forEach((pt) => {
+          const key = `${pt.pipe.id}:${pt.idx}`;
+          if (seenP.has(key)) return;
+          seenP.add(key);
+          parts.push(pt);
+        });
+        sub.movers.forEach((mv) => { if (!movers.some((m) => m.spec.id === mv.spec.id)) movers.push(mv); });
+      });
+    };
+    fromEnd(0);
+    fromEnd(pipeSpec.points.length - 1);
+    if (!parts.length && !movers.length) return null;
+    return { parts, movers };
+  }
+
+  // 계획을 이행 — u 방향으로 used 만큼: 따라오는 배관 끝 + 부속 이동. 50mm 하한은 lo·hi 로 자른다.
+  //  (배관 P 본체의 이동은 호출한 쪽이 한다 — used 를 돌려준다)
+  pipeStretchRun(plan, u, d) {
+    const MIN = INSERT_MIN_SIDE;
+    let lo = -Infinity;
+    let hi = Infinity;
+    plan.parts.forEach((pt) => {
+      const bound = (pt.s0 - MIN) / pt.rate;
+      if (pt.rate > 0) hi = Math.min(hi, bound);
+      else lo = Math.max(lo, bound);
+    });
+    let used = d;
+    let clamped = false;
+    if (used > hi) { used = hi; clamped = true; }
+    if (used < lo) { used = lo; clamped = true; }
+    if (!Number.isFinite(used)) used = 0;
+    if (Math.abs(used) < 1e-9) used = 0;
+    clamped = clamped && Math.abs(used - d) > 1e-6;
+    plan.parts.forEach((pt) => {
+      const q = pt.pipe.points;
+      pt.pts0.forEach((p, i) => { q[i] = { ...p }; });
+      if (q.length > pt.pts0.length) q.length = pt.pts0.length;
+      const e = pt.pts0[pt.idx];
+      q[pt.idx] = {
+        x: r3(e.x + u.x * used),
+        y: Math.max(0, r3(e.y + u.y * used)),
+        z: r3(e.z + u.z * used),
+      };
+    });
+    plan.movers.forEach((mv) => {
+      mv.spec.x = r3(mv.x0 + u.x * used);
+      mv.spec.y = Math.max(0, r3(mv.y0 + u.y * used));
+      mv.spec.z = r3(mv.z0 + u.z * used);
+    });
+    return { used, clamped };
+  }
+
+  // 방향 버튼 — 배관 한 개를 옮길 때 맞닿은 배관·부속 자동 신축. 축과 나란한 연결이 없으면 null.
+  pipeStretchMove(pipeSpec, dx, dy, dz) {
+    if (!pipeSpec || !Array.isArray(pipeSpec.points)) return null;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-9) return null;
+    const u = { x: dx / len, y: dy / len, z: dz / len };
+    const plan = this.collectPipeStretch(pipeSpec, u);
+    if (!plan) return null;
+    const pts0 = pipeSpec.points.map((q) => ({ ...q }));
+    const r = this.pipeStretchRun(plan, u, len);
+    pipeSpec.points.forEach((q, i) => {
+      const o = pts0[i];
+      q.x = r3(o.x + u.x * r.used);
+      q.y = Math.max(0, r3(o.y + u.y * r.used));
+      q.z = r3(o.z + u.z * r.used);
+    });
+    const report = plan.parts.map((pt) => ({
       name: pt.pipe.name,
       from: pipeLength(pt.pts0),
       to: pipeLength(pt.pipe.points),
@@ -5038,9 +5234,13 @@ class App {
     const dy = axis === 'y' ? sign * meters : 0;
     const dz = axis === 'z' ? sign * meters : 0;
     // ✂️ 끼워넣은 부속·밸브 — 배관 축 방향 이동이면 양쪽 배관 끝이 따라와 길이가 자동으로 늘고 준다 (v75).
-    if (!multi && !Array.isArray(items[0].spec)) {
+    //  v133 — 배관 자체를 옮길 때도 그 배관에 맞닿은(직선 이음 · 엘보+배관) 이웃 배관이 이동 축과 나란하면
+    //  같이 따라와 길이가 자동으로 늘고 준다(0mm 접합 유지 · 최소 50mm).
+    if (!multi) {
       const one = items[0].spec;
-      const st = this.stretchMove(one, dx, dy, dz);
+      const st = Array.isArray(one.points)
+        ? this.pipeStretchMove(one, dx, dy, dz)
+        : this.stretchMove(one, dx, dy, dz);
       if (st) {
         this.hideAlignGuides(0);
         this.rebuild();
@@ -5198,6 +5398,17 @@ class App {
         };
       }
     }
+    // v133 — 배관 한 개 드래그: 끄는 축과 나란한 이웃 배관·부속을 자동 신축(auto stretch)한다.
+    if (items.length === 1 && Array.isArray(items[0].spec.points) && items[0].spec.points.length >= 2) {
+      const p0 = items[0].spec;
+      this.moveDragState.pipeFlex = {
+        spec: p0,
+        pts0: p0.points.map((q) => ({ ...q })),
+        pipes0: this.state.pipes.map((pp) => ({ pipe: pp, pts: (pp.points || []).map((q) => ({ ...q })) })),
+        eq0: this.state.equipment.map((e) => ({ spec: e, x: Number(e.x) || 0, y: Number(e.y) || 0, z: Number(e.z) || 0 })),
+        on: null, used: null,
+      };
+    }
     return true;
   }
 
@@ -5222,6 +5433,46 @@ class App {
     }
     if (!st.moved) return;
     const spec = st.single;
+    // v133 — 배관 한 개를 주로 한 축으로 끌면, 그 축에 나란히 물린 이웃 배관·부속이 따라와 길이가 늘고 준다.
+    if (spec && Array.isArray(spec.points)) {
+      const pf = st.pipeFlex;
+      if (pf) {
+        const raw = Math.hypot(rawDx, rawDz);
+        if (pf.on === null && raw > 0.02) {
+          pf.on = Math.abs(rawDx) >= 2 * Math.abs(rawDz) ? 'x'
+            : (Math.abs(rawDz) >= 2 * Math.abs(rawDx) ? 'z' : 'free');
+        }
+        if (pf.on === 'x' || pf.on === 'z') {
+          // 매 프레임 원본에서 다시 계산한다 — 되돌렸다가 축 방향으로만 옮기고 신축한다.
+          pf.pipes0.forEach((rec) => {
+            rec.pts.forEach((q, i) => { rec.pipe.points[i] = { ...q }; });
+            if (rec.pipe.points.length > rec.pts.length) rec.pipe.points.length = rec.pts.length;
+          });
+          pf.eq0.forEach((rec) => { rec.spec.x = rec.x; rec.spec.y = rec.y; rec.spec.z = rec.z; });
+          const d = pf.on === 'x' ? rawDx : rawDz;
+          if (Math.abs(d) < 1e-6) { pf.used = null; this.refreshScene(); return; }
+          const sg = d < 0 ? -1 : 1;
+          const u = pf.on === 'x' ? { x: sg, y: 0, z: 0 } : { x: 0, y: 0, z: sg };
+          const plan = this.collectPipeStretch(pf.spec, u);
+          if (plan) {
+            const r = this.pipeStretchRun(plan, u, Math.abs(d));
+            pf.spec.points.forEach((q, i) => {
+              const o = pf.pts0[i];
+              q.x = r3(o.x + u.x * r.used);
+              q.y = o.y;
+              q.z = r3(o.z + u.z * r.used);
+            });
+            pf.used = { used: sg * r.used, clamped: r.clamped, parts: plan.parts };
+            st.align3d = null;
+            this.hideAlign3D();
+            this.hideAlignGuides(0);
+            this.refreshScene();
+            return;
+          }
+          // 이 축으로 따라올 연결이 없으면 아래 보통 이동으로 — 원상복구된 상태 그대로 진행한다
+        }
+      }
+    }
     if (spec && !Array.isArray(spec.points)) {
       // ✂️ 배관 축을 따라 끌면 두 배관의 길이가 자동으로 늘고 준다 — 틈 0.000m 유지 (v75).
       const sg = st.stretch;
@@ -5335,6 +5586,19 @@ class App {
     if (st.align3d) this.autoHideAlign3D(1200);
     else this.hideAlign3D();
     if (!st.moved) return;
+    // v133 — 배관 드래그 자동 신축
+    if (st.pipeFlex && st.pipeFlex.used && Math.abs(st.pipeFlex.used.used) > 1e-9) {
+      const used = st.pipeFlex.used;
+      const rep = used.parts.map((pt) => {
+        const dmm = Math.round((pipeLength(pt.pipe.points) - pipeLength(pt.pts0)) * 1000);
+        return `${pt.pipe.name} ${fmt(pipeLength(pt.pts0))}→${fmt(pipeLength(pt.pipe.points))}m (${dmm >= 0 ? '+' : ''}${dmm}mm)`;
+      }).join(' · ');
+      this.rebuild();
+      this.lastMove = '드래그 · 자동 신축';
+      this.toast(`↔️ 자동 신축 — ${rep || '연결 배관'} · 틈 0.0mm${used.clamped ? ' (배관 최소 50mm에서 멈춤)' : ''}`,
+        { type: used.clamped ? 'err' : 'ok', action: '되돌리기', onAction: () => this.undo() });
+      return;
+    }
     // ✂️ 자동 신축 드래그 — 부속과 양쪽 배관이 함께 움직였다.
     if (st.stretch && st.stretch.used) {
       const rep = st.stretch.parts.map((pt) => {
@@ -5414,14 +5678,20 @@ class App {
   }
 
   // 탭한 자리 근처의 접속구 — 장비·티 포트(노즐), 배관 양 끝. bore는 이어 그릴 관경.
-  connectTargetAt(ev, radiusPx) {
+  //  v133 — opts.exclude(점) 를 주면 그 점에서 excludeTol(기본 2cm) 안의 자기 자리 후보는 뺀다:
+  //   🔗 잇기에서 지금 커서가 서 있는 곳 자신이 후보로 잡혀 바로 옆·위의 다른 접속구를 누를 수 없던 문제(`47011`).
+  connectTargetAt(ev, radiusPx, opts) {
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
     const px = ev.clientX - rect.left;
     const py = ev.clientY - rect.top;
     const v = new THREE.Vector3();
+    const o = opts || {};
+    const ex = o.exclude || null;
+    const exTol = o.excludeTol == null ? 0.02 : o.excludeTol;
     let best = null;
     const take = (p, label, bore, extra) => {
+      if (ex && Math.hypot(p.x - ex.x, p.y - ex.y, p.z - ex.z) <= exTol) return;
       v.set(p.x, p.y, p.z).project(this.camera);
       if (v.z > 1 || v.z < -1) return;
       const sx = (v.x * 0.5 + 0.5) * rect.width;
@@ -5550,7 +5820,9 @@ class App {
     //  B_pre → B 를 정확히 endA 로 들어가는 후보를 함께 만든다.
     //  · 여유는 엘보 두 개가 겹치지 않을 길이(face × 2.2, 최소 12cm) — 두 엘보가 앉을 자리를 남긴다.
     const endVec = endA ? { x: endA.ax === 'x' ? endA.sg : 0, y: endA.ax === 'y' ? endA.sg : 0, z: endA.ax === 'z' ? endA.sg : 0 } : null;
-    const entryLen = Math.max(stub * 2.2, 0.12);
+    // v133 — 정면 진입 여유(엘보 하나가 앉을 만큼 + 약간의 직관). 예전 2.2×face(100A 335mm)는 필요할 때도
+    //  183mm 짜리 우회를 만들어 „정면으로 바로 꺾어 들어가는 1~2엘보 길”을 밀어냈다(`47077`·`47082`).
+    const entryLen = Math.max(stub * 1.5, 0.08);
     const Bpre = endA ? {
       x: r3(B.x - endVec.x * entryLen),
       y: r3(B.y - endVec.y * entryLen),
@@ -5559,7 +5831,8 @@ class App {
     // 사전 진입점이 바닥(y < 0) 아래로 내려가야 하는 경우(아래를 향한 포트로 아래에서 올라가기)는
     //  만들지 않는다 — 바닥을 뚫는 경로가 된다.
     const preOk = !!(Bpre && Bpre.y >= -1e-6);
-    const pushRoute = (moves, bias) => {
+    const pushRoute = (moves, bias, info) => {
+      const pre = !!(info && info.pre);
       const pts = [{ ...A }];
       let cur = { ...A };
       moves.forEach((mv) => {
@@ -5599,6 +5872,21 @@ class App {
       if (seen.has(key)) return;
       seen.add(key);
       const pe = this.pathElbows(P, bore);
+      // v133 — 구간 길이가 양끝 엘보 face 합보다 짧으면 엘보 두 개가 겹쳐 박힌다(짧은 오프셋 구간, `47088`).
+      //  그런 구간 수(legBad)를 세어 점수·순위에서 뒤로 밀고, 깨끗한 우회 후보가 있으면 그쪽을 고른다.
+      const bendFace = new Map();
+      (pe.elbows || []).forEach((eb) => {
+        bendFace.set(`${eb.at.x.toFixed(3)},${eb.at.y.toFixed(3)},${eb.at.z.toFixed(3)}`, eb.face || stub);
+      });
+      const faceAt = (q) => bendFace.get(`${q.x.toFixed(3)},${q.y.toFixed(3)},${q.z.toFixed(3)}`) || 0;
+      let legBad = 0;
+      let lastSeg = 0;
+      for (let i = 1; i < P.length; i += 1) {
+        const L = Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y, P[i].z - P[i - 1].z);
+        if (i === P.length - 1) lastSeg = L;
+        const need = faceAt(P[i - 1]) + faceAt(P[i]);
+        if (need > 0 && L < need - 0.001) legBad += 1;
+      }
       let len = 0;
       for (let i = 1; i < P.length; i += 1) {
         len += Math.hypot(P[i].x - P[i - 1].x, P[i].y - P[i - 1].y, P[i].z - P[i - 1].z);
@@ -5615,11 +5903,6 @@ class App {
         //  꽂히는 길(수직·반대)은 크게 깎아, 정면 진입 후보가 항상 1순위가 되게 한다.
         al = dot(dirv, o.toDir);
         score += al > 0.999 ? 5 : (al < -0.999 ? -20 : -8);
-        const lastSeg = Math.hypot(
-          P[P.length - 1].x - P[P.length - 2].x,
-          P[P.length - 1].y - P[P.length - 2].y,
-          P[P.length - 1].z - P[P.length - 2].z,
-        );
         // 진입 구간이 엘보 하나 앉을 길이도 안 되면(20mm 진입 등) 방향만 맞는 척하는 길이다 —
         //  위로 올라갔다가 내려오는 정식 진입(B_pre 경유)을 고르게 한다.
         if (al > 0.999 && lastSeg < stub - 1e-6) score -= 6;
@@ -5627,6 +5910,8 @@ class App {
         // 대각 방향으로 들어가는 것도 어느 정도는 봐준다.
         score += dot(dirv, o.toDir);
       }
+      // v133 — 엘보가 겹치는 짧은 구간이 있는 후보는 크게 깎는다(깨끗한 후보가 우선).
+      if (legBad) score -= 18 * legBad;
       if (moves.length) {
         // 시작 포트가 열린 쪽으로 먼저 나가는 길을 우선한다 — 단, 그 축으로 **대상 쪽으로
         //  실제 나아갈 때만**. 차이가 없는 축으로 짧게 나갔다 되돌아오는 꼬불이를 막는다(v115).
@@ -5643,7 +5928,7 @@ class App {
       // 겹치는 장애물이 있으면 크게 깎는다 — 충돌 없는 후보가 점수와 무관하게 앞에 온다.
       if (col.count) score -= 45 * col.count + 6 * col.overlap;
       out.push({
-        points: P, runs: pe.runs, elbows: pe.elbows, len, score, al,
+        points: P, runs: pe.runs, elbows: pe.elbows, len, score, al, pre, lastSeg, legBad,
         colCount: col.count, colOverlap: col.overlap, colHits: col.hits,
       });
     };
@@ -5690,7 +5975,7 @@ class App {
           }
         }
         if (tail) moves.push(tail);
-        pushRoute(moves);
+        pushRoute(moves, 0, { pre: !!tail });
       });
       // ③ 포트 방향을 강제하지 않는 **직관적인 L·U자** — 실제로 차이가 있는 축만 움직인다.
       //  (차이가 없는 축으로 짧게 나갔다 오는 꼬불이 없이 두 점 사이를 바로 잇는다)
@@ -5706,7 +5991,7 @@ class App {
         });
         if (!moves.length && !tail) return;
         if (tail) moves.push(tail);
-        pushRoute(moves);
+        pushRoute(moves, 0, { pre: !!tail });
       });
     };
     emit(B, null);
@@ -5721,14 +6006,24 @@ class App {
         if (p.colCount !== q.colCount) return p.colCount - q.colCount;
         if (Math.abs(p.colOverlap - q.colOverlap) > 1e-3) return p.colOverlap - q.colOverlap;
       }
+      // v133 — 엘보가 겹쳐 박히는 짧은 구간(legBad)이 적은 길을 먼저
+      if ((p.legBad || 0) !== (q.legBad || 0)) return (p.legBad || 0) - (q.legBad || 0);
       return q.score - p.score || p.len - q.len;
     };
+    // v133 — B_pre 우회(꺾임 2개+) 없이 이미 배관에서 곧게 나와 정면 축으로 바로 들어가는
+    //  깔끔한 1~2엘보 길. 이런 길이 있으면 불필요한 183mm 우회보다 항상 먼저 고른다(`47077`·`47082`).
+    const isCleanDirect = (c) => !!c && !c.pre && c.al !== null && c.al > 0.999
+      && c.lastSeg >= stub * 0.8 && !c.legBad && !(c.colCount > 0) && (c.elbows || []).length <= 2;
     // 정면 진입 후보가 하나라도 있으면 그것만 남긴다 — 옆면으로 꽂히는 길을 '🔀 다른 길'로
     //  골라 다시 같은 문제를 만드는 일을 막는다 (정면 진입이 아예 불가능한 형상이면 그대로 둔다).
     const ranked = () => {
       const aligned = endA ? out.filter((c) => c.al !== null && c.al > 0.99) : [];
       const pool = aligned.length ? aligned : out;
-      pool.sort(cmpCand);
+      pool.sort((p, q) => {
+        const cpp = isCleanDirect(p) ? 0 : 1, cqq = isCleanDirect(q) ? 0 : 1;
+        if (cpp !== cqq) return cpp - cqq;
+        return cmpCand(p, q);
+      });
       return pool;
     };
     // 우회 평면(±X·±Y·±Z)을 지나며 목표 T(B 또는 B_pre)로 돌아오는 직교 후보.
@@ -5767,11 +6062,11 @@ class App {
         // ① 두 축을 모두 맞춘 뒤 우회 축으로 복귀 (깔끔한 U자)
         const a = movesTo([o1, o2, viaAx]);
         if (tail) a.push({ ...tail });
-        pushRoute(a, bias);
+        pushRoute(a, bias, { pre: !!tail });
         // ② 한 축만 맞추고 먼저 복귀한 뒤 나머지 축 (계단형 우회)
         const b = movesTo([o1, viaAx, o2]);
         if (tail) b.push({ ...tail });
-        pushRoute(b, bias);
+        pushRoute(b, bias, { pre: !!tail });
       });
     };
     // v124 — 우회를 3차까지 돌린다. 엘보 모서리까지 재면 1차 우회(가장 얕은 높이)가 다시
@@ -5806,7 +6101,7 @@ class App {
           c = { ...c, [ax]: T[ax] };
         });
         if (tail) mv.push({ ...tail });
-        pushRoute(mv, bias);
+        pushRoute(mv, bias, { pre: !!tail });
       });
     };
     for (let round = 0; round < 3; round += 1) {
@@ -5879,6 +6174,25 @@ class App {
       });
       if (!added) break;
     }
+    // v133 — 짧은 오프셋 구간 때문에 엘보가 겹쳐 박히는 길(legBad)밖에 없으면, A·B 범위 밖으로
+    //  한 단 더 비켜 도는 우회 평면을 만들어 구간 길이가 엘보 face 합보다 긴 깨끗한 길을 찾아 본다.
+    {
+      const topNow = ranked()[0];
+      if (topNow && topNow.legBad > 0) {
+        const padLv = Math.max(stub * 2.4, 0.34);
+        all.forEach((ax) => {
+          [-1, 1].forEach((sg) => {
+            const hi = Math.max(A[ax], B[ax]);
+            const lo = Math.min(A[ax], B[ax]);
+            const L = r3(sg > 0 ? hi + padLv : lo - padLv);
+            if (ax === 'y' && L < 0.02) return;
+            const bias2 = ax === 'y' ? (sg > 0 ? 0.1 : -0.2) : 0;
+            emitVia(ax, L, B, null, bias2);
+            if (preOk) emitVia(ax, L, Bpre, { axis: endA.ax, sg: endA.sg, len: entryLen }, bias2);
+          });
+        });
+      }
+    }
     const pool = ranked();
     return pool.slice(0, 6);
   }
@@ -5929,6 +6243,7 @@ class App {
         const b3 = new THREE.Box3();
         const visit = (o) => {
           if (!o) return;
+          if (o.userData && o.userData.nozzleGroup) return;   // v133 — 노즐 돌출부는 본체 상자에서 뺀다
           if (o.isMesh && o.geometry) {
             const g = o.geometry;
             if (!g.boundingBox) g.computeBoundingBox();
@@ -5952,8 +6267,21 @@ class App {
         mx = { x: ex + hx, y: ey + h / 2, z: ez + hz };
       }
       const pad = newR + margin;
+      // v133 — 본체 장비는 노즐 통로(노즐 축 바로 밖 직진 스텁)만 면제하기 위해 노즐 정보를 함께 넘긴다
+      let nozList = null;
+      if (BODY_EQ_TYPES.has(e.type)) {
+        try {
+          nozList = equipNozzles(e).filter((n) => n && n.tip && n.axis).map((n) => ({
+            tip: n.tip, axis: n.axis, r: Number(n.r) || 0.03, len: Number(n.len) || 0.1,
+          }));
+        } catch (err) { nozList = null; }
+      }
       out.push({
-        id: e.id, kind: 'equipment', name: e.name || e.type,
+        id: e.id, kind: 'equipment', name: e.name || e.type, type: e.type, nozzles: nozList,
+        // v133 — rawBox(실제 몸통 상자)도 남긴다. 히트 판정은 box(부풀린 상자)로 거른 뒤 rawBox 에
+        //  대고 재야 여유가 배관과 같은 한 겹(newR+margin)이 된다 — 전에는 두 겹(2×pad)으로
+        //  재서, 장비를 피해 상자 밖으로 돌아가는 우회로(상자+1cm)마저 충돌로 잡혔다.
+        rawBox: { min: { x: mn.x, y: mn.y, z: mn.z }, max: { x: mx.x, y: mx.y, z: mx.z } },
         box: {
           min: { x: mn.x - pad, y: mn.y - pad, z: mn.z - pad },
           max: { x: mx.x + pad, y: mx.y + pad, z: mx.z + pad },
@@ -6004,9 +6332,35 @@ class App {
     };
     const exemptA = new Set();
     const exemptB = new Set();
+    // v133 — 본체 장비(노즐 있는 hx·pump·tank…)는 접속부라도 통째 면제하지 않는다.
+    //  접속한 부속·노즐에 닿았다고 그 장비 상자를 빼 버리면, 접속부 반경 안에서 열교환기 몸통을
+    //  뚫고 내려가는 길이 충돌 0이 되어 1순위로 뽑혔다(`46937`·`47089`).
+    //  대신 그 장비의 **노즐 축 바로 밖 직진 통로**만 면제한다(노즐 끝에서 곧게 나가거나 들어오는 스텁).
+    const isBodyOb = (ob) => ob && ob.kind === 'equipment' && BODY_EQ_TYPES.has(ob.type);
+    const corridors = [];   // { obId, tip, axis, r }
     obstacles.forEach((ob) => {
+      if (isBodyOb(ob)) {
+        (ob.nozzles || []).forEach((n) => {
+          if (A && Math.hypot(n.tip.x - A.x, n.tip.y - A.y, n.tip.z - A.z) <= tol + 0.03) {
+            corridors.push({ obId: ob.id, tip: n.tip, axis: n.axis, r: n.r });
+          }
+          if (B && Math.hypot(n.tip.x - B.x, n.tip.y - B.y, n.tip.z - B.z) <= tol + 0.03) {
+            corridors.push({ obId: ob.id, tip: n.tip, axis: n.axis, r: n.r });
+          }
+        });
+        return;
+      }
       if (touch(ob, A)) exemptA.add(ob.id);
       if (touch(ob, B)) exemptB.add(ob.id);
+    });
+    const bodyObs = obstacles.filter(isBodyOb).map((ob) => ob.id);
+    const inCorridor = (obId, p) => corridors.some((c) => {
+      if (c.obId !== obId) return false;
+      const vx = p.x - c.tip.x, vy = p.y - c.tip.y, vz = p.z - c.tip.z;
+      const a = vx * c.axis.x + vy * c.axis.y + vz * c.axis.z;
+      if (a < -0.02) return false;                     // 노즐 안쪽·몸통 쪽으로 들어가면 충돌
+      const rx = vx - c.axis.x * a, ry = vy - c.axis.y * a, rz = vz - c.axis.z * a;
+      return Math.hypot(rx, ry, rz) <= newR + margin + Math.max(c.r, 0.03) + 0.01;
     });
     // 엘보·티·밸브·레듀샤 끝에서 잇기 시작하면 그 부속의 **다른 쪽 접속구에 물린 배관·부속**도
     //  접속부의 일부다 — 새 엘보가 그 바로 옆에 서므로 오탐으로 우회로를 만들지 않게 함께 뺀다.
@@ -6021,7 +6375,7 @@ class App {
       if (dA > tol && dB > tol) return;
       const set = dA <= tol ? exemptA : exemptB;
       ports.forEach((q) => {
-        obstacles.forEach((ob) => { if (touch(ob, q)) set.add(ob.id); });
+        obstacles.forEach((ob) => { if (!isBodyOb(ob) && touch(ob, q)) set.add(ob.id); });
       });
     });
     // 검사할 선분 — 경로 전체(꺾임 모서리까지). points 가 없으면 예전처럼 직관 구간만 쓴다.
@@ -6052,7 +6406,17 @@ class App {
           z: s[0].z + (s[1].z - s[0].z) * u,
         };
         const k = zoneOf(p);
-        probes.push({ p, len: len / (n + 1), skip: k === 0 ? exemptA : (k === 1 ? exemptB : null) });
+        const bodySkip = [];
+        if (bodyObs.length) {
+          // 접속구 바로 자리(5cm 안)는 연결부 자체라 본체 장비와 겹쳐도 충돌로 보지 않는다
+          const nearEnd = (A && Math.hypot(p.x - A.x, p.y - A.y, p.z - A.z) <= 0.05)
+            || (B && Math.hypot(p.x - B.x, p.y - B.y, p.z - B.z) <= 0.05);
+          if (nearEnd) bodySkip.push(...bodyObs);
+        }
+        if (k >= 0 && corridors.length) {
+          corridors.forEach((c) => { if (!bodySkip.includes(c.obId) && inCorridor(c.obId, p)) bodySkip.push(c.obId); });
+        }
+        probes.push({ p, len: len / (n + 1), skip: k === 0 ? exemptA : (k === 1 ? exemptB : null), bodySkip });
       }
     });
     const hitMap = new Map();
@@ -6062,6 +6426,7 @@ class App {
       let overlap = 0;
       probes.forEach((pr) => {
         if (pr.skip && pr.skip.has(ob.id)) return;
+        if (pr.bodySkip && pr.bodySkip.includes(ob.id)) return;
         const p = pr.p;
         // 빠른 상자 걸러내기 — 장애물 상자는 이미 (반지름+여유)만큼 부풀려 두었다.
         if (p.x < ob.box.min.x || p.x > ob.box.max.x) return;
@@ -6074,7 +6439,8 @@ class App {
             if (q < d) d = q;
           }
         } else {
-          d = Math.sqrt(pointBoxDist2(p, ob.box.min, ob.box.max));
+          const rb = ob.rawBox || ob.box;
+          d = Math.sqrt(pointBoxDist2(p, rb.min, rb.max));
         }
         if (d < thr - 1e-4) { hit = true; overlap += pr.len; }
       });
@@ -6192,14 +6558,17 @@ class App {
   }
 
   tryLinkAt(ev) {
-    const t = this.connectTargetAt(ev, 38);
+    const from = { ...this.cmdCursor };
+    // v133 — 커서 자기 자리(2cm 이내)는 후보에서 빼고 찾는다. 그래야 바로 위·옆의 다른 노즐·엘보 끝을
+    //  눌렀을 때 자기 자리가 잡혀 "이미 그 자리에 커서가 있습니다"가 뜨지 않는다(`47011`).
+    //  자기 자리를 빼고 남은 접속구면 두 점 사이가 5cm 미만이어도 직관으로 바로 이어 준다.
+    const t = this.connectTargetAt(ev, 38, { exclude: from, excludeTol: 0.02 });
     if (!t) {
       this.toast('연결할 접속구·배관 끝을 찾지 못했습니다. 대상에 조금 더 가까이 눌러 주세요.', { type: 'err' });
       return;
     }
-    const from = { ...this.cmdCursor };
     const d = Math.hypot(t.p.x - from.x, t.p.y - from.y, t.p.z - from.z);
-    if (d < 0.05) { this.toast('이미 그 자리에 커서가 있습니다.'); return; }
+    if (d < 0.002) { this.toast('이미 그 자리에 커서가 있습니다.'); return; }
     // v126 — **출발 쪽 관경 우선**. ① 출발지에 물린 부속·배관의 관경 → ② 지금 커서 관경(cmdBore)
     //  → ③ 그래도 없을 때만 도착 접속구 관경. 둘이 다르면 미리보기 바의 [🔁 50A→80A] 버튼으로
     //  한 번에 도착 관경 기준으로 다시 계산할 수 있다(경로·엘보 크기까지 그 관경으로).
@@ -8185,9 +8554,10 @@ class App {
     : ''}>${atOpts(n.at)}</select></label>
             <label class="field">방향<select data-noz-dir="${esc(n.nid)}">${dirOpts(n.dir)}</select></label>
             <label class="field">관경<select data-noz-bore="${esc(n.nid)}">${boreOpts(n.bore)}</select></label>
-            <label class="field" title="플랜지 = 볼트로 체결 · 소켓(니쁠) = 판 없이 소켓 보스만 — 니쁠·벤트를 바로 올립니다">연결<select data-noz-conn="${esc(n.nid)}">
+            <label class="field" title="플랜지 = 볼트로 체결 · 소켓(니쁠) = 판 없이 소켓 보스만 · 용접 = 배관과 같은 외경의 직관 스텁(맞대기 용접)">연결<select data-noz-conn="${esc(n.nid)}">
               <option value="flange"${nozzleConnOf(n.conn) === 'flange' ? ' selected' : ''}>플랜지</option>
               <option value="socket"${nozzleConnOf(n.conn) === 'socket' ? ' selected' : ''}>소켓(니쁠)</option>
+              <option value="weld"${nozzleConnOf(n.conn) === 'weld' ? ' selected' : ''}>용접</option>
             </select></label>
           </div>
           ${dup.has(`${n.at}|${n.dir}`) ? '<p class="noz-warn">⚠ 같은 자리에 노즐이 겹칩니다 — 위치나 방향을 바꿔 주세요.</p>' : ''}
@@ -8259,9 +8629,10 @@ class App {
           <div class="noz-grid">
             <label class="field">벽면<select data-tnz-face="${nid}">${faceOpts(n.face)}</select></label>
             <label class="field">관경<select data-tnz-bore="${nid}">${boreOpts(n.bore)}</select></label>
-            <label class="field" title="플랜지 = 볼트로 체결 · 소켓(니쁠) = 판 없이 소켓 보스만">연결<select data-tnz-conn="${nid}">
+            <label class="field" title="플랜지 = 볼트로 체결 · 소켓(니쁠) = 판 없이 소켓 보스만 · 용접 = 배관과 같은 외경의 직관 스텁(맞대기 용접)">연결<select data-tnz-conn="${nid}">
               <option value="flange"${nozzleConnOf(n.conn) === 'flange' ? ' selected' : ''}>플랜지</option>
               <option value="socket"${nozzleConnOf(n.conn) === 'socket' ? ' selected' : ''}>소켓(니쁠)</option>
+              <option value="weld"${nozzleConnOf(n.conn) === 'weld' ? ' selected' : ''}>용접</option>
             </select></label>
           </div>
           ${cap ? `
@@ -11189,20 +11560,22 @@ class App {
   // ── 조이스틱 위치 이동(드래그) ──────────────────────────────
   // 상단 헤더(내 시점 · 연결)나 정보 줄을 끌면 화면 안 원하는 곳으로 옮겨진다.
   // 화면 밖으로는 나가지 않고, 그냥 톡 누르면(4px 미만) 원래 버튼 클릭으로 동작한다.
-  padPosClamp(left, top) {
+  // v133 — 위치는 **아래쪽 여백(bottom)** 기준으로 잡는다. 폴드를 접었다 펴 화면 높이가 바뀌어도
+  //  패드가 항상 화면 아래쪽에 붙어 제자리에 있게(전에는 top 좌표로 저장해 위/가운데에 붕 떴다 — `47099`).
+  padPosClamp(left, bottom) {
     const pad = $('#dirPad');
-    if (!pad) return { left: 0, top: 0 };
+    if (!pad) return { left: 0, bottom: 0 };
     const host = pad.parentElement;
     const hr = host.getBoundingClientRect();
     const pr = pad.getBoundingClientRect();
     const m = 4;
     const maxL = Math.max(m, hr.width - pr.width - m);
-    let maxT = Math.max(m, hr.height - pr.height - m);
+    const maxB = Math.max(m, hr.height - pr.height - m);
     const l = Math.min(Math.max(left, m), maxL);
     // 명령창·보기 바가 있는 아래 띠 위로만 놓는다 — 조이스틱을 끌어도 이들은 가릴 수 없다.
-    // 띠와의 여유는 기본 자리(조이스틱 bottom 58px · 명령창 윗변 790px = 4px)와 같은 4px로 맞춘다.
-    // 보기 바는 모바일에서 오른쪽 '등각' 1개로 줄어 있어 왼쪽 아래(기본 자리)와는 겹치지 않는다.
+    // bottom(host 아래에서 pad 아래까지) >= host height - bar top + barGap 이면 pad 가 바 위에 있다.
     const barGap = 4;
+    let minB = m;
     ['#cmdForm', '#viewbar'].forEach((sel) => {
       const b = $(sel);
       if (!b || b.hidden) return;
@@ -11212,42 +11585,51 @@ class App {
       const by = br.top - hr.top;
       if (by < hr.height / 2) return;   // 위쪽(상단 바)에 있는 것은 아래 띠 장애물이 아니다
       const hOverlap = l < bx + br.width && l + pr.width > bx;
-      if (hOverlap) maxT = Math.min(maxT, by - pr.height - barGap);
+      if (hOverlap) minB = Math.max(minB, hr.height - by + barGap);
     });
-    const t = Math.min(Math.max(top, m), Math.max(m, maxT));
-    return { left: l, top: t };
+    const bt = Math.min(Math.max(bottom, minB), maxB);
+    return { left: l, bottom: bt };
   }
 
-  // 모바일(≤860px)과 넓은 화면은 하단 기본 자리가 달라서 위치를 따로 기억한다
+  // 모바일(≤860px)과 넓은 화면은 하단 기본 자리가 달라서 위치를 따로 기억한다.
+  // v133 — bottom 기준 새 형식({ left, bottom })만 신뢰한다. v132까지 쓰던 키(`smilePiping3D.padPos` ·
+  //  `.padPos.wide`)에는 위쪽으로 붕 뜬 `{ left, top }` 좌표가 이미 들어 있으므로 "새 키(.v2)"로 옮기고,
+  //  구키 및 bottom 없는 구버전 저장값은 무시한다(사용자 `47215` — 폴드 접은 화면에서도 패드가 위로 붕 떰).
   padPosKeys() {
-    return ['smilePiping3D.padPos', 'smilePiping3D.padPos.wide'];
+    return ['smilePiping3D.padPos.v2', 'smilePiping3D.padPos.wide.v2'];
   }
   padPosKey() {
-    return window.innerWidth <= 860 ? 'smilePiping3D.padPos' : 'smilePiping3D.padPos.wide';
+    return window.innerWidth <= 860 ? 'smilePiping3D.padPos.v2' : 'smilePiping3D.padPos.wide.v2';
   }
 
-  // left/top 은 #viewport 기준 px. save=true 면 다음에 열 때도 같은 자리에 둔다.
-  setPadPos(left, top, save) {
+  // left/bottom 은 #viewport 기준 px. save=true 면 다음에 열 때도 같은 자리에 둔다.
+  setPadPos(left, bottom, save) {
     const pad = $('#dirPad');
     if (!pad) return;
-    const p = this.padPosClamp(left, top);
+    const p = this.padPosClamp(left, bottom);
     pad.style.left = Math.round(p.left) + 'px';
-    pad.style.top = Math.round(p.top) + 'px';
+    pad.style.bottom = Math.round(p.bottom) + 'px';
+    pad.style.top = 'auto';
     pad.style.right = 'auto';
-    pad.style.bottom = 'auto';
     if (save) {
       try {
-        localStorage.setItem(this.padPosKey(), JSON.stringify({ left: Math.round(p.left), top: Math.round(p.top) }));
+        localStorage.setItem(this.padPosKey(), JSON.stringify({ left: Math.round(p.left), bottom: Math.round(p.bottom) }));
       } catch (e) { /* ignore */ }
     }
   }
 
   restorePadPos() {
+    // 구버전 키에 남은 {left, top} 저장값은 버린다 — 무시하고 CSS 기본(아래쪽) 자리로 돌아간다.
+    try { ['smilePiping3D.padPos', 'smilePiping3D.padPos.wide'].forEach((k) => localStorage.removeItem(k)); } catch (e) { /* ignore */ }
     let pos = null;
     try { pos = JSON.parse(localStorage.getItem(this.padPosKey()) || 'null'); } catch (e) { pos = null; }
-    if (!pos || !isFinite(pos.left) || !isFinite(pos.top)) return;
+    if (!pos || !isFinite(pos.left) || pos.bottom == null || !isFinite(Number(pos.bottom))) return;
     // 레이아웃(모바일/데스크톱)이 잡힌 뒤에 적용하고, 화면 밖 좌표는 clamp 한다
-    requestAnimationFrame(() => this.setPadPos(Number(pos.left), Number(pos.top), false));
+    requestAnimationFrame(() => {
+      const pad = $('#dirPad');
+      if (!pad) return;
+      this.setPadPos(Number(pos.left), Number(pos.bottom), false);
+    });
   }
 
   resetPadPos(quiet) {
@@ -11294,7 +11676,9 @@ class App {
       }
       e.preventDefault();
       const host = pad.parentElement.getBoundingClientRect();
-      this.setPadPos(drag.left + dx - host.left, drag.top + dy - host.top, false);
+      const pr = pad.getBoundingClientRect();
+      const top = drag.top + dy - host.top;
+      this.setPadPos(drag.left + dx - host.left, host.height - top - pr.height, false);
     };
 
     const end = (e) => {
@@ -11308,8 +11692,8 @@ class App {
       // 드래그가 끝난 뒤 따라오는 click 은 버튼 동작으로 넘기지 않는다
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 400);
-      const p = this.padPosClamp(parseFloat(pad.style.left) || 0, parseFloat(pad.style.top) || 0);
-      this.setPadPos(p.left, p.top, true);
+      const p = this.padPosClamp(parseFloat(pad.style.left) || 0, parseFloat(pad.style.bottom) || 0);
+      this.setPadPos(p.left, p.bottom, true);
       if (!this.padHintShown) {
         this.padHintShown = true;
         this.toast('조이스틱 위치를 옮겼습니다 · ⟲ 을 누르면 기본 위치로 돌아갑니다.');
@@ -11333,11 +11717,12 @@ class App {
     const reset = $('#padReset');
     if (reset) reset.addEventListener('click', (e) => { e.stopPropagation(); this.resetPadPos(); });
 
-    // 화면을 돌리거나 창 크기가 바뀌어도 조이스틱이 화면 밖에 남지 않게
+    // 화면을 돌리거나 창 크기(폴드 접음·펼침)가 바뀌어도 조이스틱이 화면 밖에 남지 않게.
+    //  bottom 기준이라 화면 높이가 바뀌어도 아래쪽에 그대로 붙어 있다.
     window.addEventListener('resize', () => {
       if (!pad.style.left) return;
-      const p = this.padPosClamp(parseFloat(pad.style.left) || 0, parseFloat(pad.style.top) || 0);
-      this.setPadPos(p.left, p.top, false);
+      const p = this.padPosClamp(parseFloat(pad.style.left) || 0, parseFloat(pad.style.bottom) || 0);
+      this.setPadPos(p.left, p.bottom, false);
     });
 
     this.restorePadPos();

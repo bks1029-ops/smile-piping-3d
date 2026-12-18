@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=132';
+import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=133';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -1289,24 +1289,65 @@ function buildForgedBall(spec) {
   return g;
 }
 
-// ── 체크밸브 (웨이퍼 · 스윙 바디) ──────────────────────────
+// ── 스윙 체크밸브 (플랜지형 · 둥근 보울 몸통 + 2단 볼트 커버 + 힌지 플러그) ────────
+// v133 — 사용자 사진(`34648`, TGK 플랜지형 스윙 체크밸브) 실물 모양:
+//  · 양쪽 KS 10K 플랜지 사이에 **아래로 둥글게 내려앉은 주철 보울 몸통**(배가 나온 형태)
+//  · 그 위로 좁은 목 → **2단 원형 상부 커버**(본넷 링 + 홈 + 윗 커버 판) + 육각 볼트 6개
+//  · 몸통 앞면(+Z) 위쪽 한쪽의 **둥근 힌지 핀 플러그 보스**
+//  · 치수는 기본 100A 값(CHECK_DEF 0.26 × 0.26 × 0.24) 기준으로 g.scale 로 맞춘다.
+//  · 플랜지 판은 equipFlangeSide(flangeFrame)로 그려 월드에서 정확한 원이 되고,
+//    판의 **바깥면**이 접합면(±spec.w/2 = flangedPorts 의 ±w/2)에 딱 닿는다.
+//  · v131 도장 규칙 유지: 색을 입히면 몸통·커버·플랜지가 모두 같은 도장 재질,
+//    볼트·핀 같은 작은 금속 포인트만 금속색으로 남는다.
+const CHECK_DEF = { w: 0.26, h: 0.26, d: 0.24 };
 function buildCheck(spec) {
   const g = new THREE.Group();
   const bodyMat = fittingMat(spec, 0.4, 0.78);
+  const seamMat = fittingShadeMat(spec, 0.58, 0.55, 0.45);   // 커버 사이 홈 · 핀 홈 — 도장이면 같은 색의 어두운 톤
   const steel = MAT('#9aa3ab', 0.35, 0.85);
   const dark = MAT('#2c3238', 0.6, 0.5);
+  const faceMat = facePaintMat(spec, bodyMat, steel);
 
-  add(g, cyl(0.1, 0.06, 26), bodyMat, 0, 0, 0, 0, 0, Math.PI / 2);
+  // ① 양단 플랜지(또는 단조 소켓 보스) — 판 바깥면 = 접합면 ±w/2
   const forged = isForged(spec);
   [-1, 1].forEach((sx) => {
-    if (forged) socketBoss(g, [sx * 0.042, 0, 0], [sx, 0, 0], 0.09, bodyMat, steel);
-    else equipFlangeSide(g, spec, sx, { defW: 0.108, defH: 0.26, defD: 0.22, bodyEnd: 0.03, neckR: 0.1, mat: facePaintMat(spec, bodyMat, steel) });
+    if (forged) {
+      socketBoss(g, [sx * CHECK_DEF.w / 2, 0, 0], [sx, 0, 0], 0.085, bodyMat, steel);
+      return;
+    }
+    equipFlangeSide(g, spec, sx, {
+      defW: CHECK_DEF.w, defH: CHECK_DEF.h, defD: CHECK_DEF.d,
+      bodyEnd: 0.058, neckR: 0.052, mat: faceMat,
+    });
   });
-  add(g, box(0.1, 0.045, 0.06), bodyMat, 0, 0.105, 0);
-  add(g, cyl(0.011, 0.05, 8), steel, 0, 0.14, 0);
-  add(g, cyl(0.02, 0.014, 10), dark, 0, 0.165, 0);
 
-  g.scale.set(spec.w / 0.108, spec.h / 0.26, spec.d / 0.22);
+  // ② 몸통 — 아래로 둥글게 내려앉은 보울(배가 나온 형태) + 좌우 숄더 + 본넷 목
+  const bowl = add(g, sphere(0.085, 26), bodyMat, 0, -0.030, 0);
+  bowl.scale.set(0.86, 1.0, 1.0);
+  add(g, cyl(0.058, 0.10, 24), bodyMat, 0, -0.012, 0, 0, 0, Math.PI / 2);   // 보울 좌우 숄더
+  add(g, cyl(0.056, 0.048, 24), bodyMat, 0, 0.048, 0);                      // 보울 위 목(본넷 자리)
+
+  // ③ 2단 원형 상부 커버 — 아래 본넷 링 → 홈 → 위 커버 판 → 육각 볼트 6개
+  add(g, cyl(0.088, 0.020, 32), bodyMat, 0, 0.082, 0);      // 본넷 플랜지(아래 판)
+  add(g, cyl(0.079, 0.007, 32), seamMat, 0, 0.0955, 0);     // 판 사이 홈(어두운 띠)
+  add(g, cyl(0.083, 0.018, 32), bodyMat, 0, 0.108, 0);      // 윗 커버 판
+  const boltN = 6;
+  const boltR = 0.0085;
+  for (let i = 0; i < boltN; i += 1) {
+    const a = (Math.PI * 2 * i) / boltN + Math.PI / 6;
+    const bx = Math.cos(a) * 0.060;
+    const bz = Math.sin(a) * 0.060;
+    add(g, cyl(boltR, 0.013, 6), steel, bx, 0.1235, bz);        // 육각 볼트 머리
+    add(g, cyl(boltR * 0.5, 0.005, 8), dark, bx, 0.132, bz);    // 볼트 중심
+  }
+
+  // ④ 측상단 힌지 핀 플러그 보스 — 몸통 앞면(+Z) 위쪽 한쪽의 둥근 플러그
+  add(g, cyl(0.027, 0.026, 20), bodyMat, 0.030, 0.004, 0.073, Math.PI / 2, 0, 0);
+  add(g, cyl(0.010, 0.030, 14), seamMat, 0.030, 0.004, 0.075, Math.PI / 2, 0, 0);
+
+  g.scale.set((Number(spec.w) || CHECK_DEF.w) / CHECK_DEF.w,
+    (Number(spec.h) || CHECK_DEF.h) / CHECK_DEF.h,
+    (Number(spec.d) || CHECK_DEF.d) / CHECK_DEF.d);
   return g;
 }
 
@@ -2193,6 +2234,13 @@ function buildNozzles(spec) {
       addTube(g, at(len - bl * 0.4), at(len), n.r * 1.2, bodyMat, 18);    // 끝 칼라
       return;
     }
+    // v133 — 용접 노즐: 플랜지 판·소켓 없이 배관과 같은 외경의 직관 스텁, 끝단에 얇은 용접 비드 링만.
+    if (n.conn === 'weld') {
+      addTube(g, at(0), at(len), n.r, bodyMat, 22);
+      const bw = Math.max(0.004, Math.min(0.012, len * 0.1));
+      addTube(g, at(Math.max(0, len - bw)), at(len), n.r * 1.12, collarMat, 22);
+      return;
+    }
     addTube(g, at(0), at(len - T), n.r, bodyMat, 22);
     const c = new THREE.Vector3(...at(len - T / 2));
     flangeMesh(g, c, dir, flangeOd(n.bore) / 2, n.r * 1.03, T, paintedNoz ? bodyMat : ring, n.bore);
@@ -2245,6 +2293,7 @@ export function buildEquipment(spec) {
   root.userData.pick = { kind: 'equipment', id: spec.id };
   root.userData.spec = spec;
   noz.userData.pick = { kind: 'equipment', id: spec.id };
+  noz.userData.nozzleGroup = true;   // v133 — 장비 본체 충돌 상자에서 노즐은 뺀다(linkObstacles)
   return root;
 }
 

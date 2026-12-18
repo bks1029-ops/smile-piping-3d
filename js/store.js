@@ -629,9 +629,12 @@ export const EQUIP_TYPES = {
     cat: 'valve', label: '볼밸브', short: 'BV',
     defaults: { w: 0.234, h: 0.34, d: 0.24 }, color: '#d8dde2',
   },
+  // 스윙 체크밸브(v133) — 사진 `34648`(TGK 플랜지형 스윙 체크밸브) 기준: 양쪽 KS 10K 플랜지,
+  // 아래로 둥글게 내려앉은 보울 몸통, 위쪽 2단 볼트 커버, 측상단 힌지 핀 플러그.
+  // 면간거리 w는 100A 기준 260mm(플랜지 외경 210mm의 약 1.24배 — 실물 비율).
   check: {
-    cat: 'valve', label: '체크밸브 (웨이퍼)', short: 'CV',
-    defaults: { w: 0.108, h: 0.26, d: 0.22 }, color: '#b9bfc6',
+    cat: 'valve', label: '체크밸브 (스윙)', short: 'CV',
+    defaults: { w: 0.26, h: 0.26, d: 0.24 }, color: '#b9bfc6',
   },
   // 안전밸브·감압밸브 — 세로 몸체 + 상부 스프링 보닛 + 측면 토출구. 수직 배관 위에 서는 부속.
   safety_valve: {
@@ -1227,13 +1230,17 @@ export const NOZZLE_NONE = 'none';
 export const NOZZLE_SIZES = BORE_KEYS.slice();
 const NOZZLE_SIZE_SET = new Set(NOZZLE_SIZES);
 
-// ── 노즐 연결 타입 (v93) ─────────────────────────────────────────────────
+// ── 노즐 연결 타입 (v93 · 용접 v133) ─────────────────────────────────────
 // flange : KS 10K 플랜지 판 — 배관·밸브를 볼트로 체결
 // socket : 소켓·니쁠 보스만 — 판 없이 배관을 바로 꽂아 용접·나사로 올린다
 //  (사용자 `32704`·`32706` 벤트 사진: 큰 탱크 상단에 플랜지 없이 니쁠로 벤트를 세우는 경우)
-export const NOZZLE_CONN_LABELS = { flange: '플랜지', socket: '소켓(니쁠)' };
+// weld   : 용접(맞대기) — 플랜지·소켓 없이 배관과 같은 외경의 직관 스텁만, 끝단에 얇은 용접 비드
+//  (사용자 2026-12-18 `47164`: 노즐 연결 타입에 '용접'도 추가)
+export const NOZZLE_CONN_LABELS = { flange: '플랜지', socket: '소켓(니쁠)', weld: '용접' };
 export function nozzleConnOf(v) {
-  return v === 'socket' ? 'socket' : 'flange';
+  if (v === 'socket') return 'socket';
+  if (v === 'weld') return 'weld';
+  return 'flange';
 }
 
 // 노즐을 가진 장비 — 나머지 부속(밸브·피팅·계기)은 노즐을 갖지 않는다.
@@ -2316,7 +2323,12 @@ export function equipPorts(spec) {
   // 안전·감압밸브 — 아래 입구 + 옆 토출 두 접합면(v94). 3D에서 옆 플랜지를 톡 누으도
   // 그 자리에서 이어 그린다.
   if (spec.type === 'safety_valve') return equipConnectFaces(spec);
-  return [...equipNozzles(spec), ...flangedPorts(spec)];
+  // 노즐 접속구 — v133: 플랜지 노즐은 seat: 'flange'(볼트 체결면)로, 소켓·용접 노즐은 seat 없음
+  //  (용접·소켓은 맞대기 접합면처럼 바로 이어 붙는다 — 45° 스텁·엘보 체결을 강제하지 않는다).
+  return [
+    ...equipNozzles(spec).map((n) => ({ ...n, seat: n.conn === 'flange' ? 'flange' : null })),
+    ...flangedPorts(spec),
+  ];
 }
 
 // 유로 축 양끝 면이 그대로 접속구인 부속 — 니쁠·레듀샤·유니온(v100).

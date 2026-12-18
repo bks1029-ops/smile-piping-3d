@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen, pumpTypeOf } from './store.js?v=132';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen, pumpTypeOf } from './store.js?v=133';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -347,6 +347,15 @@ def build_nozzles(comp, e, tag):
         u = (dx / length, dy / length, dz / length)
         neck_end = (tip[0] - u[0] * fl, tip[1] - u[1] * fl, tip[2] - u[2] * fl)
         dr = nz.get('dir', 'x')
+        # v133 — 용접(맞대기) 노즐: 플랜지·소켓 없이 배관과 같은 외경의 직관 스텁 + 끝단 얇은 용접 비드
+        if nz.get('conn') == 'weld':
+            if add_cylinder(comp, base, tip, r, tag + '_NozWeld_' + dr):
+                made += 1
+            bw = max(0.004, min(0.012, length * 0.1))
+            bead_a = (tip[0] - u[0] * bw, tip[1] - u[1] * bw, tip[2] - u[2] * bw)
+            if add_cylinder(comp, bead_a, tip, r * 1.12, tag + '_NozWeldBead_' + dr):
+                made += 1
+            continue
         if add_cylinder(comp, base, neck_end, r, tag + '_Noz_' + dr):
             made += 1
         # 플랜지 판 반지름 — 웹앱과 같은 KS 10K 표(fod). 없으면 예전처럼 노즐 외경의 1.55배.

@@ -9,7 +9,7 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody,
-} from './store.js?v=132';
+} from './store.js?v=133';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -1062,13 +1062,16 @@ function planBody(sh, occ, e, sel, view) {
         sh.l(selL, [c[0] - hw, top + sy * 0.18], [c[0] + hw, top + sy * 0.18], { thin: true, sel });
       }
     }
-    // 노즐 스텁 — 이 뷰의 앞뒤(깊이)로 뻗은 노즐은 짧은 표시선만
+    // 노즐 스텁 — v133: 장비 외벽(base)에서 노즐 끝(tip)까지 그대로 이어, 외곽선과 배관 사이가
+    //  떨어져 보이지 않게 한다(이 뷰에서 깊이 방향으로 짧게 보이는 노즐만 예전처럼 짧은 표시선).
     try {
       equipNozzles(e).forEach((n) => {
         if (!n || !n.tip) return;
         const tip = projectPoint(n.tip, v);
         const ax = n.axis ? projectPoint(n.axis, v) : [0, 0];
-        sh.l(selL, [tip[0] - ax[0] * 0.12, tip[1] - ax[1] * 0.12], tip, { thin: true, sel });
+        const base = projectPoint(n.base || n.tip, v);
+        if (Math.hypot(tip[0] - base[0], tip[1] - base[1]) > 0.02) sh.l(selL, base, tip, { thin: true, sel });
+        else sh.l(selL, [tip[0] - ax[0] * 0.12, tip[1] - ax[1] * 0.12], tip, { thin: true, sel });
       });
     } catch (err) { /* 노즐 계산 실패는 무시 */ }
     // v104 — 크기·이름·태그 모두 쓰지 않는다(기호만)
@@ -1161,7 +1164,8 @@ function planBody(sh, occ, e, sel, view) {
     sh.l(selL, [c[0], c[1] - 0.1], [c[0], c[1] + 0.1], { sel });
   }
 
-  // 노즐 — 배관이 물리는 자리. 수평 노즐은 스텁, 수직 노즐은 작은 원(평면에서 위를 봄)
+  // 노즐 — 배관이 물리는 자리. v133: 수평 노즐은 장비 외벽(base)에서 노즐 끝(tip)까지 그대로 긋는다
+  //  (전에는 tip에서 14cm만 뒤로 그어 펌프 윤곽과 사이가 떠 보였다). 수직 노즐은 작은 원.
   try {
     equipNozzles(e).forEach((n) => {
       if (!n || !n.tip) return;
@@ -1171,7 +1175,9 @@ function planBody(sh, occ, e, sel, view) {
         // 위·아래로 뻗은 노즐 — 평면에서는 작은 점 하나
         sh.c(selL, tip, 0.028, { thin: true, sel });
       } else {
-        sh.l(selL, [tip[0] - ax[0] * 0.14, tip[1] - ax[1] * 0.14], tip, { thin: true, sel });
+        const base = projectPoint(n.base || n.tip, 'top');
+        if (Math.hypot(tip[0] - base[0], tip[1] - base[1]) > 0.02) sh.l(selL, base, tip, { thin: true, sel });
+        else sh.l(selL, [tip[0] - ax[0] * 0.14, tip[1] - ax[1] * 0.14], tip, { thin: true, sel });
       }
     });
   } catch (err) { /* 노즐 계산 실패는 무시 */ }
@@ -1523,12 +1529,14 @@ function planBodyIso(sh, occ, e, sel, view) {
       isoBox(sh, isoRingPts(e.x, e.z, w / 2, d / 2, pb, 0), y0, y0 + ht, view, sel);
     }
   }
-  // 노즐 스텁 — 등각에서도 같은 방향으로 짧게
+  // 노즐 스텁 — v133: 등각에서도 외벽(base)에서 노즐 끝(tip)까지 그대로
   try {
     equipNozzles(e).forEach((n) => {
       if (!n || !n.tip) return;
       const tip = projectPoint(n.tip, view);
       const ax = n.axis ? projectPoint(n.axis, view) : [0, 0];
+      const base = projectPoint(n.base || n.tip, view);
+      if (Math.hypot(tip[0] - base[0], tip[1] - base[1]) > 0.02) { sh.l(LAYERS.EQUIP, base, tip, { thin: true, sel }); return; }
       const L = Math.hypot(ax[0], ax[1]) || 1;
       sh.l(LAYERS.EQUIP, [tip[0] - (ax[0] / L) * 0.16, tip[1] - (ax[1] / L) * 0.16], tip, { thin: true, sel });
     });
@@ -2421,7 +2429,20 @@ export function buildPid(state, opt) {
     const q = (pl.points || []).filter((pt) => pt && Number.isFinite(pt.x));
     if (q.length >= 2) endTips.push(q[0], q[q.length - 1]);
   });
-  const nozzleUsed = (n) => !!n && !!n.tip && endTips.some((q) => dist3(n.tip, q) <= 0.16);
+  // v133 — 배관이 노즐 끝에 **부속(밸브·스트레이너·플랜지 등)을 거쳐** 붙어 있는 경우도 '물린 노즐'이다.
+  //  전에는 배관 끝만 봐서, 노즐에 밸브·스트레이너가 바로 물린 예시 도면에서 노즐 연결선이 그려지지 않아
+  //  배관과 펌프 윤곽 사이가 떠 보였다(뮤즈 재검증 지적).
+  const attachTips = [];
+  eqs.forEach((e) => {
+    if (!e || !isFittingType(e.type)) return;
+    try {
+      (equipConnectFaces(e) || []).forEach((f) => {
+        if (f && f.tip && Number.isFinite(f.tip.x)) attachTips.push(f.tip);
+      });
+    } catch (err) { /* 무시 */ }
+  });
+  const nozzleUsed = (n) => !!n && !!n.tip && (endTips.some((q) => dist3(n.tip, q) <= 0.16)
+    || attachTips.some((q) => dist3(n.tip, q) <= 0.05));
   // v127 — 장비마다 짧은 태그(P-101 · E-101 …)를 붙인다. 이름에 태그가 없으면 종류별 번호(101~).
   const tagSeq = new Map();
   const tagList = [];
@@ -2568,8 +2589,8 @@ function pidSymConnect(sh, e, edge, view, usedFn) {
       if (!q) return;
       if (Math.hypot(tip[0] - q[0], tip[1] - q[1]) < 0.012) return;
       sh.l(LAYERS.PIPE, q, tip, {});
-      // 노즐 끝 플랜지 — 배관 방향에 수직인 짧은 틱
-      const ax = n.axis ? projectPoint(n.axis, view) : null;
+      // 노즐 끝 플랜지 — 배관 방향에 수직인 짧은 틱(용접 노즐은 플랜지가 없으므로 틱을 긋지 않는다)
+      const ax = n.conn === 'weld' ? null : (n.axis ? projectPoint(n.axis, view) : null);
       if (ax) {
         const al = Math.hypot(ax[0], ax[1]);
         if (al > 0.2) {
