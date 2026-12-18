@@ -5,12 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=135';
-import { parseCommand } from './cmd.js?v=135';
+import { makePipe } from './store.js?v=136';
+import { parseCommand } from './cmd.js?v=136';
 import {
   buildPlan, buildPid, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
   PLAN_VIEWS, projectPoint, normView, isIsoView,
-} from './dxf.js?v=135';
+} from './dxf.js?v=136';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -388,6 +388,7 @@ export class TwoD {
 
   paintPrim(ctx, p, T, PT, S, used, print, lwMul) {
     const byLayer = {
+      [LAYERS.MASK]: T.bg,                           // v136 — 단면 기호 펼침 뒤 가리기 판(배경색)
       [LAYERS.PIPE]: T.pipe,
       [LAYERS.PIPE_C]: T.center,
       [LAYERS.FITTING]: T.fitting,
@@ -1084,24 +1085,47 @@ export class TwoD {
   }
 
   // ── 인쇄용 그림 ─────────────────────────────────────────────────────────
+  // v136 — 화면 뷰포트 비율(3072×1374 등)을 그대로 저장해 도면이 왼쪽에 치우치고 오른쪽 빈 여백이
+  //  넓었다(뮤즈 v135 재검증). 이제 도면 경계(바운딩 박스)에 사방 같은 여백을 두고, 흰 배경이면
+  //  아래 표제란 자리만큼 띠를 둔 크기로 다시 그려 — 내용과 표제란에 딱 맞는 컷 PNG 를 만든다.
   capture(o) {
     const opt = o || {};
-    const { w, h } = this.size();
     const sc = opt.scale || 2;
+    const white = !!opt.white;
+    const sheet = this.buildSheet();
+    const b = sheet.bounds;
+    const bw = Math.max(0.4, b.max[0] - b.min[0]);
+    const bh = Math.max(0.4, b.max[1] - b.min[1]);
+    const pad = 64;                                      // 출력 픽셀 여백(프레임 18 CSS px 바깥)
+    const padB = white ? Math.round(pad + 74 * sc + 16) : pad;   // 표제란(74 CSS px) 자리 띠
+    const S0 = Math.max(90, Math.min(2000 / bw, 1150 / bh));     // 출력 픽셀 / m — 긴 변 2000px 기준
+    const cvW = Math.max(640, Math.round(bw * S0) + pad * 2);
+    const cvH = Math.max(420, Math.round(bh * S0) + pad + padB);
     const cv = document.createElement('canvas');
-    cv.width = Math.max(600, Math.round(w * sc));
-    cv.height = Math.max(400, Math.round(h * sc));
+    cv.width = cvW;
+    cv.height = cvH;
     const ctx = cv.getContext('2d');
     ctx.setTransform(sc, 0, 0, sc, 0, 0);
-    const sheet = this.buildSheet();
+    const w = cvW / sc, h = cvH / sc;                    // CSS 픽셀 단위 도면 크기
+    const cam = {
+      scale: S0 / sc,
+      cx: (b.min[0] + b.max[0]) / 2,
+      cy: (b.min[1] + b.max[1]) / 2,
+    };
+    const usable = {
+      x0: pad / sc, y0: pad / sc,
+      w: (cvW - pad * 2) / sc, h: (cvH - pad - padB) / sc,
+    };
     this.paint(ctx, w, h, {
-      theme: opt.white ? 'paper' : 'dark',
+      theme: white ? 'paper' : 'dark',
       sheet,
       ui: false,
-      print: !!opt.white,
+      print: white,
+      cam,
+      usable,
     });
-    if (opt.white) this.paintSheetFrame(ctx, w, h, THEME.paper, opt);
-    return { url: cv.toDataURL('image/png'), w: cv.width, h: cv.height, white: !!opt.white };
+    if (white) this.paintSheetFrame(ctx, w, h, THEME.paper, { ...opt, cam });
+    return { url: cv.toDataURL('image/png'), w: cv.width, h: cv.height, white };
   }
 
   /**
@@ -1141,6 +1165,8 @@ export class TwoD {
   paintSheetFrame(ctx, w, h, T, o) {
     const app = this.app;
     const m = 18;
+    const frameCam = (o && o.cam) || this.cam;   // v136 — 컷 저장은 도면에 맞춘 임시 시점의 배율
+
     ctx.save();
     ctx.strokeStyle = T.frame;
     ctx.lineWidth = 1.6;
@@ -1149,7 +1175,7 @@ export class TwoD {
     ctx.strokeRect(m + 4, m + 4, w - m * 2 - 8, h - m * 2 - 8);
 
     // 축척기 (아래 왼쪽)
-    const S = this.cam.scale;
+    const S = frameCam.scale;
     let barM = 1;
     [0.5, 1, 2, 5, 10, 20].forEach((cand) => { if (cand * S <= 140) barM = cand; });
     const bx = m + 16, by = h - m - 18;

@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=135';
-import { buildScene } from './builders.js?v=135';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=135';
-import { buildOBJ } from './obj.js?v=135';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=135';
-import { parseCommand, CMD_HELP } from './cmd.js?v=135';
-import { buildDimItems } from './dims.js?v=135';
-import { buildAiImageParts } from './zoom.js?v=135';
-import { TwoD } from './twod.js?v=135';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=135';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=135';
+} from './store.js?v=136';
+import { buildScene } from './builders.js?v=136';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=136';
+import { buildOBJ } from './obj.js?v=136';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=136';
+import { parseCommand, CMD_HELP } from './cmd.js?v=136';
+import { buildDimItems } from './dims.js?v=136';
+import { buildAiImageParts } from './zoom.js?v=136';
+import { TwoD } from './twod.js?v=136';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=136';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=136';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=135';
+import { gateOutput } from './monetize.js?v=136';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -4257,6 +4257,210 @@ class App {
   // (2026-11-26 `32085` "자동으로 안붙네" — 게이트밸브 위 엘보 입구 바로 앞에서 톱이 남았다)
   //  · 고른 것이 여러 개면 모두 같은 Δ만큼 함께 밀어 서로 자리를 지킨다.
   //  · 🧲 자석을 꺼 두면 아무것도 하지 않는다.
+  // v136 — 스펙의 '접촉 자리' 목록: 배관은 양 끝(바깥으로 뻗는 방향 축과 함께),
+  //  부속·장비는 equpConnectFaces 접합면(없으면 노즐 끝). 자석 스냅·미세 맞춤이 같이 쓴다.
+  specAnchorPoints(spec) {
+    if (!spec) return [];
+    if (Array.isArray(spec.points)) {
+      const pts = spec.points || [];
+      if (pts.length < 2) return [];
+      const unit = (q, o) => {
+        const dx = q.x - o.x, dy = q.y - o.y, dz = q.z - o.z;
+        const l = Math.hypot(dx, dy, dz) || 1;
+        return { x: dx / l, y: dy / l, z: dz / l };
+      };
+      const a = pts[0], b = pts[pts.length - 1];
+      return [
+        { p: a, axis: unit(a, pts[1]), label: `${spec.name || '배관'} 시작`, idx: 0 },
+        { p: b, axis: unit(b, pts[pts.length - 2]), label: `${spec.name || '배관'} 끝`, idx: pts.length - 1 },
+      ];
+    }
+    const out = [];
+    try {
+      equipConnectFaces(spec).forEach((n) => {
+        if (!n || !n.tip) return;
+        out.push({ p: n.tip, axis: n.axis || null, nid: n.nid,
+          label: `${spec.name || '부속'} ${n.label || (n.nid === 'legA' ? '입구' : n.nid === 'legB' ? '출구' : TEE_PORT_LABELS[n.nid] || '접합면')}` });
+      });
+    } catch (err) { /* ignore */ }
+    if (!out.length) {
+      try {
+        equipNozzles(spec).forEach((n) => {
+          if (n && n.tip) out.push({ p: n.tip, axis: n.axis || null, dir: n.dir,
+            label: `${spec.name || '장비'} ${NOZZLE_LABELS[n.dir] || ''} 노즐`.trim() });
+        });
+      } catch (err) { /* ignore */ }
+    }
+    return out;
+  }
+
+  // v136 — 맞출 상대(다른 배관 끝·부속 접합면·장비 노즐)와 그 축. 옮기는 것(excludeIds)은 뺀다.
+  alignTargets3D(excludeIds) {
+    const ex = excludeIds instanceof Set ? excludeIds : new Set(excludeIds || []);
+    const out = [];
+    (this.state.equipment || []).forEach((e) => {
+      if (!e || ex.has(e.id)) return;
+      try {
+        equipConnectFaces(e).forEach((n) => {
+          if (n && n.tip) out.push({ p: n.tip, axis: n.axis || null, id: e.id,
+            label: `${e.name || '부속'} ${n.label || (n.nid === 'legA' ? '입구' : n.nid === 'legB' ? '출구' : TEE_PORT_LABELS[n.nid] || '접합면')}` });
+        });
+      } catch (err) { /* ignore */ }
+      try {
+        equipNozzles(e).forEach((n) => {
+          if (n && n.tip) out.push({ p: n.tip, axis: n.axis || null, id: e.id,
+            label: `${e.name || '장비'} ${NOZZLE_LABELS[n.dir] || ''} 노즐`.trim() });
+        });
+      } catch (err) { /* ignore */ }
+    });
+    (this.state.pipes || []).forEach((p) => {
+      if (!p || ex.has(p.id)) return;
+      const pts = p.points || [];
+      if (pts.length < 2) return;
+      const unit = (q, o) => {
+        const dx = q.x - o.x, dy = q.y - o.y, dz = q.z - o.z;
+        const l = Math.hypot(dx, dy, dz) || 1;
+        return { x: dx / l, y: dy / l, z: dz / l };
+      };
+      const a = pts[0], b = pts[pts.length - 1];
+      out.push({ p: a, axis: unit(a, pts[1]), id: p.id, label: `${p.name || '배관'} 시작` });
+      out.push({ p: b, axis: unit(b, pts[pts.length - 2]), id: p.id, label: `${p.name || '배관'} 끝` });
+    });
+    return out;
+  }
+
+  // v136 — 1~15mm(또는 opts.tol) 미세 어긋남 자동 중심 맞춤.
+  //  · 마주 보는 접합면이 1~15mm 안으로 어긋나 있으면 그 틈을 닫아 0.0mm로 붙인다.
+  //  · 같은 축(수직선 X·Z 등)의 옆 어긋남만 1~15mm이고 축 방향으로 인접(≤0.15m)하면
+  //    옆 좌표만 0.0mm로 맞춰 중심축을 일치시킨다(축 방향 틈은 그대로 둔다).
+  //  · 15mm를 넘는 의도적 이격은 건드리지 않는다. 🧲 자석이 꺼져 있으면 아무것도 안 한다(force 예외).
+  microAlignSnap(items, opts) {
+    const o = opts || {};
+    if (!this.magnetSnap && !o.force) return null;
+    const list = items || [];
+    if (!list.length) return null;
+    const tol = o.tol == null ? 0.015 : o.tol;
+    const min = 0.0005;
+    const axialMax = o.axial == null ? 0.15 : o.axial;
+    const moving = new Set(list.map((it) => (it.spec || it).id));
+    const targets = this.alignTargets3D(moving);
+    if (!targets.length) return null;
+    const skip = o.skipKeys || null;
+    let best = null;
+    list.forEach((it) => {
+      const spec = it.spec || it;
+      this.specAnchorPoints(spec).forEach((mp) => {
+        if (!mp || !mp.p) return;
+        targets.forEach((t) => {
+          if (!t || !t.p) return;
+          if (skip && skip.has(magnetKey(t.p))) return;
+          const dx = t.p.x - mp.p.x, dy = t.p.y - mp.p.y, dz = t.p.z - mp.p.z;
+          const d = Math.hypot(dx, dy, dz);
+          let cand = null;
+          if (!mp.axis || !t.axis) {
+            // 축이 없는 상대 — 1~15mm 틈이면 그대로 붙인다
+            if (d > min && d <= tol) cand = { kind: 'face', score: d, delta: { x: dx, y: dy, z: dz }, port: t, spec, from: { x: mp.p.x, y: mp.p.y, z: mp.p.z } };
+          } else {
+            const dot = mp.axis.x * t.axis.x + mp.axis.y * t.axis.y + mp.axis.z * t.axis.z;
+            if (Math.abs(dot) > 0.7) {
+              // 같은 줄(마주 보기 또는 나란함) — 축에 수직인 옆 어긋남(lat)과 축 방향 거리(along)
+              const ax = t.axis;
+              const along = dx * ax.x + dy * ax.y + dz * ax.z;
+              const lx = dx - ax.x * along, ly = dy - ax.y * along, lz = dz - ax.z * along;
+              const lat = Math.hypot(lx, ly, lz);
+              const facing = dot < -0.7;
+              // gap > 0: 두 면이 떨어진 틈 · gap < 0: 끼워넣은 겹침(ov 4mm 설계) — 겹침은 건드리지 않는다
+              const gap = facing ? -along : 0;
+              if (lat > min && lat <= tol && Math.abs(along) <= axialMax) {
+                if (facing && gap > min && gap <= tol) {
+                  // 마주 보고 있고 틈도 15mm 안 — 틈과 옆 어긋남을 한 번에 0.0mm로
+                  cand = { kind: 'face', score: d, delta: { x: dx, y: dy, z: dz }, port: t, spec, from: { x: mp.p.x, y: mp.p.y, z: mp.p.z } };
+                } else {
+                  // 옆 어긋남만 0.0mm로 맞춰 중심축을 일치시킨다(축 방향 틈은 그대로).
+                  //  축 방향으로 멀수록 살짝 뒷순위 — 바로 닿은 배관 끝을 먼저 본다.
+                  cand = { kind: 'axis', score: lat + Math.abs(along) * 0.05, delta: { x: lx, y: ly, z: lz }, port: t, spec, from: { x: mp.p.x, y: mp.p.y, z: mp.p.z } };
+                }
+              }
+              // 중심축이 이미 같은 앞뒤 틈(틈·겹침)만은 끌지 않는다 — 배관은 원래 4mm 겹치게 놓이고,
+              //  플랜지 틈새에서 다음 부속 면이 15mm 안에 있는 경우가 흔하다(예시 도면 1,000→1,011 오류).
+            }
+          }
+          if (cand && (!best || cand.score < best.score)) best = cand;
+        });
+      });
+    });
+    if (!best) return null;
+    const dl = { x: r3(best.delta.x), y: r3(best.delta.y), z: r3(best.delta.z) };
+    if (!dl.x && !dl.y && !dl.z) return null;
+    list.forEach((it) => {
+      const spec = it.spec || it;
+      if (Array.isArray(spec.points)) {
+        spec.points.forEach((q) => {
+          q.x = r3(q.x + dl.x);
+          q.y = Math.max(0, r3(q.y + dl.y));
+          q.z = r3(q.z + dl.z);
+        });
+        return;
+      }
+      spec.x = r3((Number(spec.x) || 0) + dl.x);
+      spec.y = Math.max(0, r3((Number(spec.y) || 0) + dl.y));
+      spec.z = r3((Number(spec.z) || 0) + dl.z);
+    });
+    return { ...best, delta: dl };
+  }
+
+  // v136 — 이동 전에 이미 맞춰져 있던 상대(틈 0·중심축 일치)의 키 — 보폭 이동으로 그 자리를
+  //  떠날 때 다시 끌려 돌아가지 않게 건너뛴다(기존 preContact 와 같은 역할).
+  microAlignSkipKeys(items) {
+    const keys = new Set();
+    const list = items || [];
+    if (!list.length) return keys;
+    const moving = new Set(list.map((it) => (it.spec || it).id));
+    const targets = this.alignTargets3D(moving);
+    if (!targets.length) return keys;
+    list.forEach((it) => {
+      const spec = it.spec || it;
+      this.specAnchorPoints(spec).forEach((mp) => {
+        if (!mp || !mp.p) return;
+        targets.forEach((t) => {
+          const dx = t.p.x - mp.p.x, dy = t.p.y - mp.p.y, dz = t.p.z - mp.p.z;
+          const d = Math.hypot(dx, dy, dz);
+          if (d < 0.0005) { keys.add(magnetKey(t.p)); return; }
+          if (!mp.axis || !t.axis) return;
+          const dot = mp.axis.x * t.axis.x + mp.axis.y * t.axis.y + mp.axis.z * t.axis.z;
+          if (Math.abs(dot) <= 0.7) return;
+          const ax = t.axis;
+          const along = dx * ax.x + dy * ax.y + dz * ax.z;
+          const lat = Math.hypot(dx - ax.x * along, dy - ax.y * along, dz - ax.z * along);
+          if (lat < 0.0005 && Math.abs(along) <= 0.15) keys.add(magnetKey(t.p));
+        });
+      });
+    });
+    return keys;
+  }
+
+  // ── 🧲 맞춤 (v136) — 이미 어긋난 배관·부속을 한 번에 0.0mm로 ──────────────────
+  //  고른 것의 접합면·배관 끝에서 가장 가까운 상대 접합면·노즐·배관 끝(60mm 안)을 찾아
+  //  마주 보는 면이면 그 틈을 닫고, 같은 축이면 옆 어긋남(X·Z)을 0.0mm로 맞춘다.
+  //  🧲 자석이 꺼져 있어도 사용자가 버튼을 눌렀으면 동작한다. 60mm 안에 없으면 안내만 한다.
+  snapSelectedToNearest() {
+    const items = this.selectedSpecs();
+    if (!items.length) { this.toast('맞출 배관·부속을 먼저 고르세요.', { type: 'err' }); return; }
+    this.pushUndo('🧲 맞춤');
+    const res = this.microAlignSnap(items, { force: true, tol: 0.06, axial: 0.30 });
+    if (!res) {
+      this.undoStack.pop();
+      this.toast('60mm 안에 맞출 접합면·중심축이 없습니다 — 더 가까이 옮긴 뒤 눌러 주세요.', { type: 'err' });
+      return;
+    }
+    this.rebuild();
+    const dmm = Math.round(res.score * 1000 * 10) / 10;
+    const kind = res.kind === 'axis' ? '중심축' : '접합면';
+    this.lastMove = `🧲 ${res.port.label} ${kind} 맞춤 · 0.0mm`;
+    this.toast(`🧲 ${res.port.label} ${kind}에 맞췄어요 · 0.0mm${res.kind === 'face' && dmm ? ` (${dmm}mm 틈 닫음)` : ''}`,
+      { type: 'ok', action: '되돌리기', onAction: () => this.undo() });
+  }
+
   moveMagnetSnap(items, skipKeys) {
     if (!this.magnetSnap) return null;
     const list = items || [];
@@ -4267,6 +4471,7 @@ class App {
       if (p) cands.push({ tip: p, label, axis: axis || null });
     };
     this.state.equipment.forEach((e) => {
+      if (moving.has(e.id)) return;
       equipConnectFaces(e).forEach((n) => add(n.tip, `${e.name || '부속'} ${n.label || (n.nid === 'legA' ? '입구' : n.nid === 'legB' ? '출구' : TEE_PORT_LABELS[n.nid] || '접합면')}`, n.axis));
       equipNozzles(e).forEach((n) => add(n.tip, `${e.name || '장비'} ${NOZZLE_LABELS[n.dir] || ''} 노즐`.trim(), n.axis));
     });
@@ -4274,25 +4479,33 @@ class App {
       if (moving.has(p.id)) return;
       const pts = p.points || [];
       if (pts.length < 2) return;
-      add(pts[0], `${p.name || '배관'} 시작`);
-      add(pts[pts.length - 1], `${p.name || '배관'} 끝`);
+      const u0 = (() => { const dx = pts[0].x - pts[1].x, dy = pts[0].y - pts[1].y, dz = pts[0].z - pts[1].z; const l = Math.hypot(dx, dy, dz) || 1; return { x: dx / l, y: dy / l, z: dz / l }; })();
+      const q = pts[pts.length - 1], q2 = pts[pts.length - 2];
+      const u1 = (() => { const dx = q.x - q2.x, dy = q.y - q2.y, dz = q.z - q2.z; const l = Math.hypot(dx, dy, dz) || 1; return { x: dx / l, y: dy / l, z: dz / l }; })();
+      add(pts[0], `${p.name || '배관'} 시작`, u0);
+      add(pts[pts.length - 1], `${p.name || '배관'} 끝`, u1);
     });
     if (!cands.length) return null;
     let best = null;
     list.forEach((it) => {
       const spec = it.spec || it;
-      const pts = spec.points || [];
-      if (pts.length < 2) return;
-      [0, pts.length - 1].forEach((idx) => {
-        const pt = pts[idx];
+      // v136 — 배관은 양 끝, 부속·밸브·엘보·티는 각 접합면(없으면 노즐)이 후보.
+      this.specAnchorPoints(spec).forEach((mp) => {
+        if (!mp || !mp.p) return;
         cands.forEach((c) => {
-          const d = Math.hypot(pt.x - c.tip.x, pt.y - c.tip.y, pt.z - c.tip.z);
+          const d = Math.hypot(mp.p.x - c.tip.x, mp.p.y - c.tip.y, mp.p.z - c.tip.z);
           if (d > MOVE_SNAP_DIST) return;
           // 방금 붙어 있던 면은 건너뛴다 — 한 번 붙은 뒤 보폭 이동을 계속해도
           // 그 자리로 계속 끌려 돌아가지 않게 (v74).
           if (skipKeys && skipKeys.has(magnetKey(c.tip))) return;
-          if (!best || d < best.d) {
-            best = { d, spec, index: idx, port: c, from: { x: pt.x, y: pt.y, z: pt.z } };
+          // 마주 보는 면(축이 반대)을 우선 — 옆면에 붙는 일을 줄인다.
+          let score = d;
+          if (mp.axis && c.axis) {
+            const dot = mp.axis.x * c.axis.x + mp.axis.y * c.axis.y + mp.axis.z * c.axis.z;
+            if (dot > -0.3) score = d + 0.02;
+          }
+          if (!best || score < best.score) {
+            best = { d, score, spec, index: mp.idx, port: c, from: { x: mp.p.x, y: mp.p.y, z: mp.p.z } };
           }
         });
       });
@@ -4322,15 +4535,20 @@ class App {
   }
 
   // 지금 배관 끝이 정확히 얹혀 있는 접합면 키 — 보폭 이동에서 같은 면으로 계속 끌려가지 않게.
+  //  v136 — 부속·밸브도 자기 접합면(접촉 자리)이 닿아 있는 상대 면을 기억한다.
   magnetContactKeys(items) {
     const keys = new Set();
     const list = items || [];
     const ends = [];
     list.forEach((it) => {
       const spec = it.spec || it;
-      const pts = spec.points || [];
-      if (pts.length < 2) return;
-      ends.push(pts[0], pts[pts.length - 1]);
+      if (Array.isArray(spec.points)) {
+        const pts = spec.points || [];
+        if (pts.length < 2) return;
+        ends.push(pts[0], pts[pts.length - 1]);
+        return;
+      }
+      try { equipConnectFaces(spec).forEach((n) => { if (n && n.tip) ends.push(n.tip); }); } catch (err) { /* ignore */ }
     });
     if (!ends.length) return keys;
     const tips = [];
@@ -4357,7 +4575,7 @@ class App {
     this.renderProps();
     if (!quiet) {
       this.toast(this.magnetSnap
-        ? '🧲 자석 켜짐 — 옮긴 배관 끝이 접합면 15cm 안에 오면 0.000m로 붙습니다.'
+        ? '🧲 자석 켜짐 — 옮긴 배관·부속의 접합면이 60mm 안에 오면 0.0mm로 붙고, 15mm 안 미세 어긋남은 자동으로 중심을 맞춥니다.'
         : '🧲 자석 꺼짐 — 옮긴 자리에 그대로 둡니다.');
     }
   }
@@ -5230,6 +5448,8 @@ class App {
     const multi = items.length > 1;
     // 옮기기 전에 이미 딱 붙어 있던 면 — 그 면으로 보폭 이동이 끌려 돌아가지 않게 기억한다.
     const preContact = this.magnetContactKeys(items);
+    // v136 — 이미 0.0mm로 맞춰져 있던 중심축도 기억한다(그 자리를 떠나는 이동을 되돌리지 않게).
+    const preFine = this.microAlignSkipKeys(items);
     this.pushUndo(multi ? `${items.length}개 같이 이동` : '위치 이동');
     const dx = axis === 'x' ? sign * meters : 0;
     const dy = axis === 'y' ? sign * meters : 0;
@@ -5279,8 +5499,10 @@ class App {
     }
     // 옮긴 배관 끝이 탱크 벽면 가까이 오면 그 자리에 노즐을 맞춘다 (v72 기능 유지).
     const fits = this.autoFitMovedPipes(items);
-    // 🧲 배관 끝이 엘보·밸브·티·노즐·배관 끝 접합면 15cm 안이면 0.000m로 붙인다 (v74).
+    // 🧲 배관 끝·부속 접합면이 엘보·밸브·티·노즐·배관 끝 접합면 60mm 안이면 0.0mm로 붙인다 (v74 · v136 부속까지).
     const mag = fits.length ? null : this.moveMagnetSnap(items, preContact);
+    // v136 — 1~15mm 미세 어긋남(같은 축 옆 어긋남·마주 보는 면)은 자동으로 중심을 맞춘다.
+    const fine = (fits.length || mag) ? null : this.microAlignSnap(items, { skipKeys: preFine });
     this.rebuild();
     const n = Math.round(meters * 1000);
     const dTxt = `${axis === 'x' ? 'X' : axis === 'z' ? 'Z' : '높이'} ${sign > 0 ? '+' : '-'}${n}mm`;
@@ -5296,6 +5518,13 @@ class App {
     if (mag) {
       this.lastMove = `${n}mm · ${dTxt} · 🧲 ${mag.port.label}`;
       this.toast(`🧲 ${mag.port.label}에 붙었어요 · 0.0mm`, {
+        action: '되돌리기', onAction: () => this.undo(),
+      });
+      return;
+    }
+    if (fine) {
+      this.lastMove = `${n}mm · ${dTxt} · 🧲 ${fine.port.label} ${fine.kind === 'axis' ? '중심축' : ''}맞춤`.trim();
+      this.toast(`🧲 ${fine.port.label} ${fine.kind === 'axis' ? '중심축' : '접합면'}에 맞췄어요 · 0.0mm`, {
         action: '되돌리기', onAction: () => this.undo(),
       });
       return;
@@ -5629,6 +5858,17 @@ class App {
     if (st.pipeSnap) {
       this.lastMove = `드래그 이동 · 🧲 ${st.pipeSnap.port.label}`;
       this.toast(`🧲 ${st.pipeSnap.port.label}에 붙었어요 · 0.0mm`, {
+        action: '되돌리기', onAction: () => this.undo(),
+      });
+      return;
+    }
+    // v136 — 드래그를 놓은 자리에서 1~15mm 미세 어긋남이면 중심축·접합면을 0.0mm로 맞춘다.
+    const fine = this.microAlignSnap(st.items, { skipKeys: st.contact });
+    if (fine) {
+      this.rebuild();
+      const kind = fine.kind === 'axis' ? '중심축' : '접합면';
+      this.lastMove = `드래그 이동 · 🧲 ${fine.port.label} ${kind} 맞춤`;
+      this.toast(`🧲 ${fine.port.label} ${kind}에 맞췄어요 · 0.0mm`, {
         action: '되돌리기', onAction: () => this.undo(),
       });
       return;
@@ -6769,6 +7009,7 @@ class App {
     this.clearLinkPreview();
     this.pushUndo(this.diag45 ? '🔗 45° 잇기' : '🔗 잇기');
     let lastPipe = null;
+    const addedSpecs = [];
     if (r.runs && r.runs.length) {
       r.runs.forEach((seg) => {
         const pipe = makePipe({
@@ -6776,26 +7017,32 @@ class App {
           points: [{ ...seg[0] }, { ...seg[1] }], ...ink,
         });
         this.state.pipes.push(pipe);
+        addedSpecs.push(pipe);
         lastPipe = pipe;
       });
       // 꺾임에 엘보를 세운다 — 45° 꺾임은 45° 엘보, 90°는 엘보 (v123 — 색도 같이 이어받는다)
       (r.elbows || []).forEach((eb) => {
         const seq = this.state.equipment.filter((q) => q.type === eb.type).length + 1;
-        this.state.equipment.push(makeEquipment(eb.type, {
+        const el = makeEquipment(eb.type, {
           name: `${EQUIP_TYPES[eb.type].short}-${100 + seq} ${EQUIP_TYPES[eb.type].label}`,
           x: eb.at.x, y: eb.at.y, z: eb.at.z, bore: eb.bore,
           inDir: eb.inDir, outDir: eb.outDir,
           rot: this.rotForDir({ x: eb.outDir[0], y: eb.outDir[1], z: eb.outDir[2] }, this.cmdRot),
           ...ink,
-        }));
+        });
+        this.state.equipment.push(el);
+        addedSpecs.push(el);
       });
     } else {
       const pipe = makePipe({
         name: this.nextPipeName(), bore, material: this.cmdMaterial, conn: this.cmdConn, points: path, ...ink,
       });
       this.state.pipes.push(pipe);
+      addedSpecs.push(pipe);
       lastPipe = pipe;
     }
+    // v136 — 잇기로 놓은 배관·엘보가 기존 접합면·중심축에 1~15mm 미세 어긋났으면 0.0mm로 맞춘다.
+    if (this.magnetSnap) addedSpecs.forEach((sp) => this.microAlignSnap([sp], {}));
     if (lastPipe) this.lastAdded = { kind: 'pipe', id: lastPipe.id };
     this.selection = null;
     // 커서·방향을 대상 접속구로 넘긴다 — 바로 이어서 그린다.
@@ -7357,7 +7604,9 @@ class App {
             title="켜면 3D 바닥을 손가락으로 끌어 옮깁니다">✋ 드래그 이동</button>
           <button class="noz-chip${this.magnetSnap ? ' on' : ''}" data-act="magnet"
             aria-pressed="${this.magnetSnap ? 'true' : 'false'}"
-            title="옮긴 배관 끝이 엘보·밸브·티·노즐 면 15cm 안에 오면 0.000m로 딱 붙입니다">🧲 자석</button>
+            title="옮긴 배관·부속의 접합면이 60mm 안에 오면 0.0mm로 붙이고, 15mm 안 미세 어긋남은 중심축을 자동으로 맞춥니다">🧲 자석</button>
+          <button class="noz-chip" data-act="alignsnap"
+            title="고른 배관·부속을 60mm 안에서 가장 가까운 접합면·중심축에 0.0mm로 바로 맞춥니다">🧲 맞춤</button>
         </div>
         <p class="hint mv-readout">${lead} · 보폭 <b>${cur}mm</b>${this.lastMove ? ` · 지난 이동 ${this.lastMove}` : ''}</p>`;
   }
@@ -8862,6 +9111,8 @@ class App {
     this.pushUndo(t.label + ' 추가');
     if (GAUGE_TYPES.has(spec.type)) attachGaugeToPipe(this.state.pipes, spec);
     this.state.equipment.push(spec);
+    // v136 — 놓은 자리가 기존 접합면·중심축에 1~15mm 미세하게 어긋났으면 0.0mm로 맞춘다.
+    if (this.magnetSnap) this.microAlignSnap([spec], {});
     this.lastAdded = { kind: 'equipment', id: spec.id };
     this.selection = { kind: 'equipment', id: spec.id };
     this.rebuild();
@@ -9500,6 +9751,11 @@ class App {
     if (spec.type === 'yvalve') this.autoStrainerFlow(spec, { x: cur.x, y: cur.y, z: cur.z });
     this.pushUndo(t.label + ' 이어 붙이기');
     this.state.equipment.push(spec);
+    // v136 — 접합면에 1~15mm 미세하게 어긋나 앉았으면 0.0mm로 맞춘다(맞춘 뒤 커서도 그 면 기준).
+    if (this.magnetSnap) {
+      const fine = this.microAlignSnap([spec], {});
+      if (fine) { cur.x = r3(cur.x + fine.delta.x); cur.y = Math.max(0, r3(cur.y + fine.delta.y)); cur.z = r3(cur.z + fine.delta.z); }
+    }
     this.lastAdded = { kind: 'equipment', id: spec.id };
     this.selection = { kind: 'equipment', id: spec.id };
     this.rebuild();
@@ -11071,6 +11327,11 @@ class App {
     // 엘보 접합면 ↔ 직관 끝을 **0mm** 로 마무리한다 (v86).
     //  어떤 경로로 그렸든(fitAuto ON/OFF·연속 꺾기·손 그리기·이어 그리기) 틈이나 파고듦을 남기지 않는다.
     this.repairJoints(pipes, equip);
+    // v136 — 새로 놓은 배관·부속이 기존 접합면·중심축에 1~15mm 미세하게 어긋났으면 0.0mm로 맞춘다.
+    if (this.magnetSnap) {
+      (pipes || []).forEach((p) => { if (p) this.microAlignSnap([p], {}); });
+      (equip || []).forEach((e) => { if (e) this.microAlignSnap([e], {}); });
+    }
     // 계기는 방금 그린 배관 외벽에 바로 붙인다(니쁠이 배관 중심을 향해 직각으로 꽂힘).
     equip.forEach((e) => {
       if (GAUGE_TYPES.has(e.type)) attachGaugeToPipe(this.state.pipes, e);
@@ -13047,7 +13308,7 @@ class App {
     const vw = window.innerWidth || 0;
     const clearWide = () => {
       ['left', 'right', 'maxWidth', 'width', 'transform', 'marginLeft', 'marginRight'].forEach((k) => { bar.style[k] = ''; });
-      ['left', 'right'].forEach((k) => { pad.style[k] = ''; });
+      ['left', 'right', 'maxWidth'].forEach((k) => { pad.style[k] = ''; });
     };
     if (vw <= 860) {
       clearWide();
@@ -13072,19 +13333,24 @@ class App {
     const pp = visBox($('#printPanel'));
     const l = dw ? Math.max(8, Math.round(dw.right + 10)) : 8;
     let r = pr ? Math.min(vw - 8, Math.round(pr.left - 10)) : vw - 8;
-    // 인쇄·컷 패널이 오른쪽에 떠 있으면 그 왼쪽까지 비운다(하단 보기 바가 패널 밑으로 들어가지 않게)
-    if (pp && pp.left > vw * 0.4) r = Math.min(r, Math.round(pp.left - 10));
-    r = Math.max(l + 160, r);
-    const avail = r - l;
+    // v136 — 인쇄·컷 패널이 오른쪽에 떠 있으면(접어 둔 한 줄이어도) 그 왼쪽까지만 쓴다.
+    //  예전에는 높이 40px 미만인 패널을 visBox 가 걸러, 펼친 패널이 하단 바 위까지 내려오면
+    //  바·조이스틱이 패널 안의 저장/인쇄 버튼을 가렸다. 이제 패널이 화면 오른쪽 절반에 있으면
+    //  높이와 무관하게 그 왼쪽 여백 10px 까지 비운다.
+    if (pp && pp.left > vw * 0.4) r = Math.min(r, Math.round(pp.left - 12));
+    // 왼쪽·오른쪽 패널 사이가 좁아도 바가 패널 위로 넘어가지 않게 — 남는 폭에 맞춘다(최소 120px).
+    r = Math.max(l + 120, Math.min(r, vw - 8));
+    const avail = Math.max(120, r - l);
     pad.style.left = `${l}px`;
     pad.style.right = `${Math.max(0, vw - r)}px`;
+    pad.style.maxWidth = `${avail}px`;
     // 두 패널 사이 빈 폭에서 가운데 정렬 — left/right 를 양쪽 다 묶고 margin auto + fit-content
     bar.style.left = `${l}px`;
     bar.style.right = `${Math.max(0, vw - r)}px`;
     bar.style.marginLeft = 'auto';
     bar.style.marginRight = 'auto';
     bar.style.width = 'fit-content';
-    bar.style.maxWidth = `${Math.min(720, Math.max(160, avail - 4))}px`;
+    bar.style.maxWidth = `${Math.min(720, Math.max(120, avail - 4))}px`;
     bar.style.transform = 'none';
   }
 
@@ -13524,6 +13790,8 @@ class App {
     this.setPrintMin(false);
     this.renderCutList();
     this.syncOverlayEntry();
+    // v136 — 오른쪽 인쇄 패널이 열리면 2D 하단 바(#twoBar·#twoPad)가 패널을 가리지 않게 다시 배치
+    requestAnimationFrame(() => { if (this.twoD && this.mode !== '3d') this.positionTwoPad(); });
   }
 
   closePrintPanel() {
@@ -13532,12 +13800,18 @@ class App {
     el.hidden = true;
     this.ppOpen = false;
     this.releaseOverlayEntry();
+    // v136 — 패널을 닫으면 2D 하단 바가 다시 빈 폭 전체를 쓴다
+    requestAnimationFrame(() => { if (this.twoD && this.mode !== '3d') this.positionTwoPad(); });
   }
 
   setPrintMin(on) {
     this.ppMin = !!on;
     const el = $('#printPanel');
     if (el) el.classList.toggle('min', this.ppMin);
+    // v136 — 패널 접기/펴기로 높이가 바뀌어도 2D 하단 바 자리를 다시 계산
+    if (this.twoD && this.mode !== '3d' && el && !el.hidden) {
+      requestAnimationFrame(() => this.positionTwoPad());
+    }
     const b = $('#ppMin');
     if (b) {
       b.textContent = this.ppMin ? '▴' : '▾';
@@ -15262,6 +15536,7 @@ class App {
         this.toast(`이동 보폭 ${mm}mm`);
       }
       else if (act === 'magnet') { this.setMagnetSnap(!this.magnetSnap); }
+      else if (act === 'alignsnap') { this.snapSelectedToNearest(); return; }
       else if (act === 'mvdrag') {
         this.moveDrag = !this.moveDrag;
         this.renderProps();

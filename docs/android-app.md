@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `42` · versionName `1.0.40`** (2026-12-17 · 확대·축소·화면 이동 개선 · 되돌리기 글자 · 하단 🗑️=선택 삭제) |
+| 최신 버전 | **versionCode `49` · versionName `1.0.47`** (2026-12-18 · 부속 자석 스냅 · 15mm 미세 중심 맞춤 · 🧲 맞춤 버튼 · 2D 10보기 치수·컷·패널·측면 단면 다듬기) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.40.apk` · `downloads/easypipe-v1.0.40.aab` |
+| 결과물 | `downloads/easypipe-v1.0.47.apk` · `downloads/easypipe-v1.0.47.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |

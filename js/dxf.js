@@ -9,10 +9,11 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody,
-} from './store.js?v=135';
+} from './store.js?v=136';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
+  MASK: 'MASK',           // v136 — 겹친 선을 가리는 배경색 판(단면 기호 펼침 뒤)
   PIPE: 'PIPE',           // 배관 외경 이중선
   PIPE_C: 'PIPE-CENTER',  // 배관 중심선
   FITTING: 'FITTING',     // 밸브·피팅·계기
@@ -577,6 +578,59 @@ function breakMark(sh, c, sel) {
 }
 
 /**
+ * v136 — 이 보기에서 깊이(화면 밖) 방향으로만 가는 배관 구간의 길이 치수.
+ *  정면(FRONT)에서 Z 방향·측면(SIDE)에서 X 방향·평면(TOP)에서 높이(Y) 방향 배관은 한 점으로 접혀
+ *  끊김 표시(또는 라이저 원)만 남는다. 그래서 정면에서 `500` 이, 측면에서 `1,000` 이 그 보기에서만
+ *  빠지고 다른 보기와 달리 치수가 일관되게 보이지 않았다(뮤즈 v135 재검증).
+ *  90° 방향을 바꾸지 않고 접힌 배관의 실제 3D 길이를 다른 치수와 같은 DIM 레이어 숫자로 적고,
+ *  깊이 축(X·Z·↑)을 작게 옆에 붙인다. 지시선으로 끊김 표시와 잇는다.
+ */
+function collapsedPipeDim(sh, occ, c, a3, b3, sel, opt) {
+  if (!a3 || !b3) return false;
+  const o = opt || {};
+  const L3 = Math.hypot(b3.x - a3.x, b3.y - a3.y, b3.z - a3.z);
+  const mm = Math.round(L3 * 1000);
+  if (!(mm >= 120)) return false;              // v132: 120mm 미만 스텁만 생략
+  const v = normView(o.view);
+  const axTxt = v === 'front' ? 'Z' : v === 'side' ? 'X' : '↑';
+  const txt = fmtInt(mm);
+  const h = T_DIM;
+  const tw = approxTextW(txt, h);
+  // 자리 후보 — 끊김 표시에서 가까운 곳부터, 멀리(펌프 상자 밖)까지. 겹치지 않는 첫 자리에 쓴다.
+  const spot = (dx, dy, al) => [c[0] + dx - (al === 'r' ? tw : 0), c[1] + dy];
+  const cands = [
+    [spot(0.12, -0.12, 'l'), 'l'], [spot(-0.12, -0.12, 'r'), 'r'],
+    [spot(0.12, 0.26, 'l'), 'l'], [spot(-0.12, 0.26, 'r'), 'r'],
+    [spot(0.12, -0.34, 'l'), 'l'], [spot(-0.12, -0.34, 'r'), 'r'],
+    [spot(0.35, -0.35, 'l'), 'l'], [spot(-0.35, -0.35, 'r'), 'r'],
+    [spot(0.60, -0.20, 'l'), 'l'], [spot(-0.60, -0.20, 'r'), 'r'],
+    [spot(0.60, 0.30, 'l'), 'l'], [spot(-0.60, 0.30, 'r'), 'r'],
+    [spot(0.90, -0.45, 'l'), 'l'], [spot(-0.90, -0.45, 'r'), 'r'],
+    [spot(0.42, -0.95, 'l'), 'l'], [spot(-0.42, -0.95, 'r'), 'r'],
+    [spot(0.42, 0.55, 'l'), 'l'], [spot(-0.42, 0.55, 'r'), 'r'],
+    [spot(1.20, -0.60, 'l'), 'l'], [spot(-1.20, -0.60, 'r'), 'r'],
+  ];
+  for (const [q, al] of cands) {
+    const box = textBox(q, `${txt} ${axTxt}`, h, { al });
+    if (occ.hit(box)) continue;
+    sh.t(LAYERS.DIM, q, txt, h, { al, sel });
+    // 깊이 축 글자 — 숫자 오른쪽에 작게
+    const q2 = [al === 'l' ? q[0] + tw + 0.025 : q[0] - tw - 0.025, q[1]];
+    sh.t(LAYERS.DIM, q2, axTxt, T_SMALL, { al: al === 'l' ? 'l' : 'r', sel });
+    occ.add(box);
+    // 끊김 표시 → 숫자 자리 짧은 지시선
+    const near = [Math.max(Math.min(c[0], q[0]), Math.min(c[0], q[0] + tw)), q[1] + h * 0.25];
+    sh.l(LAYERS.DIM, [c[0], c[1]], near, { thin: true, sel });
+    return true;
+  }
+  // 자리가 없어도 치수 숫자는 빠뜨리지 않는다
+  const q0 = cands[0][0], al0 = cands[0][1];
+  sh.t(LAYERS.DIM, q0, txt, h, { al: al0, sel });
+  sh.t(LAYERS.DIM, [q0[0] + tw + 0.025, q0[1]], axTxt, T_SMALL, { al: 'l', sel });
+  return true;
+}
+
+/**
  * 2D 평면 · 정면 · 측면 도면.
  * @param state  store.js 상태
  * @param opt    { dimAll:boolean, selId:string, view:'top'|'front'|'side' }
@@ -629,10 +683,20 @@ export function buildPlan(state, opt) {
     });
   });
 
+  // v136 — 정면·측면에서 깊이 방향으로 겹쳐 접히는 부속 단면 기호를 펼칠 자리
+  const secOff = sectionStackOffsets(eqs, view);
+  // 펼친 단면 기호 자리도 글자 금지 구역으로 — 치수 숫자가 기호 위에 얹히지 않게
+  secOff.forEach((so, id) => {
+    const e = eqs.find((q) => q && q.id === id);
+    if (!e) return;
+    const r = Math.max(0.03, odOf(e.bore1 || e.bore || '100A') / 2) * 1.55;
+    const cx = so.anchor[0] + so.dx, cy = so.anchor[1] + so.dy;
+    occ.add({ x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r, w: 2 * r, h: 2 * r });
+  });
   eqs.forEach((e) => {
     if (!e) return;
     const sel = e.id === o.selId;
-    if (isFittingType(e.type)) planFitting(sh, occ, e, sel, view, allSegs);
+    if (isFittingType(e.type)) planFitting(sh, occ, e, sel, view, allSegs, { secOff });
     else planBody(sh, occ, e, sel, view);
     sh.item({
       kind: 'equipment', id: e.id,
@@ -974,6 +1038,8 @@ function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets, fa
     } else {
       breakMark(sh, c, sel);
     }
+    // v136 — 접혀서 점으로 보이는 배관도 3D 길이 치수는 남긴다(모든 보기에서 구간 치수 일관).
+    collapsedPipeDim(sh, occ, c, pts3[0], pts3[pts3.length - 1], sel, { view });
     const d = outOfPlane(pts3[0], pts3[pts3.length - 1], view);
     // v104 — 글자로 도면을 덮지 않는다: 라이저는 원 표시만, 깊이 거리는 표시하지 않는다
     if (sel && d && tag) putText(sh, occ, LAYERS.TEXT, [c[0] + r + 0.08, c[1] - 0.05], tag, T_SMALL, { sel });
@@ -999,8 +1065,11 @@ function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets, fa
       sh.c(layerW, c, r, { sel });
       sh.l(layerW, [c[0] - r * 1.6, c[1]], [c[0] + r * 1.6, c[1]], { thin: true, sel });
       sh.l(layerW, [c[0], c[1] - r * 1.6], [c[0], c[1] + r * 1.6], { thin: true, sel });
+      collapsedPipeDim(sh, occ, c, pts3[i], pts3[i + 1], sel, { view });   // v136 — 라이저 높이 치수
     } else {
+      if (Math.abs(pts3[i + 1].z - pts3[i].z) + Math.abs(pts3[i + 1].x - pts3[i].x) < 0.05) continue;
       breakMark(sh, c, sel);
+      collapsedPipeDim(sh, occ, c, pts3[i], pts3[i + 1], sel, { view });   // v136 — 깊이 구간 길이 치수
     }
   }
 
@@ -1645,6 +1714,42 @@ function drawNozzle2D(sh, e, n, view, sel) {
   else if (al > 0.05) sh.l(LAYERS.EQUIP, [tip[0] - (ax[0] / al) * 0.12, tip[1] - (ax[1] / al) * 0.12], tip, { thin: true, sel });
 }
 
+// ── v136 깊이 방향 부속 단면 기호 펼침 ──────────────────────────────────────
+// 측면·정면에서 유로가 깊이 방향이면 여러 밸브·스트레이너·플랜지가 한 점에 접혀
+// 단면 기호가 서로(그리고 펌프 같은 장비 원과) 겹쳐 읽기 어렵다(뮤즈 v135 재검증).
+// 같은 자리(5cm 안)에 2개 이상 겹친 부속은 깊이 순서대로 왼쪽으로 나란히 펼치고,
+// 각 기호에서 실제 배관 축(anchor)까지 얇은 점선 지시선을 긋는다.
+function sectionStackOffsets(eqs, view) {
+  const v = normView(view);
+  const items = [];
+  (eqs || []).forEach((e) => {
+    if (!e || !isFittingType(e.type)) return;
+    if (INSTR_FAM.has(e.type) || e.type === 'elbow' || e.type === 'elbow45' || e.type === 'tee' || e.type === 'support' || e.type === 'cap') return;
+    let k = 1;
+    try { k = fittingProjK(e, v); } catch (err) { k = 1; }
+    if (!(k < 0.35)) return;
+    const c = projectPoint(e, v);
+    const dep = v === 'front' ? (Number(e.z) || 0) : v === 'side' ? (Number(e.x) || 0) : (Number(e.y) || 0);
+    items.push({ e, c, dep });
+  });
+  const out = new Map();
+  const groups = [];
+  items.forEach((it) => {
+    const g = groups.find((G) => Math.hypot(G[0].c[0] - it.c[0], G[0].c[1] - it.c[1]) < 0.05);
+    if (g) g.push(it); else groups.push([it]);
+  });
+  groups.forEach((g) => {
+    if (g.length < 2) return;
+    g.sort((a, b) => a.dep - b.dep);        // 깊이 먼 것부터 왼쪽으로
+    const rMax = Math.max(...g.map((it) => odOf(it.e.bore1 || it.e.bore || '100A') / 2));
+    const step = Math.max(0.17, rMax * 2.6);
+    g.forEach((it, i) => {
+      out.set(it.e.id, { dx: -(i + 0.45) * step, dy: 0, step, idx: i, n: g.length, anchor: it.c });
+    });
+  });
+  return out;
+}
+
 // ── v134 깊이 방향 부속의 단면 기호 ────────────────────────────────────────
 //  측면(또는 정면에서 깊이 방향) 부속은 배관 단면 원으로 그린다. 예전에는 밸브·Y스트레이너·
 //  플랜지가 모두 **금색 동심원 하나**로 겹쳐 구분되지 않았다(뮤즈 v133 재검증).
@@ -1658,6 +1763,27 @@ function drawSectionFitting(sh, e, c, rr, sel, opt) {
   const t = e.type;
   const r = Math.max(0.02, rr);
   const L = (a, b, op) => sh.l(lay, a, b, Object.assign({ sel }, op || {}));
+  // ① v136 — 다른 기호·장비 원 위에 왔을 때도 읽히게, 기호 뒤를 배경색 원으로 덮고(가리기)
+  //    펼쳐진 기호면 실제 배관 축(anchor)까지 얇은 점선 지시선을 긋는다.
+  if (o.anchor) {
+    const an = o.anchor;
+    const dxa = an[0] - c[0], dya = an[1] - c[1];
+    const La = Math.hypot(dxa, dya) || 1;
+    const ux = dxa / La, uy = dya / La;
+    const sx = c[0] + ux * r * 1.35, sy = c[1] + uy * r * 1.35;
+    sh.l(LAYERS.FITTING, [sx, sy], an, { sel, thin: true, dash: [0.035, 0.03] });
+    sh.c(LAYERS.FITTING, an, 0.013, { sel, thin: true });
+  }
+  if (o.mask !== false) {
+    const mp = [];
+    const k = 22;
+    const mr = r * 1.55;
+    for (let i = 0; i < k; i += 1) {
+      const a = (i / k) * Math.PI * 2;
+      mp.push([c[0] + Math.cos(a) * mr, c[1] + Math.sin(a) * mr]);
+    }
+    sh.f(LAYERS.MASK, mp, {});
+  }
   // ① 외곽 원 — 배관 외경 단면
   sh.c(lay, c, r, { sel, thick: o.thick == null ? 1 : o.thick });
   if (t === 'valve') {
@@ -2054,7 +2180,9 @@ function planFitting(sh, occ, e, sel, view, segs2d, opt) {
   // v134: 유로가 이 보기에서 깊이 방향이면 종류별 힌트가 있는 단면 기호(drawSectionFitting)로 —
   //  측면에서 게이트밸브(스템·핸들바)와 Y스트레이너(Y자 드레인 다리)가 구분된다.
   if (fittingProjK(e, v) < 0.35 && !INSTR_FAM.has(t) && t !== 'elbow' && t !== 'elbow45' && t !== 'tee') {
-    drawSectionFitting(sh, e, c, Math.max(0.03, od / 2), sel);
+    const so = o.secOff && o.secOff.get(e.id);
+    const cc = so ? [c[0] + so.dx, c[1] + so.dy] : c;
+    drawSectionFitting(sh, e, cc, Math.max(0.03, od / 2), sel, so ? { anchor: c, stack: so } : undefined);
     return;
   }
   // 심볼이 유로 축으로 뻗는 반길이 — 접합면(±w/2)보다 짧으면 그 틈을 선으로 잇는다.
@@ -2434,6 +2562,9 @@ export function buildPid(state, opt) {
       const c0 = ln.pts[0];
       if (view === 'top') sh.c(LAYERS.PIPE, c0, PID_LINE, { thin: true, sel });
       else breakMark(sh, c0, sel);
+      // v136 — 접힌 배관도 3D 길이 치수를 남긴다(정면의 500·측면의 1,000 누락 방지).
+      const q3 = ln.q3 || [];
+      if (q3.length >= 2) collapsedPipeDim(sh, occ, c0, q3[0], q3[q3.length - 1], sel, { view });
       sh.item({ kind: 'pipe', id: ln.pipe.id, pts: [c0] });
       return;
     }
@@ -2505,12 +2636,21 @@ export function buildPid(state, opt) {
   const tagSeq = new Map();
   const tagList = [];
   const tagHook = (t) => { tagList.push(t); };
+  // v136 — 겹쳐 접히는 깊이 방향 부속 단면 기호 펼침
+  const secOff = sectionStackOffsets(eqs, view);
+  secOff.forEach((so, id) => {
+    const e = eqs.find((q) => q && q.id === id);
+    if (!e) return;
+    const r = Math.max(0.032, Math.min(0.07, odOf(e.bore1 || e.bore || '100A') / 2)) * 1.55;
+    const cx = so.anchor[0] + so.dx * 1.15, cy = so.anchor[1] + so.dy;
+    occ.add({ x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r, w: 2 * r, h: 2 * r });
+  });
   eqs.forEach((e) => {
     if (!e) return;
     const sel = e.id === o.selId;
     const primStart = sh.prims.length;
     if (isFittingType(e.type)) {
-      pidFittingSym(sh, occ, e, sel, segs2d, view, pipeEnds, joins.done);
+      pidFittingSym(sh, occ, e, sel, segs2d, view, pipeEnds, joins.done, secOff);
     } else {
       let tag = '';
       if (e.type !== 'support') {
@@ -2896,7 +3036,7 @@ function pidBodySym(sh, occ, e, sel, view, tag, usedFn, tagHook) {
  * 부속 기호 — 밸브·레듀샤·플랜지·계기는 배관 위 제자리에 표준 심볼만.
  * 엘보·티는 꺾임·분기 그 자체이므로 접합면까지 단선을 이어 주고 심볼은 더 그리지 않는다.
  */
-function pidFittingSym(sh, occ, e, sel, segs2d, view, pipeEnds, joined) {
+function pidFittingSym(sh, occ, e, sel, segs2d, view, pipeEnds, joined, secOff) {
   const v = normView(view);
   const t = e.type;
   if (t === 'elbow' || t === 'elbow45' || t === 'tee' || t === 'support') {
@@ -2928,7 +3068,7 @@ function pidFittingSym(sh, occ, e, sel, segs2d, view, pipeEnds, joined) {
     return;
   }
   // 밸브·레듀샤·플랜지·니쁠·계기 — P&ID 표준 기호(블로그 배관·P&ID 표) + 접합면까지 틈 메우기
-  pidFittingStd(sh, e, sel, v, segs2d, pipeEnds);
+  pidFittingStd(sh, e, sel, v, segs2d, pipeEnds, secOff);
 }
 
 // ── P&ID 표준 부속 기호 (v1.0.21) ───────────────────────────────────────────
@@ -2937,7 +3077,7 @@ function pidFittingSym(sh, occ, e, sel, segs2d, view, pipeEnds, joined) {
 //   · 게이트 ▷|◁ · 볼 ▷○◁ · 체크 ▷◀(한쪽 채움) · 버터플라이 |●| · Y 스트레이너 = 보우타이 + Y가지
 //   · 플랜지 || · 니쁠·유니온 | | | · 캡 ⊐ · 계기 ○ + PI/TI/FI
 // 2D 평면·정면·측면의 도형(planFitting)은 v108 그대로 두고 **P&ID에서만** 이 기호를 쓴다.
-function pidFittingStd(sh, e, sel, view, segs2d, pipeEnds) {
+function pidFittingStd(sh, e, sel, view, segs2d, pipeEnds, secOff) {
   const v = view;
   const t = e.type;
   let A = fittingAxis2D(e, v);
@@ -2981,7 +3121,10 @@ function pidFittingStd(sh, e, sel, view, segs2d, pipeEnds) {
   // v134: 깊이 방향 부속은 2D와 같은 단면 기호(drawSectionFitting)로 — 게이트밸브 스템·핸들바,
   //  Y스트레이너 Y자 다리 힌트로 구분(측면 P&ID).
   if (fittingProjK(e, v) < 0.35 && !INSTR_FAM.has(t) && t !== 'tee') {
-    drawSectionFitting(sh, e, c, Math.max(0.032, Math.min(0.07, od / 2)), sel, { thick: 1 });
+    const so = secOff && secOff.get(e.id);
+    const cc = so ? [c[0] + so.dx * 1.15, c[1] + so.dy] : c;
+    drawSectionFitting(sh, e, cc, Math.max(0.032, Math.min(0.07, od / 2)), sel,
+      so ? { thick: 1, anchor: c, stack: so } : { thick: 1 });
     return;
   }
 
@@ -3190,6 +3333,8 @@ function sanitizeDxfText(s) {
  * @param meta  { title }
  */
 export function toDXF(prims, meta) {
+  // v136 — 가리기 판(MASK)은 화면·인쇄 전용 장식이라 DXF 도형에서는 뺀다.
+  prims = (prims || []).filter((p) => p && p.layer !== LAYERS.MASK);
   const out = [];
   const g = (code, val) => { out.push(String(code)); out.push(String(val)); };
   const mm = (v) => v * 1000;
