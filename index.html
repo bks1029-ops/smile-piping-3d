@@ -8,7 +8,7 @@
 <meta name="description" content="이지배관 — 현장 사진·도면으로 장비 위치와 배관 루트를 3D로 잡고 Fusion 360으로 넘기는 배관 레이아웃 앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-<link rel="stylesheet" href="./css/style.css?v=137">
+<link rel="stylesheet" href="./css/style.css?v=138">
 <!-- 인쇄 용지 방향은 인쇄 시점에 이 한 줄을 바꿔 정한다(v83) — @page는 클래스로 못 바꾼다. -->
 <style id="printPageStyle">@media print { @page { size: A4 landscape; margin: 12mm 13mm; } }</style>
 <script type="importmap">
@@ -25,7 +25,7 @@
         <span>3D 배관 레이아웃</span>
       </div>
       <!-- v134 — 작은 버전 표기: 실사용 중 브라우저 캐시(구버전) 여부를 바로 확인한다 -->
-      <span class="app-ver" id="appVer" title="이지배관 웹 v137 · 앱 v1.0.48">v137</span>
+      <span class="app-ver" id="appVer" title="이지배관 웹 v138 · 앱 v1.0.49">v138</span>
     </div>
 
     <!-- 보기 바 — 넓은 화면은 가로 한 줄, 모바일은 '등각 ▲' 1개로 접혀 있다가 누르면 위로 펼쳐진다 -->
@@ -39,6 +39,10 @@
       <!-- 손 그리기 — 켜면 한 손가락 드래그가 카메라 회전 대신 배관 그리기가 된다 (두 손가락은 확대·이동) -->
       <button class="vbtn hand" id="btnHand" type="button" aria-pressed="false"
               title="손 그리기 — 화면을 끌어 배관을 그립니다. 켜면 한 손가락 드래그가 그리기, 두 손가락은 확대·이동">✏️<span class="hand-txt"> 손 그리기</span></button>
+      <!-- 📐 CAD 뷰 (v138) — AutoCAD Plant 3D처럼 밝은 도면 바탕 + 검은 외곽선 + 부속 디테일로 본다.
+           다시 누르면 기존 다크 3D 화면으로 즉시 되돌린다(설정은 기기에 기억). -->
+      <button class="vbtn cad" id="btnCadView" type="button" aria-pressed="false"
+              title="CAD 뷰 — 밝은 도면 바탕 · 외곽선 · 부속 디테일(볼트·타이로드·눈금)로 보기">📐<span class="cad-txt"> CAD 뷰</span></button>
     </div>
 
     <div class="top-actions">
@@ -505,6 +509,6 @@
 
 <!-- AI 사진 첨부 입력은 AI 분석 창 안에서 만든다(#aiPhotos, multiple) -->
 
-<script type="module" src="./js/main.js?v=137"></script>
+<script type="module" src="./js/main.js?v=138"></script>
 </body>
 </html>

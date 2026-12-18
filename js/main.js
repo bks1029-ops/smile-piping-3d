@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=137';
-import { buildScene } from './builders.js?v=137';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=137';
-import { buildOBJ } from './obj.js?v=137';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=137';
-import { parseCommand, CMD_HELP } from './cmd.js?v=137';
-import { buildDimItems } from './dims.js?v=137';
-import { buildAiImageParts } from './zoom.js?v=137';
-import { TwoD } from './twod.js?v=137';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=137';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=137';
+} from './store.js?v=138';
+import { buildScene, setCadDetail } from './builders.js?v=138';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=138';
+import { buildOBJ } from './obj.js?v=138';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=138';
+import { parseCommand, CMD_HELP } from './cmd.js?v=138';
+import { buildDimItems } from './dims.js?v=138';
+import { buildAiImageParts } from './zoom.js?v=138';
+import { TwoD } from './twod.js?v=138';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=138';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=138';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=137';
+import { gateOutput } from './monetize.js?v=138';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -142,7 +142,7 @@ const PAINT_INHERIT_TYPES = new Set([
   'elbow', 'elbow45', 'tee', 'reducer', 'flange', 'cap', 'nipple', 'union', 'bellows',
   'valve', 'ball', 'check', 'safety_valve',
 ]);
-const ON_FLOOR_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'mpump', 'tank', 'stank', 'rtank', 'panel', 'support']);
+const ON_FLOOR_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'mpump', 'tank', 'stank', 'rtank', 'panel', 'support', 'rack']);
 // 새로 놓을 때 카메라가 다가갈 '큰 장비' — 빈 그리드에 놓으면 점처럼 작아 보이는 것들(v92).
 const BIG_EQUIP_TYPES = new Set(['header', 'hx', 'pump', 'vpump', 'mpump', 'tank', 'stank', 'rtank', 'panel']);
 
@@ -582,6 +582,8 @@ class App {
     this.clipboard = null;
     this.padOpen = false;
     this.viewbarOpen = false;   // 모바일 보기 바 펼침 상태(기본은 '등각' 1개로 접힘)
+    // 📐 CAD 보기 모드 (v138) — 밝은 도면 바탕 + 외곽선 + 부속 디테일. 끄면 기존 다크 3D 그대로.
+    this.cadView = false;
     // 방향 기준: 'me' = 지금 보는 화면 기준(기본), 'plan' = 도면 축 기준
     this.dirFrame = 'me';
     this.lastDirV = null;   // 직전에 그린 구간의 진행 방향(단위 벡터) — 명령을 건너 이어서 꺾임을 본다
@@ -638,6 +640,7 @@ class App {
     this.setupDraft();
     this.setupCmdCursor();
     this.setupDims();
+    this.setupCadView();
     this.setupMemos();
     this.setupHand();
     this.setupHandDim();
@@ -824,6 +827,13 @@ class App {
     const rim = new THREE.DirectionalLight(0xffd9a0, 0.3);
     rim.position.set(2, 8, 16);
     this.scene.add(rim);
+    // v138 — 조명 손잡이를 들고 있는다(CAD 보기 모드에서 밝은 바탕용으로 잠시 바꿔 끼운다)
+    this.sceneLights = {
+      hemi: this.scene.children.find((o) => o.isHemisphereLight),
+      key, fill, rim,
+    };
+    this.ambLight = new THREE.AmbientLight(0xffffff, 0);
+    this.scene.add(this.ambLight);
 
     // 바닥 (1m 격자 · 5m 강조선을 텍스처로 그려 거리에서 자연스럽게 사라지게)
     // 인쇄용 흰 배경(v81)에서는 같은 격자를 밝은 회색으로 그린 텍스처로 잠깐 바꿔 끼운다.
@@ -877,6 +887,102 @@ class App {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     return tex;
+  }
+
+  // ── 📐 CAD 보기 모드 (v138) ─────────────────────────────────────────────
+  // AutoCAD Plant 3D 화면처럼 밝은 도면 바탕 + 검은 외곽선 + 부속 디테일(볼트·타이로드·눈금)로 본다.
+  // 상단 보기 바 [📐 CAD 뷰] 로 언제든 기존 다크 3D 화면과 즉시 전환(설정은 localStorage에 기억).
+  setupCadView() {
+    let saved = null;
+    try { saved = localStorage.getItem('smilePiping3D.cadView'); } catch (e) { /* ignore */ }
+    this.cadView = saved === 'on';
+    this.gridTexDark = this.groundMat.map;
+    // 밝은 바탕에 어울리는 연한 회색 격자(1m · 5m 강조선)
+    this.gridTexLight = this.makeGridTexture({ back: '#f4f6f9', line: '#d7dde4', strong: '#b8c2cc' });
+    this._cadEdgeGeoCache = new Map();
+    this._cadEdgeMat = new THREE.LineBasicMaterial({ color: 0x111820, transparent: true, opacity: 1.0 });
+    const btn = $('#btnCadView');
+    if (btn) btn.addEventListener('click', () => this.setCadView(!this.cadView));
+    this.applyCadView();
+  }
+
+  // CAD 보기 모드 켜기/끄기 — 저장하고 장면을 다시 그린다(디테일 메시·외곽선 유무가 달라진다).
+  setCadView(on) {
+    this.cadView = !!on;
+    try { localStorage.setItem('smilePiping3D.cadView', this.cadView ? 'on' : 'off'); } catch (e) { /* ignore */ }
+    this.applyCadView();
+    this.refreshScene();
+    this.toast(this.cadView
+      ? '📐 CAD 뷰 켜짐 — 밝은 도면 바탕 · 외곽선 · 부속 디테일'
+      : '🌙 기본 3D 뷰로 되돌림 (다크)');
+  }
+
+  // 색·조명·버튼 표시를 CAD/다크 모드에 맞춘다. 끄면 처음 값 그대로 되돌린다.
+  applyCadView() {
+    const on = !!this.cadView;
+    document.body.classList.toggle('cad-view', on);
+    const btn = $('#btnCadView');
+    if (btn) {
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.title = on
+        ? 'CAD 뷰 켜짐 — 누르면 기존 다크 3D 화면으로 되돌립니다'
+        : 'CAD 뷰 — 밝은 도면 바탕 · 외곽선 · 부속 디테일(볼트·타이로드·눈금)로 보기';
+    }
+    if (this.scene) {
+      this.scene.background = new THREE.Color(on ? 0xf4f6f9 : 0x0d1014);
+      this.scene.fog = new THREE.Fog(on ? 0xf4f6f9 : 0x0d1014, on ? 90 : 70, on ? 200 : 140);
+    }
+    if (this.groundMat) {
+      this.groundMat.map = on ? this.gridTexLight : this.gridTexDark;
+      this.groundMat.needsUpdate = true;
+    }
+    const L = this.sceneLights;
+    if (L) {
+      if (L.hemi) {
+        L.hemi.intensity = on ? 1.15 : 0.55;
+        L.hemi.color.set(on ? 0xffffff : 0xbcd4ff);
+        L.hemi.groundColor.set(on ? 0xe6ebf0 : 0x2a3038);
+      }
+      if (L.key) L.key.intensity = on ? 1.55 : 2.2;
+      if (L.fill) L.fill.intensity = on ? 0.5 : 0.6;
+      if (L.rim) L.rim.intensity = on ? 0.22 : 0.3;
+    }
+    if (this.ambLight) this.ambLight.intensity = on ? 0.5 : 0;
+    if (this.renderer) this.renderer.toneMappingExposure = on ? 1.0 : 1.05;
+    // 부속 디테일 스위치 — 다음 buildScene 부터 디테일 메시를 넣거나(켬) 빼거나(끔) 한다.
+    setCadDetail(on);
+  }
+
+  // 장면 루트의 모든 메시에 가는 검은 외곽선(EdgesGeometry · 임계각 32°)을 입힌다.
+  //  · 지오메트리는 공유 캐시(G)라 같음 → EdgesGeometry 도 지오메트리 uuid 별로 한 번만 계산한다.
+  //  · InstancedMesh(플랜지 볼트)는 작은 부품이라 건너뛴다. 레이캐스트(선택 픽)에는 잡히지 않게 한다.
+  addCadEdges(root) {
+    if (!root) return 0;
+    const cache = this._cadEdgeGeoCache || (this._cadEdgeGeoCache = new Map());
+    const mat = this._cadEdgeMat || (this._cadEdgeMat = new THREE.LineBasicMaterial({ color: 0x111820, transparent: true, opacity: 1.0 }));
+    const meshes = [];
+    root.traverse((o) => {
+      if (o.isMesh && !o.isInstancedMesh && o.geometry) meshes.push(o);
+    });
+    let added = 0;
+    meshes.forEach((m) => {
+      const geo = m.geometry;
+      let eg = cache.get(geo.uuid);
+      if (eg === undefined) {
+        try { eg = new THREE.EdgesGeometry(geo, 32); } catch (e) { eg = null; }
+        cache.set(geo.uuid, eg);
+      }
+      if (!eg || !eg.attributes || !eg.attributes.position || eg.attributes.position.count === 0) return;
+      const ln = new THREE.LineSegments(eg, mat);
+      ln.userData.cadEdge = true;
+      ln.raycast = () => {};
+      ln.castShadow = false;
+      ln.receiveShadow = false;
+      m.add(ln);
+      added += 1;
+    });
+    return added;
   }
 
   makeLabel(text, color) {
@@ -2381,6 +2487,18 @@ class App {
     if (this.root) this.scene.remove(this.root);
     this.root = buildScene(this.state);
     this.scene.add(this.root);
+    // v138 — CAD 보기 모드: 외곽선(EdgesGeometry)을 입히고 금속 반사(환경맵)를 줄여 매트하고 선명하게.
+    // 끄면(다크) 반사를 원래값(1.0)으로 되돌리고 외곽선 없이 예전 그대로 둔다.
+    if (this.cadView) {
+      this.root.traverse((o) => {
+        if (o.isMesh && o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 0.55;
+      });
+      this.addCadEdges(this.root);
+    } else {
+      this.root.traverse((o) => {
+        if (o.isMesh && o.material && 'envMapIntensity' in o.material) o.material.envMapIntensity = 1.0;
+      });
+    }
     this._pickBoxes = null;      // v115 — 회전 중심 붙임용 경계 상자 캐시 무효
     this.applyFocusView();       // v121 — 집중 보기(숨김) 상태를 새 장면에 반영
     this.applyPlan();
@@ -15212,7 +15330,7 @@ class App {
     const icons = {
       header: '▬', hx: '▭', pump: '◉', vpump: '⊕', tank: '▮', stank: '▯', rtank: '▣', panel: '▤',
       valve: '✳', bfly: '⊗', yvalve: '⊘', ball: '⊙', check: '◑', safety_valve: '⌂',
-      bellows: '≡', elbow: '⌐', tee: '┳', reducer: '◁', flange: '◎', support: '⊥', gauge: '◐', thermometer: '🌡',
+      bellows: '≡', elbow: '⌐', tee: '┳', reducer: '◁', flange: '◎', support: '⊥', rack: '⌸', gauge: '◐', thermometer: '🌡',
       nipple: '⬡', elbow45: '◜', cap: '◕', union: '⋈', flow: '⏲',
     };
     EQUIP_CATEGORIES.forEach((cat) => {

@@ -159,6 +159,7 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
   · "union" 유니온·소켓·커플링
   · "flange" 플랜지(볼트링)
   · "support" 파이프 서포트(지지대·새들·U볼트)
+  · "rack" H볌 파이프 랙(기둥 H볌 2 + 가로대 H볌 1 + U볼트 클램프 2조 — 바닥에 세우는 배관 가대)
   · "gauge" 압력계(PG — 니쁠+엘보로 세워 다이얼을 세운다)
   · "thermometer" 온도계(TG — 외벽에 직각 스템 + 원형 다이얼)
   · "flow" 유량계(플로우미터, 플랜지 바디 + 상부 트랜스미터 헤드)
@@ -182,7 +183,7 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
   valve 0.34×0.58×0.3 · bfly 0.34×0.46×0.32 · yvalve 0.36×0.5×0.34 · ball 0.26×0.34×0.24 · check 0.24×0.26×0.22 ·
   safety_valve 0.22×0.52×0.22 · bellows 0.23×0.21×0.21(100A) · elbow 0.3×0.3×0.22 · elbow45 0.14×0.16×0.11 ·
   tee 0.34×0.26×0.22 · reducer 0.32×0.22×0.22 · nipple 0.146×0.1×0.1 · cap 0.148×0.11×0.11 · union 0.206×0.1×0.1 ·
-  flange 0.06×0.26×0.26 · support 0.5×0.85×0.4 · gauge 0.2×0.34×0.16 · thermometer 0.16×0.3×0.14 · flow 0.24×0.44×0.24
+  flange 0.06×0.26×0.26 · support 0.5×0.85×0.4 · rack 2.4×1.6×0.9 · gauge 0.2×0.34×0.16 · thermometer 0.16×0.3×0.14 · flow 0.24×0.44×0.24
 - tee·reducer는 관경을 알면 bore1(주배관·1차) / bore2(분기·2차)에 "100A" 형식으로 넣어라 (예: 레듀샤 100A→50A). 모르면 빼도 된다.
 - conn: 배관과 만나는 접합 방식. "none"(선택안함·기본값 — 배관 끝에 아무 판도 그리지 않는 매끈한 맞대기 용접) 또는 "flange"(플랜지·볼트 원판) 또는 "forged"(단조형·소켓웰드·나사식, 플랜지 없이 소켓 보스만).
   플랜지는 사용자가 직접 놓는 플랜지 부속만 그리므로, 사진에서 플랜지 볼트 원판이 뚜렷하게 보일 때만 "flange", 소켓·나사 조임부로 이어지면 "forged", 확실하지 않으면 넣지 않는다(기본 선택안함).
@@ -476,7 +477,7 @@ const COMMAND_PROMPT = `너는 배관 3D 앱의 명령 변환기다.
 header(스팀·배관 헤더·매니폴드), hx, pump(펌프 — pumpType으로 모양 선택), vpump, mpump(입형 다단 부스터), tank, stank, rtank, panel, valve(게이트밸브), bfly(버터플라이),
 yvalve(경사형·스트레이너), ball(볼밸브), check(체크밸브), safety_valve(안전·감압밸브), bellows(플렉시블 조인트·신축관),
 elbow(90도 엘보), elbow45(45도 엘보), tee(티), reducer(레듀샤), nipple(니쁠), cap(캡·마개), union(유니온·소켓),
-flange(플랜지), support(서포트), gauge(압력계), thermometer(온도계), flow(유량계)
+flange(플랜지), support(서포트), rack(H볌 파이프 랙·가대), gauge(압력계), thermometer(온도계), flow(유량계)
 
 [규칙]
 - 길이 단위는 mm. "1미터"=1000, "50미리"는 관경 50A다.

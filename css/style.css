@@ -132,6 +132,14 @@ html, body {
   background: linear-gradient(180deg, #4ce4a4, #1fa97a);
   box-shadow: 0 3px 10px rgba(31, 169, 122, 0.35);
 }
+/* 📐 CAD 뷰 토글 (v138) — 켜지면 밝은 도면 톤(파랑)으로 켜진 상태를 보여 준다 */
+.vbtn.cad { color: var(--dim); white-space: nowrap; }
+.vbtn.cad.active {
+  color: #04253d;
+  font-weight: 700;
+  background: linear-gradient(180deg, #7fd3ff, #38a6e6);
+  box-shadow: 0 3px 10px rgba(56, 166, 230, 0.38);
+}
 
 .top-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 
@@ -1419,6 +1427,8 @@ body.tutorial-on #toastHost { top: 192px; }
   .dim-label { font-size: 9.5px; padding: 1px 4px; border-radius: 5px; }
   /* 손 그리기 토글은 보기 바를 접어도 항상 보인다 — 오른쪽 '등각' 바로 위에 쌓인다 */
   .viewbar:not(.open) > #btnHand { display: block; }
+  /* 📐 CAD 뷰 토글도 접힌 보기 바에서 항상 보인다 */
+  .viewbar:not(.open) > #btnCadView { display: block; }
   #btnHand { padding: 7px 10px; }
   .hand-badge {
     top: 8px;
@@ -2510,6 +2520,65 @@ body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
 
 /* 2D에서는 3D 시점 버튼(등각·위에서·정면·리셋·손그리기)을 감춘다 — 2D 도구 바가 그 자리를 맡는다 */
 body.mode-2d #topbar .viewbar { display: none; }
+
+/* ── 📐 CAD 보기 모드 (v138): 밝은 도면 바탕(#f4f6f9)에서도 치수 라벨·배지가 읽히게 ── */
+body.cad-view .dim-label {
+  color: #10202e;
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(27, 34, 43, 0.5);
+  text-shadow: none;
+  font-weight: 700;
+}
+body.cad-view .memo-label {
+  color: #0b2b3d;
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(19, 100, 145, 0.55);
+}
+body.cad-view .memo-label.note {
+  color: #3d2a00;
+  background: rgba(255, 249, 230, 0.95);
+  border-color: rgba(150, 105, 0, 0.55);
+}
+body.cad-view .memo-label.stem::before { background: rgba(19, 100, 145, 0.6); }
+body.cad-view .align-badge {
+  color: #062a44;
+  background: rgba(225, 244, 255, 0.96);
+  border-color: #2a8cc4;
+  box-shadow: 0 2px 8px rgba(20, 40, 60, 0.25);
+}
+body.cad-view .overlay-note,
+body.cad-view #viewHud {
+  color: #1b2733;
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(27, 34, 43, 0.25);
+}
+body.cad-view #viewHud:not(.open) {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(27, 34, 43, 0.2);
+}
+body.cad-view #viewHud .vh-chip { color: #1b2733; }
+body.cad-view .hand-badge {
+  color: #083b2a;
+  background: rgba(236, 253, 245, 0.95);
+  border-color: rgba(31, 169, 122, 0.55);
+}
+body.cad-view .hand-badge b { color: #0f7a55; }
+body.cad-view .hand-badge .hb-sub { color: #3f6f5e; }
+body.cad-view .focus-bar {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: #2a8cc4;
+  box-shadow: 0 8px 22px rgba(20, 40, 60, 0.22);
+}
+body.cad-view .focus-bar .fb-info { color: #0b3c5d; }
+body.cad-view .focus-bar .fb-btn { background: #eef6fc; border-color: #9dc4dc; color: #0b3c5d; }
+body.cad-view .toast {
+  background: rgba(255, 255, 255, 0.96);
+  color: #10202e;
+  border-color: rgba(27, 34, 43, 0.35);
+}
+@media (max-width: 380px) {
+  .vbtn.cad .cad-txt { display: none; }
+}
 
 /* 2D 도구 바 — 좁은 화면에서는 글자를 줄이고, 넘치면 두 줄로 접는다(버튼을 잘라내지 않는다) */
 .two-btn .td-draw { display: none; }

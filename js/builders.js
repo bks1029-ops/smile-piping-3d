@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=137';
+import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=138';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -8,6 +8,14 @@ import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowD
 const PIPE_SEG = 28;
 const geoCache = new Map();
 const matCache = new Map();
+
+// ── 📐 CAD 보기 모드 디테일 스위치 (v138) ────────────────────────────────────
+// 켜면 플랜트 3D 풍 부속 디테일(플랜지 볼트·너트 링, 벨로우즈 타이로드, 압력계 눈금·바늘·니들밸브,
+// 스트레이너·밸브 보닛 볼트, 버터플라이 레버)을 함께 그린다. 끄면(기본 다크 뷰) 예전과 똑같은
+// 메시만 만들어 기존 화면·성능이 그대로다. main.js applyCadView() 가 buildScene 전에 이 값을 바꾼다.
+let cadDetailOn = false;
+export function setCadDetail(on) { cadDetailOn = !!on; }
+export function isCadDetailOn() { return cadDetailOn; }
 
 function G(key, make) {
   let g = geoCache.get(key);
@@ -205,7 +213,49 @@ function flangeMesh(parent, pos, dir, R, boreR, T, material, bore) {
     band.userData.flangeEdge = { R: +R.toFixed(4), T: +T.toFixed(4), edgeT: +edgeT.toFixed(4), side: sg };  // 검증용
     parent.add(band);
   });
+  // 📐 v138 — CAD 보기 모드: PCD 원주에 육각 볼트·너트 머리(관통 스터드)를 단다.
+  //  · 판 두께(T)를 관통하는 육각 기둥 하나로 양쪽 면에 볼트 머리·너트가 튀어나온다.
+  //  · InstancedMesh 1개(판당 draw call 1) + 치수별 공유 지오메트리(모듈 캐시 G) — 성능 최적화.
+  //  · 레이캐스트(선택 픽)에는 잡히지 않게 raycast 를 비운다.
+  if (cadDetailOn) addFlangeBoltRing(parent, mesh.position, qAxis, R, boreR, T, b);
   return mesh;
+}
+
+// v138 — CAD 보기 모드 전용: 플랜지 PCD 볼트·너트 링(InstancedMesh 하나).
+//  · flangeGeo 의 볼트 구멍과 같은 구멍 자리(pcdR·boltR·nBolt)에, 구멍보다 한 치수 굵은 육각 머리.
+//  · 공유 지오메트리(G 캐시)와 한 재질(MAT 캐시)을 쓴다.
+function addFlangeBoltRing(parent, pos, qAxis, R, boreR, T, b) {
+  const pts = [];
+  for (let i = 0; i < b.nBolt; i += 1) {
+    const a = (Math.PI * 2 * i) / b.nBolt;
+    const px = Math.cos(a) * b.pcdR;
+    const py = Math.sin(a) * b.pcdR;
+    // flangeGeo 의 볼트 구멍과 같은 규칙 — 내경·테두리에 붙는 아주 작은 판은 구멍을 뺐으니 볼트도 뺀다.
+    if (b.pcdR - b.boltR < boreR + 0.002 || b.pcdR + b.boltR > R - 0.002) continue;
+    pts.push([px, py]);
+  }
+  if (!pts.length) return;
+  const prot = Math.max(0.006, Math.min(0.014, b.boltR * 1.4));       // 판면에서 튀어나오는 머리 높이
+  const hexR = b.boltR * 1.55;
+  const len = T + prot * 2;
+  const geo = G(`fbolt|${hexR.toFixed(4)}|${len.toFixed(4)}`, () => new THREE.CylinderGeometry(hexR, hexR, len, 6));
+  const mat = MAT('#343b43', 0.45, 0.85);
+  const inst = new THREE.InstancedMesh(geo, mat, pts.length);
+  const qHex = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);  // 원통 축 Y → 판 축 Z
+  const baseM = new THREE.Matrix4().compose(pos, qAxis, new THREE.Vector3(1, 1, 1));
+  const loc = new THREE.Matrix4();
+  const one = new THREE.Vector3(1, 1, 1);
+  pts.forEach(([px, py], i) => {
+    loc.compose(new THREE.Vector3(px, py, 0), qHex, one);
+    inst.setMatrixAt(i, loc.premultiply(baseM));
+  });
+  inst.instanceMatrix.needsUpdate = true;
+  inst.castShadow = true;
+  inst.receiveShadow = true;
+  inst.userData.cadDetail = true;
+  inst.userData.flangeBolts = { R: +R.toFixed(4), n: pts.length, hexR: +hexR.toFixed(4), prot: +prot.toFixed(4) };  // 검증용
+  inst.raycast = () => {};
+  parent.add(inst);
 }
 
 // ── 플랜지 판을 부모의 w/h/d 배율에서 떼어내는 'm 단위 자식 좌표계' ─────────────
@@ -786,6 +836,15 @@ function buildValve(spec) {
   }
   add(g, cyl(0.032, 0.05, 14), darkMat, 0, 0.405, 0);
 
+  // 📐 v138 — CAD 보기 모드: 보닛 둘레 육각 볼트 6개(솔듬한 주물 본넷의 플랜지 볼트)
+  if (cadDetailOn) {
+    for (let i = 0; i < 6; i += 1) {
+      const a = (Math.PI * 2 * i) / 6 + Math.PI / 6;
+      add(g, cyl(0.009, 0.014, 6), MAT('#3a4048', 0.5, 0.85), Math.cos(a) * 0.058, 0.158, Math.sin(a) * 0.058);
+    }
+  }
+  g.userData.cadBonnetBolts = cadDetailOn ? 6 : 0;
+
   // x 배율의 기준값 0.264 = 이 메시의 실제 좌우 폭(m) — 커서 전진 폭과 1:1로 맞춘다.
   g.scale.set(spec.w / 0.264, spec.h / 0.58, spec.d / 0.3);
   return g;
@@ -1038,6 +1097,18 @@ function buildButterfly(spec) {
   add(g, torus(0.095 * plan, 0.014 * plan), dark, 0, y0 + 0.31 * rise, 0, Math.PI / 2, 0, 0);
   for (let i = 0; i < 3; i += 1) add(g, box(0.19 * plan, 0.011 * rise, 0.02 * plan), dark, 0, y0 + 0.31 * rise, 0, 0, (Math.PI / 3) * i, 0);
   add(g, cyl(0.022 * plan, 0.03 * rise, 12), dark, 0, y0 + 0.335 * rise, 0);
+  // 📐 v138 — CAD 보기 모드: 기어박스 옆 수동 레버 핸들 + 기어박스 뚜껑 육각 볼트 4개
+  if (cadDetailOn) {
+    const gy = y0 + 0.15 * rise;
+    add(g, cyl(0.020 * plan, 0.055 * plan, 12), steel, -0.082 * plan, gy, 0, 0, 0, Math.PI / 2);
+    add(g, box(0.40 * plan, 0.026 * rise, 0.030 * plan), dark, -0.305 * plan, gy, 0);
+    add(g, cyl(0.022 * plan, 0.12 * plan, 12), MAT('#20252b', 0.6, 0.3), -0.455 * plan, gy, 0, 0, 0, Math.PI / 2);
+    const boltM = MAT('#3a4048', 0.5, 0.85);
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([bx, bz]) => {
+      add(g, cyl(0.0085 * plan, 0.010 * rise, 6), boltM, bx * 0.062 * plan, y0 + 0.208 * rise, bz * 0.050 * plan);
+    });
+  }
+  g.userData.cadLever = cadDetailOn;
   return g;
 }
 
@@ -1470,9 +1541,35 @@ function buildBellows(spec) {
       R, (od / 2) * 1.03, T, facePaintMat(spec, bodyMat, steel), bore);
   });
 
+  // 📐 v138 — CAD 보기 모드: 양쪽 플랜지를 연결하는 타이로드 2~4개 + 양끝 너트.
+  //  · 판 바깥 둘레(R + 막대 반지름)를 지나 플랜지 면 밖으로 살짝 튀어나오게 뻗는다 — 판 안쪽
+  //    볼트 링과 겹치지 않는다.
+  //  · 관경 100A 이상은 4개, 그 아래(50A·65A·80A)는 2개.
+  //  · 단조형(소켓 보스)에는 달지 않는다 — 실물 단조형은 타이로드 없이 잇는다.
+  let tieRodN = 0;
+  if (cadDetailOn && !forged) {
+    tieRodN = flangeOd(bore) >= 0.20 ? 4 : 2;
+    const rodR = Math.max(0.0035, od * 0.045);
+    const pcdRod = R + rodR * 1.6;
+    const nutR = rodR * 1.9;
+    const nutH = Math.max(0.006, rodR * 2.2);
+    const rodMat = MAT('#8f979f', 0.4, 0.85);
+    const nutMat = MAT('#343b43', 0.45, 0.85);
+    for (let i = 0; i < tieRodN; i += 1) {
+      const a = (Math.PI * 2 * i) / tieRodN + Math.PI / 4;
+      const ry = Math.cos(a) * pcdRod;
+      const rz = Math.sin(a) * pcdRod;
+      // 막대 — 양 틀랜지 바깥면보다 nutH 만큼 더 튀어나온다
+      add(g, cyl(rodR, w + nutH * 2, 8), rodMat, 0, ry, rz, 0, 0, Math.PI / 2);
+      [-1, 1].forEach((sx) => {
+        add(g, cyl(nutR, nutH, 6), nutMat, sx * (half + nutH / 2), ry, rz, 0, 0, Math.PI / 2);
+      });
+    }
+  }
+
   g.userData.bellows = {
     bore, w: round4(w), flexLen: flexibleLen(bore), flangeOd: flangeOd(bore), flangeTh: T,
-    rings: nRings, tieRods: 0, metres: true,
+    rings: nRings, tieRods: tieRodN, metres: true,
   };
   return g;
 }
@@ -1908,6 +2005,65 @@ function buildSupport(spec) {
   return g;
 }
 
+// ── H빔 파이프 랙 (가대 + U볼트 클램프) — v138 —───────────────────────────────
+// 배관/장비 패널에서 놓는 가벼운 플랜트 3D 풍 파이프 가대.
+//  · 기둥 H빔 2개(바닥 베이스 플레이트 + 앵커 볼트 4개씩) + 상단 H빔 가로대 1개(상·하 플랜지 + 웨브)
+//  · 가로대 윗면에 배관을 감는 U볼트 클램프 2조(클램프 판·다리·육각 너트) — 클램프 반지름은
+//    spec.bore(기본 100A) 외경에 맞춰 조절된다.
+//  · 기본 치수 w 2.4 · h 1.6(가로대 윗면 높이) · d 0.9(m), g.scale 로 spec.w/h/d 를 따른다.
+function buildPipeRack(spec) {
+  const g = new THREE.Group();
+  const beamMat = MAT(spec.color, 0.6, 0.35);                 // 가로대(기본 적갈색 방청 도장)
+  const colMat = MAT('#7f8892', 0.55, 0.55);                   // 기둥 · 강재
+  const plateMat = MAT('#5d666e', 0.6, 0.5);
+  const boltMat = MAT('#3a4048', 0.5, 0.85);
+  const clampMat = MAT('#8f979f', 0.4, 0.8);
+  const W = 2.4, H = 1.6, D = 0.9;
+  const beamH = 0.20, flangeT = 0.022, webT = 0.016, beamW = 0.16;
+  const colX = W / 2 - 0.12;
+  const colW = 0.14;
+  const colH = H - beamH;
+
+  // ① 가로 H빔 (X 방향) — 상·하 플랜지 + 웨브
+  add(g, box(W, flangeT, beamW), beamMat, 0, H - flangeT / 2, 0);
+  add(g, box(W, flangeT, beamW), beamMat, 0, H - beamH + flangeT / 2, 0);
+  add(g, box(W, beamH - flangeT * 2, webT), beamMat, 0, H - beamH / 2, 0);
+
+  // ② H빔 기둥 2개 (Y 방향) — 플랜지 2장 + 웨브, 베이스 플레이트 + 앵커 볼트 4개
+  [-1, 1].forEach((sx) => {
+    const cx = sx * colX;
+    [-1, 1].forEach((sz) => add(g, box(colW, colH, 0.018), colMat, cx, colH / 2, sz * (colW / 2 - 0.009)));
+    add(g, box(0.018, colH, colW), colMat, cx, colH / 2, 0);
+    add(g, box(colW + 0.04, 0.018, colW + 0.04), plateMat, cx, colH + 0.009, 0);   // 상부 캡 플레이트
+    add(g, box(colW + 0.16, 0.024, colW + 0.16), plateMat, cx, 0.012, 0);         // 베이스 플레이트
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([ax, az]) => {
+      const bx = cx + ax * (colW + 0.16) * 0.40;
+      const bz = az * (colW + 0.16) * 0.40;
+      add(g, cyl(0.011, 0.030, 6), boltMat, bx, 0.028, bz);
+      add(g, cyl(0.016, 0.010, 6), boltMat, bx, 0.046, bz);
+    });
+  });
+
+  // ③ U볼트 클램프 2조 — 가로대 윗면에 배관을 감는 U자 + 클램프 판 + 양쪽 다리·육각 너트
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const clampR = boreOd(bore) / 2 + 0.012;
+  const wireR = 0.0075;
+  [-1, 1].forEach((sx) => {
+    const ux = sx * W * 0.20;
+    // 토러스 기본은 XY 평면(축 Z) → Y축으로 90° 돌려 YZ 평면(배관 축 X)에 세운다
+    add(g, torus(clampR, wireR), clampMat, ux, H + clampR * 0.92, 0, 0, Math.PI / 2, 0);
+    add(g, box(0.075, 0.012, 2 * clampR + 0.06), clampMat, ux, H + 0.006, 0);
+    [-1, 1].forEach((sz) => {
+      add(g, cyl(wireR * 0.95, 0.055, 8), clampMat, ux, H - 0.020, sz * clampR);
+      add(g, cyl(wireR * 1.9, 0.012, 6), boltMat, ux, H - 0.050, sz * clampR);
+    });
+  });
+
+  g.scale.set(spec.w / W, spec.h / H, spec.d / D);
+  g.userData.rack = { w: W, h: H, d: D, clampR: round4(clampR), uBolts: 2, beamH, colH };  // 검증용
+  return g;
+}
+
 // ── 계기 (압력계 · 온도계) ──────────────────────────────────────────────────
 // 로컬 규약 — 배관에 꽂히는 방향을 여기 한 곳에서 정한다(store.js attachGaugeToPipe·gaugeBasis와 짝):
 //  · 원점(0,0,0) = 배관 외벽에 닿는 접합점
@@ -1919,6 +2075,53 @@ function buildSupport(spec) {
 // 헤드(다이얼)만 따로 돌리는 `headRot` 을 넣었다(사용자 `32746`·`32748`).
 const GAUGE_PEN = GAUGE_NIP_PEN;    // 배관 벽 안으로 들어가는 깊이 (v95 — 0mm 접촉)
 
+// ── 📐 v138 CAD 보기 모드: 압력계·온도계 다이얼 눈금판 (캔버스 텍스처 1장 공유) ──
+let dialFaceMat = null;
+function dialFaceMaterial() {
+  if (dialFaceMat) return dialFaceMat;
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = S; c.height = S;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f7f9fb'; g.fillRect(0, 0, S, S);
+  const cx = S / 2, cy = S / 2;
+  g.strokeStyle = '#1d2733'; g.lineWidth = 16;
+  g.beginPath(); g.arc(cx, cy, S * 0.47, 0, Math.PI * 2); g.stroke();
+  // 눈금 — 왼쪽 아래 135°에서 오른쪽 아래 45°까지 270°, 큰 눈금 10칸(0~10) + 잔눈금 50칸
+  const a0 = Math.PI * 0.75;
+  const a1 = Math.PI * 2.25;
+  const N = 50;
+  for (let i = 0; i <= N; i += 1) {
+    const t = i / N;
+    const a = a0 + (a1 - a0) * t;
+    const major = i % 5 === 0;
+    const r1 = S * 0.425;
+    const r2 = major ? S * 0.33 : S * 0.378;
+    g.strokeStyle = (t >= 0.8 && major) ? '#c0392b' : '#1d2733';
+    g.lineWidth = major ? 9 : 4;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    g.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+    g.stroke();
+    if (major) {
+      g.fillStyle = (t >= 0.8) ? '#c0392b' : '#1d2733';
+      g.font = 'bold 34px Arial, sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(String(Math.round(t * 10)), cx + Math.cos(a) * S * 0.262, cy + Math.sin(a) * S * 0.262);
+    }
+  }
+  g.fillStyle = '#1d2733';
+  g.font = 'bold 30px Arial, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('BAR', cx, cy + S * 0.19);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  dialFaceMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.05 });
+  return dialFaceMat;
+}
+const circleGeo = (r, seg = 32) => G(`circ|${r.toFixed(4)}|${seg}`, () => new THREE.CircleGeometry(r, seg));
+
 // 다이얼 한 장 — center에 놓고 면이 normal 을 본다. (원판 + 테두리 + 흰 면 + 눈금판 + 바늘)
 function gaugeDial(parent, center, normal, R, caseMat, faceMat, dark, steel) {
   const d = new THREE.Group();
@@ -1928,8 +2131,21 @@ function gaugeDial(parent, center, normal, R, caseMat, faceMat, dark, steel) {
   add(d, torus(R * 0.97, R * 0.09), steel, 0, 0, R * 0.17, 0, 0, 0);
   add(d, cyl(R * 0.86, R * 0.06, 30), faceMat, 0, 0, R * 0.19, Math.PI / 2, 0, 0);
   add(d, cyl(R * 0.60, R * 0.03, 26), MAT('#dfe7ee', 0.6, 0.05), 0, 0, R * 0.205, Math.PI / 2, 0, 0);
-  add(d, box(R * 0.66, R * 0.06, R * 0.03), dark, R * 0.10, 0, R * 0.22, 0, 0, -0.5);
-  add(d, cyl(R * 0.10, R * 0.08, 10), dark, 0, 0, R * 0.23, Math.PI / 2, 0, 0);
+  if (cadDetailOn) {
+    // 📐 v138 — CAD 보기 모드: 눈금판 텍스처(0~10 BAR) + 빨간 바늘(포인터·꼬리·축)
+    d.userData.cadDial = { dialFace: true, needle: true };
+    add(d, circleGeo(R * 0.80, 36), dialFaceMaterial(), 0, 0, R * 0.2235);
+    const ng = new THREE.Group();
+    ng.position.set(0, 0, R * 0.238);
+    ng.rotation.z = 0.95;
+    add(ng, box(R * 0.74, R * 0.045, R * 0.014), MAT('#b3261e', 0.45, 0.35), R * 0.31, 0, 0);
+    add(ng, box(R * 0.20, R * 0.05, R * 0.016), dark, -R * 0.09, 0, 0);
+    d.add(ng);
+    add(d, cyl(R * 0.075, R * 0.035, 14), dark, 0, 0, R * 0.244, Math.PI / 2, 0, 0);
+  } else {
+    add(d, box(R * 0.66, R * 0.06, R * 0.03), dark, R * 0.10, 0, R * 0.22, 0, 0, -0.5);
+    add(d, cyl(R * 0.10, R * 0.08, 10), dark, 0, 0, R * 0.23, Math.PI / 2, 0, 0);
+  }
   parent.add(d);
   return d;
 }
@@ -2033,6 +2249,23 @@ function buildPressureGauge(spec) {
   gaugeDial(head, { x: dOff[0], y: dOff[1], z: dOff[2] },
     new THREE.Vector3(layout.normalOff[0], layout.normalOff[1], layout.normalOff[2]),
     R, caseMat, faceMat, dark, steel);
+
+  // 📐 v138 — CAD 보기 모드: 다이얼 아래 황동 볼밸브 자리에 작은 니들밸브 핸들
+  //  · 윗면 부착(다이얼 옆면): 밸브 축(Z)에 작은 스탠드 휠
+  //  · 옆면 부착(다이얼 세움): 밸브 옆으로 짧은 T자 핸들(다이얼 밑등과 겹치지 않게)
+  if (cadDetailOn) {
+    if (topMount) {
+      add(head, cyl(0.0032, 0.014, 8), steel, 0, 0, 0.021, Math.PI / 2, 0, 0);
+      add(head, torus(0.0085, 0.0026), dark, 0, 0, 0.028, 0, 0, 0);
+      add(head, box(0.017, 0.003, 0.003), dark, 0, 0, 0.028);
+      add(head, box(0.003, 0.017, 0.003), dark, 0, 0, 0.028);
+      add(head, cyl(0.003, 0.010, 8), dark, 0, 0, 0.028, Math.PI / 2, 0, 0);
+    } else {
+      add(head, cyl(0.004, 0.020, 8), steel, -0.010, 0.012, 0, 0, 0, Math.PI / 2);
+      add(head, box(0.008, 0.008, 0.034), dark, -0.026, 0.012, 0);
+      add(head, box(0.010, 0.018, 0.010), dark, -0.026, 0.012, 0);
+    }
+  }
 
   g.scale.setScalar(gaugeScaleOf(spec));
   g.userData.nipple = { len: GAUGE_NIP_LEN, pen: GAUGE_PEN };   // 검증용
@@ -2327,6 +2560,7 @@ const EQUIP_BUILDERS = {
   flow: buildFlow,
   flange: buildFlange,
   support: buildSupport,
+  rack: buildPipeRack,
   gauge: buildPressureGauge,
   thermometer: buildThermometer,
 };

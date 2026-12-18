@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen, pumpTypeOf } from './store.js?v=137';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen, pumpTypeOf } from './store.js?v=138';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -1294,6 +1294,37 @@ def build_support(comp, e, tag):
     return made
 
 
+def build_rack(comp, e, tag):
+    """H볌 파이프 랙 — 기둥 2 + 가로대 1 + 베이스 플레이트 (v138)"""
+    made = 0
+    sx, sy, sz = _scaled(e, 2.4, 1.6, 0.9)
+    rot = e.get('rot', 0)
+    W, H = 2.4, 1.6
+    beamH, colW = 0.20, 0.14
+    colH = H - beamH
+
+    def P(lx, ly, lz):
+        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
+
+    # 가로대 H볌 — 상·하 플랜지 + 웨브
+    for (cy, bh, dz, nm) in ((H - 0.011, 0.022, 0.16, 'BeamTopFlange'),
+                             (H - beamH + 0.011, 0.022, 0.16, 'BeamBottomFlange'),
+                             (H - beamH / 2, beamH - 0.044, 0.016, 'BeamWeb')):
+        p = P(0, cy, 0)
+        if add_box(comp, p[0], p[1], p[2], W * sx, bh * sy, dz * sz, rot, tag + '_' + nm):
+            made += 1
+    # 기둥 2개 + 베이스 플레이트
+    for sxCol in (-1, 1):
+        cx = sxCol * (W / 2 - 0.12)
+        p = P(cx, colH / 2, 0)
+        if add_box(comp, p[0], p[1], p[2], colW * sx, colH * sy, colW * sz, rot, tag + '_Column'):
+            made += 1
+        p = P(cx, 0.012, 0)
+        if add_box(comp, p[0], p[1], p[2], (colW + 0.16) * sx, 0.024 * sy, (colW + 0.16) * sz, rot, tag + '_BasePlate'):
+            made += 1
+    return made
+
+
 def _gauge_p(e, p, k):
     """계기 로컬 좌표(배율 전, m) → 월드 좌표. 웹앱은 그룹 전체에 배율 k를 곱한다."""
     return local_to_world(e, (p[0] * k, p[1] * k, p[2] * k))
@@ -1506,6 +1537,7 @@ def build(comp, scene, report):
         'flow': build_flow,
         'flange': build_flange,
         'support': build_support,
+        'rack': build_rack,
         'gauge': build_pressure_gauge,
         'thermometer': build_thermometer,
     }

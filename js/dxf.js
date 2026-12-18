@@ -9,7 +9,7 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody,
-} from './store.js?v=137';
+} from './store.js?v=138';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -38,7 +38,7 @@ const PAPER_LAYER_COLOR = {
 const VALVE_FAM = new Set(['valve', 'bfly', 'ball', 'check', 'yvalve', 'safety_valve']);
 const INLINE_FAM = new Set(['bellows', 'flange', 'nipple', 'union', 'cap', 'reducer', 'tee', 'elbow', 'elbow45']);
 const INSTR_FAM = new Set(['gauge', 'thermometer', 'flow']);
-const BODY_FAM = new Set(['header', 'hx', 'tank', 'stank', 'rtank', 'pump', 'vpump', 'mpump', 'panel', 'support']);
+const BODY_FAM = new Set(['header', 'hx', 'tank', 'stank', 'rtank', 'pump', 'vpump', 'mpump', 'panel', 'support', 'rack']);
 export const isFittingType = (t) => VALVE_FAM.has(t) || INLINE_FAM.has(t) || INSTR_FAM.has(t);
 const typeLabel = (t) => (EQUIP_TYPES[t] && EQUIP_TYPES[t].label) || t;
 
@@ -87,7 +87,7 @@ const TYPE_TAG = {
   header: 'HDR', hx: 'E', pump: 'P', vpump: 'P', mpump: 'P', tank: 'T', stank: 'TK', rtank: 'T',
   panel: 'MCC', valve: 'GV', bfly: 'BF', ball: 'BV', check: 'CV', yvalve: 'YV', safety_valve: 'PSV',
   bellows: 'FJ', reducer: 'RD', tee: 'TE', flange: 'FL', elbow: 'EL', elbow45: 'E45', nipple: 'NI',
-  cap: 'CAP', union: 'UN', flow: 'FI', gauge: 'PI', thermometer: 'TI', support: 'SUP',
+  cap: 'CAP', union: 'UN', flow: 'FI', gauge: 'PI', thermometer: 'TI', support: 'SUP', rack: 'RK',
 };
 
 /** 이름에서 짧은 태그만 (없으면 '') — `PUMP-101 원심펌프` → `PUMP-101` */
@@ -1133,7 +1133,17 @@ function planBody(sh, occ, e, sel, view) {
     const sy = Math.min(Math.max(ht, 0.25), 4.2);
     const hw = sx / 2;
     const top = c[1] - sy;
-    if (t === 'support') {
+    if (t === 'rack') {
+      // v138 — H볌 파이프 랙 입면: 기둥 2 + 위 가로대(상·하 플랜지 두 줄)
+      const colH2 = sy * 0.86;
+      [-1, 1].forEach((s) => {
+        const x = c[0] + s * (hw * 0.82);
+        sh.l(selL, [x, c[1]], [x, c[1] - colH2], { sel });
+        sh.l(selL, [x - 0.03, c[1]], [x + 0.03, c[1]], { thin: true, sel });
+      });
+      sh.l(selL, [c[0] - hw, c[1] - colH2], [c[0] + hw, c[1] - colH2], { sel });
+      sh.l(selL, [c[0] - hw, c[1] - colH2 + 0.045], [c[0] + hw, c[1] - colH2 + 0.045], { thin: true, sel });
+    } else if (t === 'support') {
       sh.l(selL, [c[0] - 0.15, c[1]], [c[0] + 0.15, c[1]], { sel });
       sh.l(selL, [c[0], c[1]], [c[0], c[1] - 0.20], { thin: true, sel });
     } else {
@@ -1250,6 +1260,15 @@ function planBody(sh, occ, e, sel, view) {
   } else if (t === 'panel') {
     rectOf(-w / 2, -d / 2, w / 2, d / 2);
     sh.l(selL, LP(w * 0.1, -d / 2), LP(w * 0.1, d / 2), { thin: true, sel });
+  } else if (t === 'rack') {
+    // v138 — H볌 파이프 랙 평면: 양쪽 기둥 자리(사각) + 가로대 두 줄(Z 앞뒤)
+    [-1, 1].forEach((sx) => {
+      const cx2 = sx * (w / 2 - 0.07), hw2 = Math.max(0.06, d * 0.08);
+      sh.p(selL, [LP(cx2 - hw2, -hw2), LP(cx2 + hw2, -hw2), LP(cx2 + hw2, hw2), LP(cx2 - hw2, hw2)], { closed: true, sel });
+    });
+    const bw2 = Math.min(0.09, d * 0.12);
+    sh.l(selL, LP(-w / 2, -bw2), LP(w / 2, -bw2), { sel });
+    sh.l(selL, LP(-w / 2, bw2), LP(w / 2, bw2), { sel });
   } else if (t === 'support') {
     sh.l(selL, [c[0] - 0.15, c[1]], [c[0] + 0.15, c[1]], { sel });
     sh.l(selL, [c[0], c[1] - 0.1], [c[0], c[1] + 0.1], { sel });
@@ -1584,6 +1603,15 @@ function planBodyIso(sh, occ, e, sel, view) {
   // 발자국 자세·중심 — 평면과 같은 basis(equipBasis)로 로컬 좌표를 월드 (x, z)로 옮긴다.
   const pb = planBasisOf(e);
   const at = (lx, lz) => [e.x + pb.ax[0] * lx + pb.az[0] * lz, e.z + pb.ax[1] * lx + pb.az[1] * lz];
+  if (t === 'rack') {
+    // v138 — 등각: 양쪽 기둥 두 기둥 + 위 가로대
+    [-1, 1].forEach((sx) => {
+      const px = e.x + pb.ax[0] * sx * (w / 2 - 0.07), pz = e.z + pb.ax[1] * sx * (w / 2 - 0.07);
+      isoBox(sh, isoRingPts(px, pz, 0.07, 0.07, pb, 0), y0, y0 + ht * 0.86, view, sel);
+    });
+    isoBox(sh, isoRingPts(e.x, e.z, w / 2, Math.max(0.08, d * 0.1), pb, 0), y0 + ht * 0.86, y0 + ht, view, sel);
+    return;
+  }
   if (t === 'support') {
     const p = projectPoint(e, view);
     sh.l(LAYERS.EQUIP, [p[0] - 0.15, p[1]], [p[0] + 0.15, p[1]], { sel });
@@ -3081,6 +3109,16 @@ function pidBodySym(sh, occ, e, sel, view, tag, usedFn, tagHook) {
     pidSymConnect(sh, e, rectEdgeFn(c, hw, hh, basis), v, usedFn);
     pidTagAt(sh, occ, [c[0], c[1] + hh + 0.085], tag, 'c', { sel, hook: tagHook });
     occ.add({ x0: c[0] - hw, y0: c[1] - hh, x1: c[0] + hw, y1: c[1] + hh + 0.09, w: hw * 2, h: hh * 2 });
+    return;
+  }
+
+  if (t === 'rack') {
+    // v138 — P&ID: 2기둥 + 가로대 기호(적은 기호만, 글자 없음)
+    const hw = Math.max(w * 0.28, 0.1), hh = Math.max(0.05, d * 0.1);
+    const at = (a, b) => [c[0] + basis.ax[0] * a + basis.az[0] * b, c[1] + basis.ax[1] * a + basis.az[1] * b];
+    [-1, 1].forEach((sx) => sh.l(lay, at(sx * hw, -hh), at(sx * hw, hh), { thin: true, sel }));
+    sh.l(lay, at(-hw, -hh), at(hw, -hh), { thin: true, sel });
+    sh.l(lay, at(-hw, hh), at(hw, hh), { thin: true, sel });
     return;
   }
 

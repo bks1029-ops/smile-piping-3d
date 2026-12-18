@@ -695,6 +695,13 @@ export const EQUIP_TYPES = {
     cat: 'fitting', label: '파이프 서포트', short: 'SP',
     defaults: { w: 0.5, h: 0.85, d: 0.4 }, color: '#7d8790',
   },
+  // v138 — H빔 파이프 랙(가대 + U볼트 클램프): 플랜트 3D 풍 가벼운 파이프 가대.
+  //  · 기둥 H빔 2 + 가로대 H빔 1 + 베이스 플레이트·앵커 볼트 + U볼트 클램프 2조
+  //  · 기존 support(바닥 지지대·새들)와 따로 두어 둘 다 놓을 수 있다. 바닥에 세운다(y=0).
+  rack: {
+    cat: 'fitting', label: 'H빔 파이프 랙', short: 'RK',
+    defaults: { w: 2.4, h: 1.6, d: 0.9 }, color: '#b0453a',
+  },
 
   // ── 계기 ──
   // 압력계(PG)와 온도계(TG)는 달리는 모습이 다르다 (v94 · 사용자 2026-12-01 `32743` 사진).
@@ -2583,7 +2590,7 @@ export function standOnVerticalPipe(state, spec, radius) {
 // y는 부속 중심이다 — 세워 놓았으면 배관 방향 길이(w)의 절반이 아래로 내려와 본체를 스친다.
 export function liftOutOfBodies(state, spec) {
   // 계기는 배관 외벽에 붙는 부속이라 본체와 겹쳐도 올리지 않는다(붙인 자리를 지킨다).
-  if (!spec || BODY_LIKE.has(spec.type) || spec.type === 'support' || GAUGE_TYPES.has(spec.type)) return false;
+  if (!spec || BODY_LIKE.has(spec.type) || spec.type === 'support' || spec.type === 'rack' || GAUGE_TYPES.has(spec.type)) return false;
   const half = spec.axis === 'y'
     ? Math.max(0.02, num(spec.w, 0.1) / 2)
     : Math.max(0.02, num(spec.h, 0.1) / 2);
@@ -2650,6 +2657,7 @@ export function aiTypeOf(type) {
   if (/end\s*cap|엔드캡|마개|\bcap\b|캡/.test(s)) return 'cap';
   if (/union|유니온|소켓|커플링/.test(s)) return 'union';
   if (/flange|플랜지/.test(s)) return 'flange';
+  if (/pipe\s*rack|파이프\s*랙|가대|h\s*빔|h-?beam|\brack\b|랙/.test(s)) return 'rack';
   if (/support|지지|서포|hanger|saddle/.test(s)) return 'support';
   if (/thermo|온도계|\btg\b|온도\s*계/.test(s)) return 'thermometer';
   if (/gauge|압력계|계기|\bpg\b/.test(s)) return 'gauge';

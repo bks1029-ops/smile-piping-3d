@@ -1,6 +1,6 @@
 // 이지배관 — mm 단위 한 줄 배관 명령 파서
 // 외부 API 없이 브라우저에서 바로 해석한다. 길이 단위는 기본 mm, `1.5m`처럼 m를 붙이면 미터.
-import { BORES, MATERIALS } from './store.js?v=137';
+import { BORES, MATERIALS } from './store.js?v=138';
 
 // ── 음성·구어체 보조 정규화 ─────────────────────────────────────────────
 // 현장에서 말로 하면 "50에이", "오십에이", "천", "천오백", "1,000" 처럼 들어온다.
@@ -123,6 +123,7 @@ const EQUIP_ALIASES = [
   ['유니온', 'union'], ['커플링', 'union'], ['소켓', 'union'], ['union', 'union'], ['coupling', 'union'],
   ['플랜지', 'flange'], ['플렌지', 'flange'], ['후렌지', 'flange'], ['후랜지', 'flange'], ['flange', 'flange'],
   ['파이프서포트', 'support'], ['서포트', 'support'], ['지지대', 'support'], ['행거', 'support'], ['support', 'support'],
+  ['파이프랙', 'rack'], ['h볌파이프랙', 'rack'], ['h볌', 'rack'], ['가대', 'rack'], ['랙', 'rack'], ['rack', 'rack'],
   ['유량계', 'flow'], ['플로우미터', 'flow'], ['플로미터', 'flow'], ['유량', 'flow'], ['flowmeter', 'flow'], ['flow', 'flow'],
   ['온도계', 'thermometer'], ['온도메타', 'thermometer'], ['thermometer', 'thermometer'], ['thermo', 'thermometer'], ['tg', 'thermometer'],
   ['압력계', 'gauge'], ['압력게이지', 'gauge'], ['게이지', 'gauge'], ['계기', 'gauge'], ['gauge', 'gauge'], ['pg', 'gauge'],

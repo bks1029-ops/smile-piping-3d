@@ -1,3 +1,27 @@
+## 완료 — v138 (2026-12-19) · v1.0.49 — **📐 CAD 보기 모드 & 플랜트 3D 부속 디테일 + H빔 파이프 랙**
+
+사용자 요청(`#47833` AutoCAD Plant 3D 참고 사진 `34718` "이지캐드는 이정도 퀄리티는 나오기 힘들어?" · `#47838` "해보고 맘에 안들면 다시 원상복귀 할 수 있지?" · `#47844` "응" · `#47849` "묻지말고 바로 시작해줘").
+
+- **① 📐 CAD 보기 모드 토글 (`index.html` `#btnCadView` · `js/main.js` `setupCadView` · `setCadView` · `applyCadView` · `addCadEdges` · `js/builders.js` `setCadDetail`)** — 보기 바에 `📐 CAD 뷰` 버튼(모바일 접힘 바에서도 보임) · `localStorage('smilePiping3D.cadView')` 기억.
+  - 켜면: 배경·안개 `#f4f6f9`, 바닥 격자를 밝은 회색(`#d7dde4`/`#b8c2cc`)으로 교체; 장면 루트의 모든 메시(InstancedMesh 제외)에 **`THREE.EdgesGeometry(geo, 32)` + `LineSegments`**(`#111820`, 지오메트리 uuid 별 캐시 · 레이캐스트 비활성); 조명을 매트·균일하게(환경광 0.5 · 반구광 1.15/흰·밝은 회색 · 키 1.55 · 필 0.5 · 림 0.22 · 노출 1.0 · 모든 재질 `envMapIntensity` 0.55).
+  - 밝은 바탕 가독성(`body.cad-view`, `css/style.css`): 치수 라벨·메모·`#viewHud`·정렬 배지·집중 보기 바·손 그리기 배지·토스트를 흰 카드 + 진한 글자로.
+  - 끄면: 배경·안개 `#0d1014`, 어두운 격자, 조명·노출 1.05·환경광 0·`envMapIntensity` 1.0, 외곽선·디테일 메시 0 — **기존 다크 화면과 메시 수까지 동일**(벨로우즈 16메시 그대로).
+- **② 🔩 부속 CAD 디테일 (`js/builders.js`, CAD 켜짐일 때만 · 공유 지오메트리 `G()`/`MAT()` 캐시)** —
+  - **플랜지 볼트·너트 링**(`addFlangeBoltRing`): `flangeMesh()` 가 PCD 원주에 육각 머리(관통 스터드)를 **InstancedMesh 1개**(판당 draw call 1)로 — 100A 8개·50A 4개(KS 10K 홀 규칙과 동일, `userData.flangeBolts`). 100A 스탠드얼론 플랜지 1링 8볼트, 50A 볼밸브 양단 2링 각 4볼트, 쇼케이스 장면 14 인스턴스 링·볼트 84개(공유 지오메트리 3종).
+  - **벨로우즈 타이로드**(`buildBellows`): 판 바깥 둘레에 타이로드 2~4개 + 양끝 육각 너트(100A 4개·50A 2개, `userData.bellows.tieRods`, CAD 끄면 0).
+  - **압력계 다이얼**(`dialFaceMaterial` · `gaugeDial` · `buildPressureGauge`): 눈금판 캔버스 텍스처(0~10 BAR · 50눈금 · 80% 이상 적색) + 빨간 바늘·꼬리·축 + 니들밸브 핸들(윗면 부착=작은 스탠드 휠, 옆면 부착=T자 핸들). 온도계 다이얼도 같은 눈금판.
+  - **스트레이너 보닛 볼트 / 게이트밸브 보닛 볼트 6개 / 버터플라이 레버**: Y 스트레이너 캡 판에 볼트 링 4개(양단 8볼트 링 2 + 캡 4), 게이트밸브 보닛에 육각 볼트 6개(`userData.cadBonnetBolts`), 기어 버터플라이에 수동 레버 핸들(암·검정 그립)+기어박스 볼트 4개(`userData.cadLever`). 체크밸브는 기존 보닛 볼트 6 + 끝단 볼트 링 2.
+- **③ 🏗️ H빔 파이프 랙 `rack` (`js/store.js` EQUIP_TYPES · `js/builders.js` `buildPipeRack` · `js/main.js` · `js/dxf.js` · `js/fusion.js` `build_rack` · `js/cmd.js` · `js/ai.js`)** — 피팅·서포트 카테고리, 기본 2.4×1.6×0.9 m · 바닥 y=0. H빔 기둥 2(플랜지 2+웨브, 베이스 플레이트·앵커 볼트 4·상부 캡) + 상단 H빔 가로대(상·하 플랜지+웨브) + **U볼트 클램프 2조**(클램프 판·다리·육각 너트, 클램프 반지름 = 관경 외경/2 + 12mm: 100A 0.0692 · 50A 0.0422). 2D 평면(기둥 사각+가로대 두 줄)·입면·등각·P&ID 기호(2기둥+가로대)·DXF `RK` 태그·Fusion `build_rack`. 명령 `파이프랙`·`랙`·`가대`·`H빔`.
+- **검증 — `tools/verify-v138.py` 54/54 PASS** (1536×900 실브라우저 · 실제 `#btnCadView` 클릭 · reload 유지 · 모바일 390×844)
+  - ⓪ 파일: js 13파일 esprima OK · index `?v=138` 2곳(`?v=137` 0) · js 6파일 `?v=138` · `#appVer` v138 · version.json 1.0.49/51/v138 · APK 9,617,959 B · MD5 `24bebd11acf83ecf738da23c49bf8dda` · AAB 7,099,395 B · download.html v1.0.49 · gradle 51/1.0.49 · version-log v138 · APK badging 51/1.0.49 · apksigner v2 OK(`89519bca…3c250f86`) · APK assets `?v=138`·`setCadView`·`v138`
+  - ① CAD 토글: 다크(bg 0d1014·외곽선 0·디테일 0·노출 1.05·환경광 0) → 켬(bg f4f6f9·밝은 격자·노출 1.0·환경광 0.5·반구광 1.15·키 1.55·외곽선 208/메시 210·디테일 14·인스턴스 14·볼트 84) → 끔(다크 복귀·`envMapIntensity` 1.0·저장 off) · localStorage on 후 새로고침 유지 · `.dim-label` rgb(16,32,46)/rgba(255,255,255,0.94) · `#viewHud` 진한 글자 · 모바일 버튼 [288,687,377,715] 명령창 y790과 안 겹침 · 모바일 탭 켜짐/꺼짐 OK
+  - ② 디테일: 100A 플랜지 링 1개 n=8 hexR 0.009 · 50A 볼밸브 2링 n=4 · 벨로우즈 100A tieRods 4(메시 16→28)·50A tieRods 2 · 압력계 dialTex/needle/redNeedle/니들밸브(메시 12→19) · Y 스트레이너 캡 링 4+양단 8×2 · 게이트밸브 보닛 6(19→25) · 체크밸브 끝단 링 2 · 버터플라이 레버·볼트 4(20→27) · 끄면 전부 0
+  - ③ 랙: 패널 버튼 `⌸ H빔 파이프 랙 2.4×1.6×0.9 m` · 추가 y=0·메시 41·clampR 0.0692·uBolts 2 · 50A clampR 0.0422 · 명령 `파이프랙` → rack · 2D·P&ID 5보기 오류 0 · DXF 5,691자·랙 도형 delta 4 · Fusion `build_rack` 포함
+  - ④ 회귀: 자석 스냅(+1mm → 0.0mm 🧲) · 60mm 자석(40mm 뜬 밸브 −10mm → 0.57) · 15mm 미세 맞춤(20mm null·5mm 축 x=1.000 y 유지) · 🧲 맞춤 "이미 … 맞아 있습니다 (0.0mm)" · 👁️ 이 배관만 보기(큰 장비 3종 유지·PL-B 숨김·배너 (장비 포함)) · 예시 도면 1,000(X)·500(Z) 직각
+  - ⑤ 스크린샷: `preview-v138-cad-view.png`(밝은 CAD 전체) · `preview-v138-detail-close.png`(플랜지 볼트·벨로우즈 타이로드·압력계·Y스트레이너·게이트밸브·H빔 서포트 확대) · `preview-v138-dark-toggle.png`(CAD 끈 다크 복귀)
+  - ⑥ 콘솔·페이지 에러 0
+- **배포**: 캐시 버스터 `?v=138` · version.json v1.0.49/v138/51 · download.html v1.0.49 · build.gradle versionCode 51 / versionName 1.0.49 · APK/AAB 빌드·서명(apksigner v2 OK · aapt2 badging 51/1.0.49) · `downloads/easypipe.apk` 교체 — (커밋·푸시·Release·라이브 확인은 이어서 기록)
+
 ## 완료 — v137 (2026-12-19) · v1.0.48 — **2D 치수·패널·펌프 호·맞춤 안내 다듬기 + 👁️ 이 배관만 보기에서 큰 장비 유지**
 
 뮤즈 v136 실사용 재검증 피드백 4건 + 사용자 추가 요청(`#47787`, 사진 `34716` "이 배관만 보기 했을때 큰 장비들은 보여야 그림을 그려")을 함께 반영했다.
