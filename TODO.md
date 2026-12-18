@@ -20,7 +20,8 @@
   - ④ 회귀: 자석 스냅(+1mm → 0.0mm 🧲) · 60mm 자석(40mm 뜬 밸브 −10mm → 0.57) · 15mm 미세 맞춤(20mm null·5mm 축 x=1.000 y 유지) · 🧲 맞춤 "이미 … 맞아 있습니다 (0.0mm)" · 👁️ 이 배관만 보기(큰 장비 3종 유지·PL-B 숨김·배너 (장비 포함)) · 예시 도면 1,000(X)·500(Z) 직각
   - ⑤ 스크린샷: `preview-v138-cad-view.png`(밝은 CAD 전체) · `preview-v138-detail-close.png`(플랜지 볼트·벨로우즈 타이로드·압력계·Y스트레이너·게이트밸브·H빔 서포트 확대) · `preview-v138-dark-toggle.png`(CAD 끈 다크 복귀)
   - ⑥ 콘솔·페이지 에러 0
-- **배포**: 캐시 버스터 `?v=138` · version.json v1.0.49/v138/51 · download.html v1.0.49 · build.gradle versionCode 51 / versionName 1.0.49 · APK/AAB 빌드·서명(apksigner v2 OK · aapt2 badging 51/1.0.49) · `downloads/easypipe.apk` 교체 — (커밋·푸시·Release·라이브 확인은 이어서 기록)
+- **배포**: 캐시 버스터 `?v=138` · version.json v1.0.49/v138/51 · download.html v1.0.49 · build.gradle versionCode 51 / versionName 1.0.49 · APK/AAB 빌드·서명(Smile Industry 인증서 `89519bca…3c250f86`, apksigner v2 OK · aapt2 badging 51/1.0.49) · 커밋 `9400aeb` `git push` → GitHub Pages 배포(built) 뒤 **라이브 확인**: `index.html?v=138` 200(`?v=138` 2 · `#appVer` v138 · 타이틀 `웹 v138 · 앱 v1.0.49` · `#btnCadView`) · `version.json` 1.0.49/51/v138 · `js/main.js`·`builders.js`·`store.js`·`dxf.js`·`twod.js`·`cmd.js`·`fusion.js` 로컬과 MD5 일치 · `download.html` 200(v1.0.49) · `downloads/easypipe-v1.0.49.apk` 200(9,617,959 B · MD5 `24bebd11acf83ecf738da23c49bf8dda` 일치) · `.aab` 200(7,099,395 B) · `verify-v138-live.py` 8/8 PASS(밝은 바탕 f4f6f9 · 외곽선 138 · 볼트 60 · 벨로우즈 타이로드 4 · 끄면 다크 복귀 0d1014) · `verify-download.py` 114/114 PASS. **GitHub Release `v1.0.49`**: https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.49 — 자산 `easypipe-v1.0.49.apk`(9,617,959 B) · `easypipe-v1.0.49.aab`(7,099,395 B) 업로드(gh release create 가 사전 조회 403 이라 Releases API POST + `gh release upload`). **Play Console 업로드·제출 안 함**
+- **스크린샷**: `preview-v138-cad-view.png` · `preview-v138-detail-close.png` · `preview-v138-dark-toggle.png` · `preview-v138-live.png`
 
 ## 완료 — v137 (2026-12-19) · v1.0.48 — **2D 치수·패널·펌프 호·맞춤 안내 다듬기 + 👁️ 이 배관만 보기에서 큰 장비 유지**
 
