@@ -9,7 +9,7 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody,
-} from './store.js?v=131';
+} from './store.js?v=132';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -390,7 +390,7 @@ export function projectPoint(q, view) {
 //  장비·밸브 이름, 영문/한글 태그, 크기 문자열은 2D·P&ID 어디에도 쓰지 않는다.
 const SHOW_TAGS = false;
 
-const T_DIM = 0.075;    // 치수 숫자
+const T_DIM = 0.09;     // 치수 숫자 (v132: 현장 인쇄 가독성)
 const T_TAG = 0.095;    // 관경·서비스 이름
 const T_ELEV = 0.072;   // EL / BOP
 const T_SMALL = 0.068;  // 라이저·깊이 표시
@@ -446,7 +446,8 @@ function dimLine(sh, occ, a, b, opt) {
   const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (L < 0.05) return;
   const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
-  const place = o.n ? { n: o.n, off: o.off || 0.15 } : dimPlace(a, b, o.others || []);
+  let place = o.n ? { n: o.n, off: o.off || 0.15 } : dimPlace(a, b, o.others || []);
+  if (o.offMin && place.off < o.offMin) place = { n: place.n, off: o.offMin };
   const n = place.n, off = place.off;
   const gap = 0.022;
   const a1 = [a[0] + n[0] * gap, a[1] + n[1] * gap];
@@ -464,7 +465,7 @@ function dimLine(sh, occ, a, b, opt) {
   const h = o.h || T_DIM;
   if (!txt) return;
   const tw = approxTextW(txt, h);
-  const rot = Math.abs(uy) > 0.5 ? -90 : 0;
+  const rot = 0; // v132: 치수 숫자는 어느 보기에서도 수평 고정 — 대각·수직 치수 가독성
   const rad = (rot * Math.PI) / 180;
   // 글자 몸통은 기준점에서 글자 위쪽(sin r, −cos r))으로 뻗는다 — 바깥(n) 쪽에 놓는다
   const gu = [Math.sin(rad), -Math.cos(rad)];
@@ -668,10 +669,11 @@ export function buildPlan(state, opt) {
     pipeDimRuns(lines, eqs, view).forEach((r) => {
       const sel = !!o.selId && r.pids.includes(o.selId);
       if (!(o.dimAll || sel)) return;
-      if ((r.L3 || r.L) < 0.75) return;        // 짧은 스텁까지 치수 = 도면이 숫자로 덮인다
+      if ((r.L3 || r.L) < 0.12) return;        // v132: 500 구간도 치수 (120mm 미만 스텁만 제외)
       const others = allSegs.filter((sg) => Math.hypot(sg[0][0] - r.a[0], sg[0][1] - r.a[1]) > 0.002
         || Math.hypot(sg[1][0] - r.b[0], sg[1][1] - r.b[1]) > 0.002);
-      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000) });
+      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000),
+        offMin: (r.L3 || r.L) < 0.75 ? 0.27 : 0 }); // 짧은 구간은 한 단계 바깥에
     });
   }
 
@@ -714,7 +716,7 @@ function planCloseGaps(sh, pts, rw, targets, sel, p3) {
     });
     if (!best) return;
     pipeWalls(sh, q, best.t, rw, sel);
-    sh.l(LAYERS.PIPE_C, q, best.t, { dash: [0.30, 0.20], sel, thin: true });
+    sh.l(LAYERS.PIPE_C, q, best.t, { lt: 'center', dash: [0.30, 0.06, 0.06, 0.06], sel, thin: true });
   });
 }
 
@@ -983,7 +985,7 @@ function planPipe(sh, occ, ln, idx, sel, o, elevSeen, allSegs, view, targets, fa
   // v122 — 3D 좌표(pts3)를 같이 넘긴다: 화면에서만 가까운 엉뚱한 엘보로 끝을 끌어당기지 않게
   const drawn = trimPipeEndsToFaces(pts, facesEl, blockers2D, { p3: pts3 });
   // v127 — 아주 짧은 구간(25cm 미만)의 중심선은 점선 몇 토막만 남아 밀집 구간을 지저분하게 만든다: 벽선만.
-  if (planLen >= 0.25) sh.p(LAYERS.PIPE_C, drawn, { dash: [0.30, 0.20], sel, thin: true });
+  if (planLen >= 0.25) sh.p(LAYERS.PIPE_C, drawn, { lt: 'center', dash: [0.30, 0.06, 0.06, 0.06], sel, thin: true });
   sh.p(layerW, offsetPolyline(drawn, r), { sel });
   sh.p(layerW, offsetPolyline(drawn, -r), { sel });
 
@@ -1200,7 +1202,8 @@ function isoBox(sh, ring, y0, y1, view, sel, opt) {
   const lay = LAYERS.EQUIP;
   const lo = ring.map(([x, z]) => projectPoint({ x, y: y0, z }, view));
   const hi = ring.map(([x, z]) => projectPoint({ x, y: y1, z }, view));
-  sh.p(lay, lo, { closed: true, sel, thin: !!o.thin });
+  // v132: 아래(뒷면) 링은 숨은선 — 등각에서 내부선이 전부 실선으로 겹치던 문제
+  sh.p(lay, lo, { closed: true, sel, thin: true, lt: 'hidden', dash: [0.08, 0.05] });
   sh.p(lay, hi, { closed: true, sel, ...(o.topThin ? { thin: true } : { thick: 2 }) });
   const n = ring.length;
   const step = n <= 4 ? 1 : Math.round(n / 4);
@@ -1543,6 +1546,14 @@ function fittingAxis2D(e, view) {
   return [p[0] / L, p[1] / L];
 }
 
+/** 유로축의 투영 길이(0~1) — 0에 가까우면 이 보기에서 깊이 방향으로 뻗은 부속이다. */
+function fittingProjK(e, view) {
+  let a3;
+  try { a3 = equipFlowAxis(e); } catch (err) { return 1; }
+  const p = projectPoint(a3, normView(view));
+  return Math.hypot(p[0], p[1]);
+}
+
 /** 부속이 이 뷰에서 배관 유로와 거의 같은 방향인가(화면 밖으로 뻗으면 false) */
 function fittingInPlane(e, view) {
   let a3;
@@ -1660,7 +1671,7 @@ function planTee(sh, e, cIn, view, sel) {
 
   if (runL > 0.012) {
     // ① 본관 — 중심선 + 이중선. 티 몸통도 배관 벽선 그대로 지나간다(끊김 0)
-    if (runL >= 0.12) sh.p(LAYERS.PIPE_C, [p0, p1], { dash: [0.30, 0.20], sel, thin: true });
+    if (runL >= 0.12) sh.p(LAYERS.PIPE_C, [p0, p1], { lt: 'center', dash: [0.30, 0.06, 0.06, 0.06], sel, thin: true });
     pipeWalls(sh, p0, p1, r1, sel);
   } else {
     // 본관이 화면 밖(수직 라이저) — 단면 원만
@@ -1677,7 +1688,7 @@ function planTee(sh, e, cIn, view, sel) {
     const nb = Math.abs(ub[0] * -u[1] + ub[1] * u[0]);     // 분기 방향의 본관 수직 성분
     const d0 = nb > 0.2 ? r1 / nb : r1;
     const st = [c[0] + ub[0] * d0, c[1] + ub[1] * d0];
-    if (bl >= 0.12) sh.p(LAYERS.PIPE_C, [c, pb], { dash: [0.30, 0.20], sel, thin: true });
+    if (bl >= 0.12) sh.p(LAYERS.PIPE_C, [c, pb], { lt: 'center', dash: [0.30, 0.06, 0.06, 0.06], sel, thin: true });
     pipeWalls(sh, st, pb, r2, sel);
   } else if (runL > 0.012) {
     // 화면 밖(수직) 분기 — 본관 벽선은 통과시키고 그 위에 라이저 원(od/2)
@@ -1706,7 +1717,7 @@ function planElbow(sh, e, c, view, od, sel) {
       const p = projectPoint(f.tip, view);
       const R = Math.hypot(p[0] - c[0], p[1] - c[1]);
       if (R < Math.max(0.01, rw * 0.5)) return;
-      if (R >= 0.12) sh.p(LAYERS.PIPE_C, [c, p], { dash: [0.30, 0.20], sel, thin: true });
+      if (R >= 0.12) sh.p(LAYERS.PIPE_C, [c, p], { lt: 'center', dash: [0.30, 0.06, 0.06, 0.06], sel, thin: true });
       pipeWalls(sh, c, p, rw, sel);
     });
     sh.c(LAYERS.PIPE, c, rw, { sel });
@@ -1790,7 +1801,7 @@ function planElbow(sh, e, c, view, od, sel) {
             //  (예전 `dev < rw*0.3` 은 45° 엘보·작은 관경을 직선으로 뭉개 버렸다 — 사용자 `34143`)
             if (dev < Math.max(0.0015, chord * 0.02)) {
               // 엘보가 화면과 나란히 서서 직선으로 보이는 경우 — 직관과 같이 곧은 이중선
-              if (chord >= 0.12) sh.p(LAYERS.PIPE_C, [p0, p1], { dash: [0.30, 0.20], sel, thin: true });
+              if (chord >= 0.12) sh.p(LAYERS.PIPE_C, [p0, p1], { lt: 'center', dash: [0.30, 0.06, 0.06, 0.06], sel, thin: true });
               pipeWalls(sh, p0, p1, rw, sel);
               return;
             }
@@ -1897,7 +1908,7 @@ function planElbow(sh, e, c, view, od, sel) {
               }
               return ok ? keep : miter();
             };
-            if (plen >= 0.12) sh.p(LAYERS.PIPE_C, cPts, { dash: [0.30, 0.20], sel, thin: true });
+            if (plen >= 0.12) sh.p(LAYERS.PIPE_C, cPts, { lt: 'center', dash: [0.30, 0.06, 0.06, 0.06], sel, thin: true });
             sh.p(LAYERS.PIPE, off(1), { sel });
             sh.p(LAYERS.PIPE, off(-1), { sel });
             return;
@@ -1968,6 +1979,18 @@ function planFitting(sh, occ, e, sel, view, segs2d, opt) {
   const L = Math.max(0.05, Math.min((e.w || 0.2) / 2, 0.115));
   const W = Math.max(0.03, Math.min(Math.max((e.d || od) / 2, od * 0.85), 0.11));
   const lay = LAYERS.FITTING;
+  // v132: 유로가 이 보기에서 깊이 방향이면 옆모습 기호 대신 단면(원+중심 십자)으로 —
+  //  측면·정면에서 밸브가 풀사이즈 보우타이로 겹쳐 별 모양이 되던 문제.
+  if (fittingProjK(e, v) < 0.35 && !INSTR_FAM.has(t) && t !== 'elbow' && t !== 'elbow45' && t !== 'tee') {
+    const rr = Math.max(0.03, od / 2);
+    sh.c(lay, c, rr, { sel, thick: 1 });
+    sh.l(LAYERS.PIPE_C, [c[0] - rr * 1.35, c[1]], [c[0] + rr * 1.35, c[1]],
+      { sel, thin: true, lt: 'center', dash: [0.30, 0.06, 0.06, 0.06] });
+    sh.l(LAYERS.PIPE_C, [c[0], c[1] - rr * 1.35], [c[0], c[1] + rr * 1.35],
+      { sel, thin: true, lt: 'center', dash: [0.30, 0.06, 0.06, 0.06] });
+    if (VALVE_FAM.has(t)) sh.c(lay, c, rr * 0.38, { sel, thin: true });
+    return;
+  }
   // 심볼이 유로 축으로 뻗는 반길이 — 접합면(±w/2)보다 짧으면 그 틈을 선으로 잇는다.
   const ext = pidFittingExtent(e, L, W, t);
   if (o.bridge) bridgeFitting(sh, e, c, ax, ext, v, sel);
@@ -2462,10 +2485,11 @@ export function buildPid(state, opt) {
     pipeDimRuns(lines, eqs, view).forEach((r) => {
       const sel = !!o.selId && r.pids.includes(o.selId);
       if (!(o.dimAll || sel)) return;
-      if ((r.L3 || r.L) < 0.75) return;
+      if ((r.L3 || r.L) < 0.12) return;        // v132: 짧은 구간 치수 포함
       const others = allSegs.filter((sg) => Math.hypot(sg[0][0] - r.a[0], sg[0][1] - r.a[1]) > 0.002
         || Math.hypot(sg[1][0] - r.b[0], sg[1][1] - r.b[1]) > 0.002);
-      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000) });
+      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000),
+        offMin: (r.L3 || r.L) < 0.75 ? 0.27 : 0 }); // 짧은 구간은 한 단계 바깥에
     });
   }
 
@@ -2875,6 +2899,13 @@ function pidFittingStd(sh, e, sel, view, segs2d, pipeEnds) {
   const od = odOf(bore);
   // 기호 반높이 — 배관 외경을 따르되 도면에서 읽히는 크기로 묶는다
   const W = Math.min(Math.max(Math.min((e.d || od) / 2, od * 0.62), 0.028), 0.062);
+  // v132: 깊이 방향 부속은 단면 원으로 (측면 P&ID 겹침 방지) — planFitting과 같은 규칙
+  if (fittingProjK(e, v) < 0.35 && !INSTR_FAM.has(t) && t !== 'tee') {
+    const rr = Math.max(0.032, Math.min(0.07, od / 2));
+    sh.c(LAYERS.FITTING, c, rr, { sel, thick: 1 });
+    if (VALVE_FAM.has(t)) sh.c(LAYERS.FITTING, c, rr * 0.38, { sel, thin: true });
+    return;
+  }
 
   // 접합면 ↔ 기호 가장자리의 빈틈만 배관 선으로 잇는다 (기호 내부는 비운다)
   //  v1.0.22 — 접합면으로 **사선**을 그리면 수직관 끝이 꺾여 보인다(사용자 `34133`).
@@ -3118,16 +3149,25 @@ export function toDXF(prims, meta) {
 
   // ── TABLES (레이어 정의 — 없으면 CAD가 거부하는 경우가 있다) ──
   g(0, 'SECTION'); g(2, 'TABLES');
-  g(0, 'TABLE'); g(2, 'LTYPE'); g(70, 1);
+  // v132: 중심선·숨은선 선종류를 DXF에도 정의 — 예전엔 CONTINUOUS뿐이라 중심선이 실선으로 나갔다.
+  //  패턴값은 mm 단위(도면 단위). CENTER는 긴선-짧은선 일점쇄선.
+  g(0, 'TABLE'); g(2, 'LTYPE'); g(70, 3);
   g(0, 'LTYPE'); g(2, 'CONTINUOUS'); g(70, 0); g(3, 'Solid line'); g(72, 65); g(73, 0); g(40, '0.0');
+  g(0, 'LTYPE'); g(2, 'CENTER'); g(70, 0); g(3, 'Center ____ _ ____ _ ____'); g(72, 65); g(73, 4); g(40, '50.0');
+  g(49, '31.75'); g(49, '-6.35'); g(49, '6.35'); g(49, '-6.35');
+  g(0, 'LTYPE'); g(2, 'HIDDEN'); g(70, 0); g(3, 'Hidden __ __ __ __'); g(72, 65); g(73, 2); g(40, '9.525');
+  g(49, '6.35'); g(49, '-3.175');
   g(0, 'ENDTAB');
   const used = [];
   prims.forEach((p) => { if (p.layer && !used.includes(p.layer)) used.push(p.layer); });
   Object.keys(DXF_LAYER_ACI).forEach((n) => { if (!used.includes(n)) used.push(n); });
   g(0, 'TABLE'); g(2, 'LAYER'); g(70, used.length);
+  const DXF_LAYER_WT = { PIPE: 35, 'PIPE-CENTER': 13, FITTING: 25, EQUIP: 35, DIM: 13, TEXT: 18, 'DXF-REF': 13 };
   used.forEach((name) => {
     g(0, 'LAYER'); g(2, name); g(70, 0);
-    g(62, DXF_LAYER_ACI[name] || 7); g(6, 'CONTINUOUS');
+    g(62, DXF_LAYER_ACI[name] || 7);
+    g(6, name === 'PIPE-CENTER' ? 'CENTER' : 'CONTINUOUS');
+    g(370, DXF_LAYER_WT[name] || 18); // 선굵기(1/100mm) — CAD에서 굵기 위계 유지
   });
   g(0, 'ENDTAB');
   g(0, 'TABLE'); g(2, 'STYLE'); g(70, 1);
@@ -3138,33 +3178,50 @@ export function toDXF(prims, meta) {
 
   // ── ENTITIES ──
   g(0, 'SECTION'); g(2, 'ENTITIES');
+  const entHead = (p, layer) => {
+    g(8, layer); g(62, DXF_LAYER_ACI[layer] || 7);
+    if (p.lt === 'center') g(6, 'CENTER');
+    else if (p.lt === 'hidden') g(6, 'HIDDEN');
+    const wt = p.thin ? 13 : (p.thick >= 2 ? 50 : (p.thick ? 35 : null));
+    if (wt) g(370, wt);
+  };
   prims.forEach((p) => {
     const layer = p.layer || LAYERS.TEXT;
     if (p.k === 'l') {
       const a = p.a, b = p.b;
       if (!a || !b) return;
-      g(0, 'LINE'); g(8, layer); g(62, DXF_LAYER_ACI[layer] || 7);
+      g(0, 'LINE'); entHead(p, layer);
       g(10, dxfNum(mm(a[0]))); g(20, dxfNum(mm(-a[1]))); g(30, '0.0');
       g(11, dxfNum(mm(b[0]))); g(21, dxfNum(mm(-b[1]))); g(31, '0.0');
     } else if (p.k === 'p') {
       if (!p.pts || p.pts.length < 2) return;
-      g(0, 'LWPOLYLINE'); g(8, layer); g(62, DXF_LAYER_ACI[layer] || 7);
+      g(0, 'LWPOLYLINE'); entHead(p, layer);
       g(90, p.pts.length); g(70, p.closed ? 1 : 0); g(43, '0.0');
       p.pts.forEach((q) => {
         g(10, dxfNum(mm(q[0]))); g(20, dxfNum(mm(-q[1])));
       });
     } else if (p.k === 'f') {
       if (!p.pts || p.pts.length < 3) return;
-      // 채움 삼각형은 폐합 폴리라인으로 (가장 호환성이 좋다)
-      g(0, 'LWPOLYLINE'); g(8, layer); g(62, DXF_LAYER_ACI[layer] || 7);
-      g(90, p.pts.length); g(70, 1); g(43, '0.0');
-      p.pts.forEach((q) => { g(10, dxfNum(mm(q[0]))); g(20, dxfNum(mm(-q[1]))); });
+      // v132: 채움(화살촉 등)은 SOLID로 — 예전 폐합 폴리라인은 CAD에서 빈 삼각형으로 보였다.
+      if (p.pts.length === 3 || p.pts.length === 4) {
+        const q = p.pts;
+        const q4 = q.length === 4 ? q[3] : q[2];
+        g(0, 'SOLID'); entHead(p, layer);
+        g(10, dxfNum(mm(q[0][0]))); g(20, dxfNum(mm(-q[0][1]))); g(30, '0.0');
+        g(11, dxfNum(mm(q[1][0]))); g(21, dxfNum(mm(-q[1][1]))); g(31, '0.0');
+        g(12, dxfNum(mm(q[2][0]))); g(22, dxfNum(mm(-q[2][1]))); g(32, '0.0');
+        g(13, dxfNum(mm(q4[0]))); g(23, dxfNum(mm(-q4[1]))); g(33, '0.0');
+      } else {
+        g(0, 'LWPOLYLINE'); entHead(p, layer);
+        g(90, p.pts.length); g(70, 1); g(43, '0.0');
+        p.pts.forEach((qq) => { g(10, dxfNum(mm(qq[0]))); g(20, dxfNum(mm(-qq[1]))); });
+      }
     } else if (p.k === 'c') {
-      g(0, 'CIRCLE'); g(8, layer); g(62, DXF_LAYER_ACI[layer] || 7);
+      g(0, 'CIRCLE'); entHead(p, layer);
       g(10, dxfNum(mm(p.c[0]))); g(20, dxfNum(mm(-p.c[1]))); g(30, '0.0');
       g(40, dxfNum(mm(p.r)));
     } else if (p.k === 'a') {
-      g(0, 'ARC'); g(8, layer); g(62, DXF_LAYER_ACI[layer] || 7);
+      g(0, 'ARC'); entHead(p, layer);
       g(10, dxfNum(mm(p.c[0]))); g(20, dxfNum(mm(-p.c[1]))); g(30, '0.0');
       g(40, dxfNum(mm(p.r)));
       // 화면(y 아래) → DXF(y 위) 로 뒤집히므로 각도도 부호가 바뀐다.
@@ -3172,11 +3229,11 @@ export function toDXF(prims, meta) {
     } else if (p.k === 't') {
       const s = sanitizeDxfText(p.s);
       if (!s) return;
-      g(0, 'TEXT'); g(8, layer); g(62, DXF_LAYER_ACI[layer] || 7);
+      g(0, 'TEXT'); entHead(p, layer);
       g(10, dxfNum(mm(p.p[0]))); g(20, dxfNum(mm(-p.p[1]))); g(30, '0.0');
       g(40, dxfNum(mm(Math.max(0.02, p.h || 0.15))));
       g(1, s);
-      if (p.rot) g(50, dxfNum(p.rot));
+      if (p.rot) g(50, dxfNum(-p.rot)); // y축 뒤집힘에 맞춰 회전 부호 반전
       const al = p.al === 'c' ? 1 : (p.al === 'r' ? 2 : 0);
       if (al) {
         g(72, al);

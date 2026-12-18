@@ -1,3 +1,26 @@
+## 완료 — v132 (2026-12-18) · v1.0.43 — 2D·P&ID·DXF **인쇄 가독성·중심선·단면·치수·DXF 패치(뮤즈)**
+
+사용자가 전달한 2D 패치(`attachments/2026-12-18/이지배관 2D 패치-47d755d9550b4f3494008b2b5104f047.patch` — `js/dxf.js`·`js/twod.js`)를 `git apply --check`로 충돌 없음 확인 후 적용했다.
+
+- **적용 내용**
+  - ① **인쇄(흰 배경) 가독성**: 인쇄에서 격자 제거 · 선 굵기 위계(장비 3.4 · 배관 2.6 · 일반 2.0 · 치수 1.3 · 보조 1.15px) · 진한 paper 색 · 표제란 흰 배경 채움 · 실제 배율 `SCALE 1:n` · 하단 도구막대(`#twoBar`·`kbDirBar`) 여백 반영 · 글자 최소 크기(화면 8~12.5px · 인쇄 11~15px) · 치수 숫자 생략 금지
+  - ② **중심선 일점쇄선** `lt:'center'`(dash 0.30/0.06/0.06/0.06) · 대각 보기 아래 링 숨은선 `lt:'hidden'`(0.08/0.05)
+  - ③ **깊이 방향 부속 단면**(원+중심 십자) — 정면·측면 밸브가 보우타이로 겹쳐 별 모양이 되던 문제 해소
+  - ④ **120mm 이상(500mm 구간 포함) 치수 표시** · 치수 숫자 수평 고정(`rot=0`) · 짧은 구간은 바깥(`offMin 0.27`)에 배치
+  - ⑤ **DXF 내보내기**: `CENTER`/`HIDDEN` LTYPE 정의 · 레이어·엔티티 선굵기 코드 370 · 채움 `SOLID` 화살촉 · `TEXT` 회전 부호 반전(-rot)
+- **검증 — `tools/verify-v132.py` 107/107 PASS** (1100×820 · 390×844 실브라우저, **🎓 예시 도면 불러오기** 버튼 실제 클릭 · 로컬 서버 `?v=132`)
+  - ⓪ 파일: `?v=132`(index·js 6파일, `?v=131` 0) · version.json 1.0.43/45/v132 · APK 크기·MD5 일치 · download.html v1.0.43 · gradle 45/1.0.43 · version-log v132
+  - ① 예시 도면: 배관 2 · 장비 5(pump·yvalve·valve·flange·elbow) · 안내 토스트
+  - ②③ 2D·P&ID 5보기(평면·정면·측면·좌대각·우대각): 스크린샷 `preview-v132-2d-*.png`·`preview-v132-pid-*.png` — 도면이 usable 안에 들어오고 **#twoBar에 가리지 않음**(2D 평면 도면 아래 424 ≤ 바 위 650, 5보기 모두) · 중심선 일점쇄선(2D 평면 4개) · 대각 숨은선 7개(EQUIP, dash [0.08,0.05]) · 측면 단면 원 5개·보우타이 삼각형 0(2D·P&ID 모두) · 평면 보우타이는 그대로 4개 · 치수 전부 `rot=0` · 2D 평면·정면·측면·대각과 P&ID 평면·측면에 **500mm 치수** 표시(정면은 깊이 방향이라 1,000만) · 500 숫자가 배관 밖(2D 0.204m · P&ID 0.286m)
+  - ④ 인쇄(흰 배경) `preview-v132-print-white.png`(2200×1528) · 패널 `preview-v132-print-panel.png` — 모서리 흰색 · **격자 색 0픽셀** · 잉크 2.33% · 표제란 흰 채움(81.2%) + 테두리·글씨 · `SCALE 1:24`(실제 배율)
+  - ⑤ DXF: 2D 우대각 24,121 B · P&ID 평면 3,973 B — LTYPE `CONTINUOUS·CENTER·HIDDEN` · `PIPE-CENTER`→CENTER·370=13 · `PIPE` 370=35 · `FITTING` 370=25 · CENTER 엔티티 4 · HIDDEN 엔티티 7 · SOLID 4 · 370 엔티티 87 · 단위 검사 TEXT 30°→`50=-30`, LINE CENTER 370=13, LWPOLYLINE HIDDEN, SOLID
+  - ⑥ 콘솔·페이지 에러 0 · ⑦ 모바일 390×844 2D 평면 `preview-v132-2d-mobile.png`(도면 아래 484 ≤ 바 위 749, 에러 0)
+  - **회귀**: verify-v127 **42/48**(실패 6 전부 구버전 v127 버전 문자열 · 2D/P&ID 기능 항목 전부 PASS) · verify-v131 **26/32**(실패 6 전부 구버전 v131 버전 문자열) · verify-download **112/114**(실패 2는 push 전 라이브가 옛 v1.0.42를 보던 것 → 반영 후 라이브에서 재확인)
+  - 눈 확인 소견: 깊이 방향 단면 원이 배관 선·중심 십자와 자연스럽게 붙음(측면에서 Y스트레이너·게이트밸브·플랜지 원이 겹쳐도 깔끔한 동심원) · 500mm 치수는 파이프 바깥에 수평 숫자로 겹침 없음 · 인쇄는 격자 없이 장비(진한 파랑)·배관(진한 검정)·부속(진한 갈색)·치수(가는 선) 굵기/색 구분 선명, 표제란 흰 바탕 · 도면이 하단 도구막대 위로 올라와 가리지 않음
+- **배포**: 캐시 버스터 `?v=132` · version.json v1.0.43/v132/45 · download.html v1.0.43 · versionCode 45 / versionName 1.0.43 · APK/AAB 빌드 · `git push` 후 라이브 HTTP 200 확인
+- **빌드** `downloads/easypipe-v1.0.43.apk` 9,511,255 B (MD5 `e9d6dad947091713e2721fb0af5ed4a7` · versionCode 45 / 1.0.43 · assets `?v=132`·`lt: 'hidden'`·print 격자 제거 확인 · apksigner 인증서 SHA-256 `89519bca…3c250f86` 일치) · `downloads/easypipe-v1.0.43.aab` 7,067,962 B · `downloads/easypipe.apk` 갱신. **Play Console 업로드는 하지 않음**.
+- **스크린샷** `preview-v132-2d-{top,front,side,iso-l,iso-r}.png` · `preview-v132-pid-{top,front,side,iso-l,iso-r}.png` · `preview-v132-print-white.png` · `preview-v132-print-panel.png` · `preview-v132-2d-mobile.png`.
+
 ## 완료 — v131 (2026-12-18) · v1.0.42 — 밸브·부속·장비 **플랜지까지 몸통 색으로 통일**
 
 사용자 제보(2026-12-18 아침): 웨이퍼 체크밸브(`CV-101`)를 파랑(`#3b82f6`)으로 바꿨더니 가운데 몸통만 파래지고

@@ -5,12 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=131';
-import { parseCommand } from './cmd.js?v=131';
+import { makePipe } from './store.js?v=132';
+import { parseCommand } from './cmd.js?v=132';
 import {
   buildPlan, buildPid, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
   PLAN_VIEWS, projectPoint, normView, isIsoView,
-} from './dxf.js?v=131';
+} from './dxf.js?v=132';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -25,9 +25,9 @@ const THEME = {
   },
   paper: {
     bg: '#ffffff', grid: '#eef2f6', grid5: '#dfe6ee', axis: '#c9d4e0',
-    pipe: '#16202a', center: '#6b7a89', fill: 'rgba(22,32,42,0.04)',
-    fitting: '#8a5c00', equip: '#1f4f8f', dim: '#41505e', text: '#101820',
-    ref: '#a9b4c0', sel: '#b26b00', frame: '#1b2530', chrome: '#1b2530',
+    pipe: '#10161d', center: '#44535f', fill: 'rgba(22,32,42,0.04)',
+    fitting: '#6e4800', equip: '#17457e', dim: '#26333f', text: '#0b1118',
+    ref: '#7e8b98', sel: '#b26b00', frame: '#1b2530', chrome: '#1b2530',
     ui: 'rgba(255,255,255,0.86)',
   },
 };
@@ -162,6 +162,13 @@ export class TwoD {
     if (props && props.top - vq.top < h * 0.35) {
       if (vq.right - props.left < w * 0.45) r = Math.max(r, vq.right - props.left + 10);
     }
+    // v132: 하단 도구막대(#twoBar 등)에 도면이 가려지지 않게 위·아래 여백 반영
+    for (const id of ['twoBar', 'kbDirBar']) {
+      const q = vis(document.getElementById(id));
+      if (!q) continue;
+      if (q.top - vq.top > h * 0.5) b = Math.max(b, vq.bottom - q.top + 10);
+      else t = Math.max(t, q.bottom - vq.top + 10);
+    }
     return { x0: l, y0: t, w: Math.max(80, w - l - r), h: Math.max(80, h - t - b) };
   }
 
@@ -293,13 +300,13 @@ export class TwoD {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    this.paintGrid(ctx, w, h, T, X, Y, S);
+    if (!o.print) this.paintGrid(ctx, w, h, T, X, Y, S); // v132: 인쇄 도면에 격자 없음
     if (this.mode !== 'pid' && this.view === 'top') this.paintFloorPlan(ctx, T, S, X, Y);
     if (this.mode !== 'pid' && this.view !== 'top') this.paintFloorLine(ctx, T, X, Y, S);
 
     // ── 원시 도형 ──
     const used = [];
-    sheet.prims.forEach((p) => this.paintPrim(ctx, p, T, PT, S, used));
+    sheet.prims.forEach((p) => this.paintPrim(ctx, p, T, PT, S, used, !!o.print));
 
     // ── 화면 전용 표시(스냅·미리보기·기준선) ──
     if (o.ui) {
@@ -378,7 +385,7 @@ export class TwoD {
     ctx.restore();
   }
 
-  paintPrim(ctx, p, T, PT, S, used) {
+  paintPrim(ctx, p, T, PT, S, used, print) {
     const byLayer = {
       [LAYERS.PIPE]: T.pipe,
       [LAYERS.PIPE_C]: T.center,
@@ -388,12 +395,22 @@ export class TwoD {
       [LAYERS.TEXT]: T.text,
     };
     const color = p.sel ? T.sel : (p.ref ? T.ref : (p.dim ? T.dim : (byLayer[p.layer] || T.text)));
-    const base = p.ref ? 0.85 : (p.thick ? 2.0 : (p.thin ? 0.9 : 1.4));
+    // v132: 굵기 위계 — 장비 외곽(thick 2) > 배관·부속(thick 1) > 일반 > 치수 > 중심·보조선(thin).
+    //  인쇄에서는 한 단계씩 굵게(축소 인쇄에서도 선이 살아남게).
+    const base = p.ref ? 0.9
+      : p.thick >= 2 ? (print ? 3.4 : 2.6)
+        : p.thick ? (print ? 2.6 : 2.0)
+          : p.thin ? (print ? 1.15 : 1.0)
+            : p.layer === LAYERS.DIM ? (print ? 1.3 : 1.1)
+              : (print ? 2.0 : 1.6);
     ctx.save();
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
     ctx.lineWidth = base * (p.sel ? 1.35 : 1);
-    if (p.dash) ctx.setLineDash(p.dash.map((d) => d * S));
+    if (p.dash) {
+      // 종이 공간 선종류 — 전체 맞춤으로 배율이 작아져도 패턴이 뭉개지지 않게 px 하한
+      ctx.setLineDash(p.dash.map((d, i) => Math.max(d * S, i === 0 ? (print ? 13 : 11) : 3)));
+    }
     if (p.k === 'l') {
       const a = PT(p.a), b = PT(p.b);
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
@@ -429,8 +446,10 @@ export class TwoD {
       ctx.stroke();
     } else if (p.k === 't') {
       if (!p.s) return;
-      // CAD 도면 비율 — 글자는 작고 단정하게(화면에서 6.5~11px).
-      const px = Math.max(6.5, Math.min(11, (p.h || 0.16) * S));
+      // v132: 현장 가독성 — 화면 8~12.5px, 인쇄 11~15px (예전 6.5px 바닥값은 인쇄에서 안 읽혔다)
+      const px = print
+        ? Math.max(11, Math.min(15, (p.h || 0.16) * S))
+        : Math.max(8, Math.min(12.5, (p.h || 0.16) * S));
       ctx.font = `${p.sel ? 700 : 500} ${px}px ${FONT}`;
       const wpx = ctx.measureText(p.s).width;
       const ang = ((p.rot || 0) * Math.PI) / 180;
@@ -450,7 +469,7 @@ export class TwoD {
             const bb = textObb(qq, wpx, px, p.al, ang);
             if (!used.some((u) => obbHit(bb, u))) { box = bb; q = qq; found = true; break; }
           }
-          if (!found) return;      // 자리가 없으면 그리지 않는다 — 도면이 글자로 덮이지 않게
+          if (!found && p.layer !== LAYERS.DIM) return; // 치수 숫자는 겹쳐도 반드시 그린다
         }
         used.push(box);
         // 검증용 — 화면에 실제로 그린 글자 상자를 남긴다(겹침 자동 검사)
@@ -462,9 +481,9 @@ export class TwoD {
       ctx.translate(q[0], q[1]);
       if (p.rot) ctx.rotate((p.rot * Math.PI) / 180);
       // 어두운 배경에서 글자가 배관 선에 묻히지 않게 얇은 테두리를 준다
-      ctx.lineWidth = 3;
+      ctx.lineWidth = print ? 2 : 3;
       ctx.strokeStyle = T.bg;
-      ctx.globalAlpha = 0.72;
+      ctx.globalAlpha = print ? 0.55 : 0.72;
       ctx.strokeText(p.s, 0, 0);
       ctx.globalAlpha = 1;
       ctx.fillText(p.s, 0, 0);
@@ -1078,6 +1097,7 @@ export class TwoD {
       theme: opt.white ? 'paper' : 'dark',
       sheet,
       ui: false,
+      print: !!opt.white,
     });
     if (opt.white) this.paintSheetFrame(ctx, w, h, THEME.paper, opt);
     return { url: cv.toDataURL('image/png'), w: cv.width, h: cv.height, white: !!opt.white };
@@ -1117,6 +1137,8 @@ export class TwoD {
     // 표제란 (아래 오른쪽)
     const tw = Math.min(300, w * 0.42), th = 74;
     const tx = w - m - 8 - tw, ty = h - m - 8 - th;
+    ctx.fillStyle = T.bg; // 도면 선이 표제란 밑으로 비치지 않게
+    ctx.fillRect(tx, ty, tw, th);
     ctx.strokeStyle = T.frame;
     ctx.lineWidth = 1.2;
     ctx.strokeRect(tx, ty, tw, th);
@@ -1144,10 +1166,8 @@ export class TwoD {
     const ds = `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
     ctx.font = `500 10px ${FONT}`;
     ctx.fillText(ds, tx + 8, ty + 60);
-    // 축척 1:n (96dpi 기준)
-    let denom = 1000 / Math.max(1, S * 0.2646);
-    const nice = [10, 20, 25, 50, 75, 100, 150, 200, 250, 300, 500, 750, 1000];
-    denom = nice.reduce((a, b) => (Math.abs(b - denom) < Math.abs(a - denom) ? b : a), nice[0]);
+    // 축척 1:n (96dpi 기준) — v132: 표준값으로 반올림하지 않고 실제 배율을 적는다(표기와 그림 일치)
+    const denom = Math.max(1, Math.round(1000 / Math.max(1, S * 0.2646)));
     ctx.fillText(`SCALE 1:${denom}`, tx + tw * 0.62 + 8, ty + 60);
     ctx.fillText(`A4 · mm`, tx + tw * 0.62 + 8, ty + 36);
     ctx.restore();

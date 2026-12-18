@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=131';
-import { buildScene } from './builders.js?v=131';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=131';
-import { buildOBJ } from './obj.js?v=131';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=131';
-import { parseCommand, CMD_HELP } from './cmd.js?v=131';
-import { buildDimItems } from './dims.js?v=131';
-import { buildAiImageParts } from './zoom.js?v=131';
-import { TwoD } from './twod.js?v=131';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=131';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=131';
+} from './store.js?v=132';
+import { buildScene } from './builders.js?v=132';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=132';
+import { buildOBJ } from './obj.js?v=132';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=132';
+import { parseCommand, CMD_HELP } from './cmd.js?v=132';
+import { buildDimItems } from './dims.js?v=132';
+import { buildAiImageParts } from './zoom.js?v=132';
+import { TwoD } from './twod.js?v=132';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=132';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=132';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=131';
+import { gateOutput } from './monetize.js?v=132';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
