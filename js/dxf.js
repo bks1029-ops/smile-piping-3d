@@ -9,7 +9,7 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody,
-} from './store.js?v=136';
+} from './store.js?v=137';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -583,7 +583,10 @@ function breakMark(sh, c, sel) {
  *  끊김 표시(또는 라이저 원)만 남는다. 그래서 정면에서 `500` 이, 측면에서 `1,000` 이 그 보기에서만
  *  빠지고 다른 보기와 달리 치수가 일관되게 보이지 않았다(뮤즈 v135 재검증).
  *  90° 방향을 바꾸지 않고 접힌 배관의 실제 3D 길이를 다른 치수와 같은 DIM 레이어 숫자로 적고,
- *  깊이 축(X·Z·↑)을 작게 옆에 붙인다. 지시선으로 끊김 표시와 잇는다.
+ *  깊이 축(X·Z·↑)을 작게 옆에 붙인다.
+ * v137 — 뮤즈 v136 재검증: "측면은 치수선 없이 라벨만 도면 위쪽에 떠 보였다" → 다른 치수와 같은
+ *  **치수선**(양 끝 화살촉 · 보조 틱 · 위에 숫자) 막대를 끊김 표시 옆에 두고, 끊김 표시에서
+ *  막대까지 얇은 지시선으로 잇는다. 자리는 겹치지 않는 가까운 곳부터 고른다.
  */
 function collapsedPipeDim(sh, occ, c, a3, b3, sel, opt) {
   if (!a3 || !b3) return false;
@@ -596,37 +599,52 @@ function collapsedPipeDim(sh, occ, c, a3, b3, sel, opt) {
   const txt = fmtInt(mm);
   const h = T_DIM;
   const tw = approxTextW(txt, h);
-  // 자리 후보 — 끊김 표시에서 가까운 곳부터, 멀리(펌프 상자 밖)까지. 겹치지 않는 첫 자리에 쓴다.
-  const spot = (dx, dy, al) => [c[0] + dx - (al === 'r' ? tw : 0), c[1] + dy];
+  const aw = approxTextW(axTxt, T_SMALL);
+  const labelW = tw + 0.025 + aw;
+  const bw = Math.max(0.36, labelW + 0.20);      // 치수선 막대 길이(m)
+  const as = Math.min(0.045, bw * 0.14);          // 화살촉 크기
+  // 치수선 막대 중심(c 기준 dx, dy) 후보 — 가까운 곳부터. dy < 0 은 화면 위쪽.
   const cands = [
-    [spot(0.12, -0.12, 'l'), 'l'], [spot(-0.12, -0.12, 'r'), 'r'],
-    [spot(0.12, 0.26, 'l'), 'l'], [spot(-0.12, 0.26, 'r'), 'r'],
-    [spot(0.12, -0.34, 'l'), 'l'], [spot(-0.12, -0.34, 'r'), 'r'],
-    [spot(0.35, -0.35, 'l'), 'l'], [spot(-0.35, -0.35, 'r'), 'r'],
-    [spot(0.60, -0.20, 'l'), 'l'], [spot(-0.60, -0.20, 'r'), 'r'],
-    [spot(0.60, 0.30, 'l'), 'l'], [spot(-0.60, 0.30, 'r'), 'r'],
-    [spot(0.90, -0.45, 'l'), 'l'], [spot(-0.90, -0.45, 'r'), 'r'],
-    [spot(0.42, -0.95, 'l'), 'l'], [spot(-0.42, -0.95, 'r'), 'r'],
-    [spot(0.42, 0.55, 'l'), 'l'], [spot(-0.42, 0.55, 'r'), 'r'],
-    [spot(1.20, -0.60, 'l'), 'l'], [spot(-1.20, -0.60, 'r'), 'r'],
+    [0, 0.32], [0.42, 0], [-0.42, 0], [0, -0.30],
+    [0.42, 0.32], [-0.42, 0.32], [0.42, -0.30], [-0.42, -0.30],
+    [0.62, 0], [-0.62, 0], [0, 0.60], [0, -0.58],
+    [0.62, 0.56], [-0.62, 0.56], [0.62, -0.52], [-0.62, -0.52],
+    [0, 0.86], [0, -0.84], [0.92, 0], [-0.92, 0],
+    [0.92, 0.5], [-0.92, 0.5], [0.92, -0.5], [-0.92, -0.5],
+    [1.2, 0.3], [-1.2, 0.3], [1.2, -0.3], [-1.2, -0.3],
   ];
-  for (const [q, al] of cands) {
-    const box = textBox(q, `${txt} ${axTxt}`, h, { al });
-    if (occ.hit(box)) continue;
-    sh.t(LAYERS.DIM, q, txt, h, { al, sel });
-    // 깊이 축 글자 — 숫자 오른쪽에 작게
-    const q2 = [al === 'l' ? q[0] + tw + 0.025 : q[0] - tw - 0.025, q[1]];
-    sh.t(LAYERS.DIM, q2, axTxt, T_SMALL, { al: al === 'l' ? 'l' : 'r', sel });
-    occ.add(box);
-    // 끊김 표시 → 숫자 자리 짧은 지시선
-    const near = [Math.max(Math.min(c[0], q[0]), Math.min(c[0], q[0] + tw)), q[1] + h * 0.25];
+  const drawAt = (cx, cy) => {
+    const half = bw / 2;
+    // ① 치수선(가로 막대) + 양 끝 화살촉 + 보조 틱 — 다른 치수선(dimLine)과 같은 모양
+    sh.l(LAYERS.DIM, [cx - half, cy], [cx + half, cy], { sel });
+    dimArrow(sh, [cx - half, cy], [1, 0], as, sel);
+    dimArrow(sh, [cx + half, cy], [-1, 0], as, sel);
+    sh.l(LAYERS.DIM, [cx - half, cy - 0.042], [cx - half, cy + 0.042], { thin: true, sel });
+    sh.l(LAYERS.DIM, [cx + half, cy - 0.042], [cx + half, cy + 0.042], { thin: true, sel });
+    // ② 끊김 표시 → 막대(가까운 자리) 지시선 + 기준점 동그라미
+    const ex = Math.max(cx - half, Math.min(cx + half, c[0]));
+    const near = [ex, cy];
     sh.l(LAYERS.DIM, [c[0], c[1]], near, { thin: true, sel });
+    sh.c(LAYERS.DIM, [c[0], c[1]], 0.013, { thin: true, sel });
+    // ③ 숫자 + 깊이 축 글자(작게) — 막대 위에 나란히
+    const x0 = cx - labelW / 2;
+    sh.t(LAYERS.DIM, [x0, cy - 0.035], txt, h, { al: 'l', sel });
+    sh.t(LAYERS.DIM, [x0 + tw + 0.025, cy - 0.035], axTxt, T_SMALL, { al: 'l', sel });
+  };
+  const boxAt = (cx, cy) => ({
+    x0: cx - bw / 2 - 0.02, x1: cx + bw / 2 + 0.02,
+    y0: cy - h - 0.075, y1: cy + 0.055, w: bw + 0.04, h: h + 0.13,
+  });
+  for (const [dx, dy] of cands) {
+    const cx = c[0] + dx, cy = c[1] + dy;
+    const box = boxAt(cx, cy);
+    if (occ.hit(box)) continue;
+    drawAt(cx, cy);
+    occ.add(box);
     return true;
   }
   // 자리가 없어도 치수 숫자는 빠뜨리지 않는다
-  const q0 = cands[0][0], al0 = cands[0][1];
-  sh.t(LAYERS.DIM, q0, txt, h, { al: al0, sel });
-  sh.t(LAYERS.DIM, [q0[0] + tw + 0.025, q0[1]], axTxt, T_SMALL, { al: 'l', sel });
+  drawAt(c[0] + cands[0][0], c[1] + cands[0][1]);
   return true;
 }
 
@@ -677,10 +695,25 @@ export function buildPlan(state, opt) {
     const c = P(e);
     const sx = view === 'side' ? Math.max(0.1, e.d || 0.4) : Math.max(0.1, e.w || 0.4);
     const sy = view === 'top' ? Math.max(0.1, e.d || 0.4) : Math.max(0.1, e.h || 0.4);
-    occ.add({
-      x0: c[0] - sx / 2, y0: c[1] - sy / 2, x1: c[0] + sx / 2, y1: c[1] + sy / 2,
-      w: sx, h: sy,
-    });
+    if (view === 'top') {
+      occ.add({
+        x0: c[0] - sx / 2, y0: c[1] - sy / 2, x1: c[0] + sx / 2, y1: c[1] + sy / 2,
+        w: sx, h: sy,
+      });
+      return;
+    }
+    // v137 — 정면·측면 입면은 바닥(c[1])에서 위로 sy 만큼 솟는다 — 예전처럼 c 중심으로 잡으면
+    //  위쪽 반(펌프 원호·모터)이 빈 곳으로, 바닥 아래가 장비로 잘못 잡혀 치수·라벨이 펌프 위에 얹혔다.
+    let y0 = c[1] - sy;
+    let x0 = c[0] - sx / 2, x1 = c[0] + sx / 2;
+    if (e.type === 'pump' || e.type === 'vpump' || e.type === 'mpump') {
+      // 원심펌프 입면의 동그란 케이싱(planBody)도 피한다 — 치수선이 펌프 원을 가로지르지 않게
+      const rc = Math.max(0.06, Math.min((sx / 2) * 0.72, sy * 0.34));
+      const cyc = c[1] - sy * 0.55;
+      y0 = Math.min(y0, cyc - rc);
+      x0 = Math.min(x0, c[0] - rc); x1 = Math.max(x1, c[0] + rc);
+    }
+    occ.add({ x0, y0, x1, y1: c[1], w: x1 - x0, h: c[1] - y0 });
   });
 
   // v136 — 정면·측면에서 깊이 방향으로 겹쳐 접히는 부속 단면 기호를 펼칠 자리
@@ -689,7 +722,7 @@ export function buildPlan(state, opt) {
   secOff.forEach((so, id) => {
     const e = eqs.find((q) => q && q.id === id);
     if (!e) return;
-    const r = Math.max(0.03, odOf(e.bore1 || e.bore || '100A') / 2) * 1.55;
+    const r = Math.max(0.03, odOf(e.bore1 || e.bore || '100A') / 2) * 1.12;   // v137 — 가리기 판 줄어든 만큼
     const cx = so.anchor[0] + so.dx, cy = so.anchor[1] + so.dy;
     occ.add({ x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r, w: 2 * r, h: 2 * r });
   });
@@ -736,8 +769,7 @@ export function buildPlan(state, opt) {
       if ((r.L3 || r.L) < 0.12) return;        // v132: 500 구간도 치수 (120mm 미만 스텁만 제외)
       const others = allSegs.filter((sg) => Math.hypot(sg[0][0] - r.a[0], sg[0][1] - r.a[1]) > 0.002
         || Math.hypot(sg[1][0] - r.b[0], sg[1][1] - r.b[1]) > 0.002);
-      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000),
-        offMin: (r.L3 || r.L) < 0.75 ? 0.27 : 0 }); // 짧은 구간은 한 단계 바깥에
+      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000) });
     });
   }
 
@@ -1777,7 +1809,9 @@ function drawSectionFitting(sh, e, c, rr, sel, opt) {
   if (o.mask !== false) {
     const mp = [];
     const k = 22;
-    const mr = r * 1.55;
+    // v137 — 가리기 판을 기호 외곽 원(r) 바로 안쪽까지만. 예전 1.55r 판은 이웃한 펌프 외곽 원 호가
+    //  지나가는 자리까지 덮어 파란 호가 끊겨 보였다(뮤즈 v136 재검증: 2D 측면 펌프 왼쪽 아래 호).
+    const mr = r * 1.05;
     for (let i = 0; i < k; i += 1) {
       const a = (i / k) * Math.PI * 2;
       mp.push([c[0] + Math.cos(a) * mr, c[1] + Math.sin(a) * mr]);
@@ -2514,7 +2548,7 @@ export function buildPid(state, opt) {
     for (let i = 1; i < pts.length; i += 1) {
       planLen += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
     }
-    return { pipe, pts, q3, p3, planLen, sel: pipe.id === o.selId, opts: pts.length >= 2 };
+    return { pipe, pts, pts0: pts.map((q) => [q[0], q[1]]), q3, p3, planLen, sel: pipe.id === o.selId, opts: pts.length >= 2 };
   });
 
   // 치수선을 어느 쪽에 놓을지 견줄 때 쓰는 전체 배관 구간
@@ -2641,7 +2675,7 @@ export function buildPid(state, opt) {
   secOff.forEach((so, id) => {
     const e = eqs.find((q) => q && q.id === id);
     if (!e) return;
-    const r = Math.max(0.032, Math.min(0.07, odOf(e.bore1 || e.bore || '100A') / 2)) * 1.55;
+    const r = Math.max(0.032, Math.min(0.07, odOf(e.bore1 || e.bore || '100A') / 2)) * 1.12;   // v137
     const cx = so.anchor[0] + so.dx * 1.15, cy = so.anchor[1] + so.dy;
     occ.add({ x0: cx - r, y0: cy - r, x1: cx + r, y1: cy + r, w: 2 * r, h: 2 * r });
   });
@@ -2700,15 +2734,47 @@ export function buildPid(state, opt) {
 
   // ── ④ 바깥 길이 치수 — 2D 평면과 같은 CAD 스타일 ─────────────────────────
   //  v1.0.21 — 일직선으로 이어진 배관은 **총 기장 1개**로 합쳐 그린다(계획과 같은 규칙).
+  //  v137 — 치수선 끝점은 이 보기에 그려지는 선의 끝과 맞춘다(뮤즈 v136 재검증: P&ID 정면 양 끝 틱이
+  //   배관 시작/끝과 안 맞음). P&ID는 엘보에 물린 배관 끝을 두 배관 중심선의 만남점(엘보 중심)까지
+  //   늘이거나 줄여 그리므로(pidElbowJoins·엘보 기호), 깊이 방향으로 접쳐 그 조정이 안 된 뷰에서도
+  //   엘보에 물린 배관 끝은 엘보 중심(projected)으로 본다.
   if (o.dimAll || o.selId) {
-    pipeDimRuns(lines, eqs, view).forEach((r) => {
+    const elbowTips = [];
+    eqs.forEach((e) => {
+      if (!e || (e.type !== 'elbow' && e.type !== 'elbow45')) return;
+      let faceLen = 0;
+      try { faceLen = elbowDims(e.type, e.bore).face || 0; } catch (err) { faceLen = 0; }
+      const tol3 = Math.max(0.06, faceLen * 1.25);
+      try {
+        (equipConnectFaces(e) || []).forEach((f) => {
+          if (f && f.tip) elbowTips.push({ tip: f.tip, c: projectPoint(e, view), tol3 });
+        });
+      } catch (err) { /* 무시 */ }
+    });
+    const dimLines = lines.map((ln) => {
+      const pts = (ln.pts0 || ln.pts).map((q) => [q[0], q[1]]);
+      const p3 = ln.p3 || [];
+      if (pts.length >= 2 && elbowTips.length) {
+        [0, pts.length - 1].forEach((i) => {
+          const tip3 = p3[i];
+          if (!tip3) return;
+          let best = null;
+          elbowTips.forEach((et) => {
+            const d = dist3(tip3, et.tip);
+            if (d <= et.tol3 && (!best || d < best.d)) best = { d, et };
+          });
+          if (best) pts[i] = [best.et.c[0], best.et.c[1]];     // 엘보상점(꼭지점)까지 그린 선의 끝
+        });
+      }
+      return { ...ln, pts };
+    });
+    pipeDimRuns(dimLines, eqs, view).forEach((r) => {
       const sel = !!o.selId && r.pids.includes(o.selId);
       if (!(o.dimAll || sel)) return;
       if ((r.L3 || r.L) < 0.12) return;        // v132: 짧은 구간 치수 포함
       const others = allSegs.filter((sg) => Math.hypot(sg[0][0] - r.a[0], sg[0][1] - r.a[1]) > 0.002
         || Math.hypot(sg[1][0] - r.b[0], sg[1][1] - r.b[1]) > 0.002);
-      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000),
-        offMin: (r.L3 || r.L) < 0.75 ? 0.27 : 0 }); // 짧은 구간은 한 단계 바깥에
+      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000) });
     });
   }
 

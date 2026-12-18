@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `49` · versionName `1.0.47`** (2026-12-18 · 부속 자석 스냅 · 15mm 미세 중심 맞춤 · 🧲 맞춤 버튼 · 2D 10보기 치수·컷·패널·측면 단면 다듬기) |
+| 최신 버전 | **versionCode `50` · versionName `1.0.48`** (2026-12-19 · 2D 치수·맞춤 safe rect·펌프 호·🧲 맞춤 안내 다듬기 · 👁️ 이 배관만 보기에서 큰 장비 유지) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.47.apk` · `downloads/easypipe-v1.0.47.aab` |
+| 결과물 | `downloads/easypipe-v1.0.48.apk` · `downloads/easypipe-v1.0.48.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -80,6 +80,7 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.48** | **50** | 2026-12-19 | 9,592,535 B | **2D 치수·패널·펌프 호·맞춤 안내 + 집중 보기 큰 장비 유지** (웹 v137) — ① 실사용 예시 도면 경로 일관화(2D·P&ID에서 불러오기 → 항상 3D 명령 경로 · 1,000/500 직각) ② 접힘 치수 = 치수선 막대(화살촉·틱·지시선) ③ 짧은 구간 `offMin 0.27` 제거 → 치수선 0.15m ④ P&ID 치수 끝점 엘보 중심 ⑤ 2D 맞춤 safe rect(서랍·속성·인쇄 패널·twoPad·모바일 바텀시트) ⑥ 단면 기호 MASK 1.05r → 펌프 원 호 안 끊김 ⑦ 🧲 맞춤 이미 맞은 상태 안내 구분 ⑧ 👁️ 이 배관만 보기에서 큰 장비(펌프·탱크·열교환기 등) 유지 |
 | **1.0.32** | **34** | 2026-12-16 | 9,375,755 B | **👁️ 배관 집중 보기(부분 수정)** (웹 v121) — [👁️ 이 배관만 보기] 이어진 한 가닥만 격리 · [🔍 주변만 보기] ±2칸·배너 [−1칸][+1칸] · [☑️ 여러 개 선택]→[👁️ 고른 것만 보기] · 긴 다단 배관 구간 단위 부분 숨김 · 숨긴 것은 레이캐스트/터치 픽 제외 · 새 배관·부속 자동 표시 · [전체 보기] 복귀 |
 | **1.0.31** | **33** | 2026-12-16 | 9,351,687 B | **광고 전용(구독 제외)** — 광고 제거 월정액(`easypipe_ad_free_monthly`)·Google Play Billing 라이브러리·`com.android.vending.BILLING` 권한·구독 UI/복원 제거, AdMob 보상형 광고(30분 무료)만 유지. 웹 v120(`js/monetize.js` 광고 보상 게이트만) · `privacy.html` 결제 조항 삭제 |
 | **1.0.26** | **27** | 2026-12-14 | 9,604,687 B | ① **카메라 확대가 1.2m에서 막히던 문제** — 최소 거리 0.08m(80mm) ② **회전 중심을 물체 표면에 앉힘** — 앞이 트였으면 시선 방향으로 계속 파고들고, 배관을 뚫기 직전에 표면으로 당김 ③ **화면 이동(Pan) 속도 보정** — 0.5m 이하에서 최대 2배(8cm에서 손가락 120px→화면 99px) ④ **톡·투톡 중심 맞춤** ⑤ **`🔗 잇기` 원점(0,0) 튐** — 음수 좌표 경로가 원점 축 삼각대까지 날아가던 버그, 불필요한 꺾임 제거(L·U자) (웹 v115) |

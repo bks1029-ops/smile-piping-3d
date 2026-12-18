@@ -5,12 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=136';
-import { parseCommand } from './cmd.js?v=136';
+import { makePipe } from './store.js?v=137';
+import { parseCommand } from './cmd.js?v=137';
 import {
   buildPlan, buildPid, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
-  PLAN_VIEWS, projectPoint, normView, isIsoView,
-} from './dxf.js?v=136';
+  PLAN_VIEWS, projectPoint, normView, isIsoView, textBox,
+} from './dxf.js?v=137';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -138,7 +138,10 @@ export class TwoD {
   /** 이 뷰에서 화면 밖(깊이)으로 놓는 좌표 — 정면은 Z, 측면은 X */
   get depthDefault() { return this.depth || 0; }
 
-  /** 도면이 보이는 실제 영역 — 왼쪽 도구 서랍·오른쪽 속성 창에 가리지 않게 그만큼 비켜 그린다. */
+  /** 도면이 보이는 실제 영역(safe rect) — 화면에 떠 있는 도구 서랍·속성 창·인쇄 패널·하단 도구 바를
+   *  빼고 남은 자리. 그리기 좌표와 맞춤(fit)이 모두 이 영역을 기준으로 한다.
+   *  v137 — 모바일 바텀시트(화면을 가로로 꽉 채우는 서랍·속성 창)는 아래 여백으로, 인쇄 패널·집중 보기 바도
+   *   패널로 잡는다(뮤즈 v136 재검증: 2D 평면 맞춤 시 도면 왼쪽 끝이 왼쪽 패널 아래로 들어감). */
   usable() {
     const { w, h } = this.size();
     let l = 0, t = 0, r = 0, b = 0;
@@ -151,24 +154,31 @@ export class TwoD {
       if (st.display === 'none' || st.visibility === 'hidden' || el.hidden) return null;
       const q = el.getBoundingClientRect();
       if (q.width < 40 || q.height < 40) return null;
+      // 화면 밖으로 밀려 있는 패널(모바일에서 접힌 서랍 등)은 빼지 않는다
+      if (q.bottom <= vq.top + 2 || q.top >= vq.bottom - 2 || q.right <= vq.left + 2 || q.left >= vq.right - 2) return null;
       return q;
     };
-    const drawer = vis(document.getElementById('drawer'));
-    if (drawer && drawer.top - vq.top < h * 0.35) {
-      if (drawer.left - vq.left < w * 0.45) l = Math.max(l, drawer.right - vq.left + 10);
-      else r = Math.max(r, vq.right - drawer.left + 10);
-    }
-    const props = vis(document.getElementById('props'));
-    if (props && props.top - vq.top < h * 0.35) {
-      if (vq.right - props.left < w * 0.45) r = Math.max(r, vq.right - props.left + 10);
-    }
-    // v132: 하단 도구막대(#twoBar 등)에 도면이 가려지지 않게 위·아래 여백 반영
-    for (const id of ['twoBar', 'kbDirBar']) {
+    const take = (el) => {
+      const q = vis(el);
+      if (!q) return;
+      // 화면을 가로로 꽉 채우는 아래 시트(모바일 서랍·속성 창) — 아래 여백으로
+      const fullW = q.left <= vq.left + 6 && q.right >= vq.right - 6;
+      if (fullW) { b = Math.max(b, vq.bottom - q.top + 10); return; }
+      if (q.left - vq.left < w * 0.45) l = Math.max(l, q.right - vq.left + 10);
+      else if (vq.right - q.right < w * 0.45) r = Math.max(r, vq.right - q.left + 10);
+      else if (q.top - vq.top < h * 0.25) t = Math.max(t, q.bottom - vq.top + 10);
+    };
+    take(document.getElementById('drawer'));
+    take(document.getElementById('props'));
+    take(document.getElementById('printPanel'));
+    take(document.getElementById('focusBar'));
+    // 하단 도구 바(#twoBar · 2D 조이스틱 #twoPad · 키보드 바) — 화면 아래쪽이면 아래 여백으로
+    ['twoBar', 'twoPad', 'kbDirBar'].forEach((id) => {
       const q = vis(document.getElementById(id));
-      if (!q) continue;
-      if (q.top - vq.top > h * 0.5) b = Math.max(b, vq.bottom - q.top + 10);
+      if (!q) return;
+      if (q.top - vq.top > h * 0.45) b = Math.max(b, vq.bottom - q.top + 10);
       else t = Math.max(t, q.bottom - vq.top + 10);
-    }
+    });
     return { x0: l, y0: t, w: Math.max(80, w - l - r), h: Math.max(80, h - t - b) };
   }
 
@@ -965,7 +975,7 @@ export class TwoD {
     if (w < 40 || h < 40) { this._fitPending = true; return; }
     this._fitPending = false;
     const sheet = this.buildSheet();
-    const V = this.usable();
+    const V = this.usable();                       // v137 — 패널을 뺀 가시 영역(safe rect)
     // 빈 도면 — 너무 확대된 격자 대신 6m 정도가 보이는 기본 화면으로 연다.
     if (!sheet.items || !sheet.items.length) {
       this.cam.scale = clamp(Math.min(V.w / 7.5, V.h / 5.5), 20, 110);
@@ -974,16 +984,39 @@ export class TwoD {
       this.schedule();
       return;
     }
-    const b = sheet.bounds;
+    // v137 — 글자 상자까지 넣은 실제 도면 경계로 맞춘다(치수 숫자가 가시 영역 밖으로 잘리지 않게)
+    const b = this.sheetBounds(sheet);
     const bw = Math.max(0.5, b.max[0] - b.min[0]);
     const bh = Math.max(0.5, b.max[1] - b.min[1]);
-    const pad = Math.max(14, Math.min(V.w, V.h) * 0.10);
+    const pad = clamp(Math.min(V.w, V.h) * 0.085, 12, 34);
     let sc = Math.min((V.w - pad * 2) / bw, (V.h - pad * 2) / bh);
     if (!Number.isFinite(sc) || sc <= 0) sc = 55;
     this.cam.scale = clamp(sc, 6, 400);
+    // 도면 경계의 한가운데를 가시 영역(V)의 한가운데에 앉힌다 — paint 의 X()/Y() 가 V 를 기준으로 그린다.
     this.cam.cx = (b.min[0] + b.max[0]) / 2;
     this.cam.cy = (b.min[1] + b.max[1]) / 2;
     this.schedule();
+  }
+
+  /** v137 — 글자(textBox)까지 포함한 도면 경계. */
+  sheetBounds(sheet) {
+    const b = { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
+    const add = (x, y) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (x < b.min[0]) b.min[0] = x; if (y < b.min[1]) b.min[1] = y;
+      if (x > b.max[0]) b.max[0] = x; if (y > b.max[1]) b.max[1] = y;
+    };
+    (sheet.prims || []).forEach((p) => {
+      if (p.k === 'l') { add(p.a[0], p.a[1]); add(p.b[0], p.b[1]); }
+      else if (p.k === 'p' || p.k === 'f') (p.pts || []).forEach((q) => add(q[0], q[1]));
+      else if (p.k === 'c' || p.k === 'a') { add(p.c[0] - p.r, p.c[1] - p.r); add(p.c[0] + p.r, p.c[1] + p.r); }
+      else if (p.k === 't' && p.s) {
+        const tb = textBox(p.p, p.s, p.h || 0.16, { al: p.al, rot: p.rot || 0 });
+        add(tb.x0, tb.y0); add(tb.x1, tb.y1);
+      }
+    });
+    if (!Number.isFinite(b.min[0])) return sheet.bounds || { min: [-1, -1], max: [1, 1] };
+    return b;
   }
 
   /** 화면 중심(또는 지난번 톡) 자리 — 장비를 놓을 위치 */

@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=136';
-import { buildScene } from './builders.js?v=136';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=136';
-import { buildOBJ } from './obj.js?v=136';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=136';
-import { parseCommand, CMD_HELP } from './cmd.js?v=136';
-import { buildDimItems } from './dims.js?v=136';
-import { buildAiImageParts } from './zoom.js?v=136';
-import { TwoD } from './twod.js?v=136';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=136';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=136';
+} from './store.js?v=137';
+import { buildScene } from './builders.js?v=137';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=137';
+import { buildOBJ } from './obj.js?v=137';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=137';
+import { parseCommand, CMD_HELP } from './cmd.js?v=137';
+import { buildDimItems } from './dims.js?v=137';
+import { buildAiImageParts } from './zoom.js?v=137';
+import { TwoD } from './twod.js?v=137';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=137';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=137';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=136';
+import { gateOutput } from './monetize.js?v=137';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -2786,7 +2786,7 @@ class App {
     this.applyFocusView();
     this.refreshFocusExtras();
     const n = this.focusVisibleSpecCount();
-    if (mode === 'isolate') this.toast(`👁️ 이어진 한 가닥만 보는 중 — ${n}개 (나머지는 숨김 · 화면에서 안 찍힘)`);
+    if (mode === 'isolate') this.toast(`👁️ 이어진 한 가닥만 보는 중 — ${n}개 (나머지 배관·부속은 숨김 · 큰 장비는 표시)`);
     else if (mode === 'near') this.toast(`🔍 주변 ±${f.hops}칸만 보는 중 — ${n}개 (위 배너에서 −1칸/+1칸)`);
     else this.toast(`👁️ 고른 것만 보는 중 — ${n}개`);
   }
@@ -2818,12 +2818,28 @@ class App {
     this.refreshFocusExtras();
   }
 
+  // v137 — 큰 장비(설비) — EQUIP_TYPES 의 cat==='equip' (펌프·열교환기·탱크·헤더·제어반 등).
+  //  밸브·피팅·계기(cat valve·fitting·instr)는 소형 부속으로 본다.
+  //  👁️ 이 배관만 보기(isolate) 중에도 큰 장비는 숨기지 않아 위치·노즐을 보며 배관을 이을 수 있다.
+  isMajorEquipSpec(e) {
+    if (!e) return false;
+    const t = EQUIP_TYPES[e.type];
+    return !!(t && t.cat === 'equip');
+  }
+
   // 이 항목이 지금 보이는가 — 집중 보기가 아니면 늘 보인다. 배관은 한 구간이라도 보이면 true.
   focusSpecVisible(kind, id) {
     const f = this.focusView;
     if (!f) return true;
     const shown = (k) => f.base.has(k) || f.extra.has(k);
-    if (kind === 'equipment') return shown(`e:${id}`);
+    if (kind === 'equipment') {
+      if (shown(`e:${id}`)) return true;
+      if (f.mode === 'isolate') {
+        const e = (this.state.equipment || []).find((q) => q.id === id);
+        if (this.isMajorEquipSpec(e)) return true;     // v137 — 큰 장비는 그대로 보인다
+      }
+      return false;
+    }
     const p = this.state.pipes.find((q) => q.id === id);
     if (!p) return false;
     const nSeg = Math.max(0, (p.points || []).length - 1);
@@ -2836,8 +2852,9 @@ class App {
     const f = this.focusView;
     if (!f) return this.state.equipment.length + this.state.pipes.length;
     const shown = (k) => f.base.has(k) || f.extra.has(k);
+    const kept = (e) => f.mode === 'isolate' && this.isMajorEquipSpec(e);
     let n = 0;
-    this.state.equipment.forEach((e) => { if (shown(`e:${e.id}`)) n += 1; });
+    this.state.equipment.forEach((e) => { if (shown(`e:${e.id}`) || kept(e)) n += 1; });
     this.state.pipes.forEach((p) => {
       const nSeg = Math.max(0, (p.points || []).length - 1);
       for (let s = 0; s < nSeg; s += 1) if (shown(`p:${p.id}:${s}`)) { n += 1; break; }
@@ -2894,7 +2911,9 @@ class App {
       const pick = ch.userData && ch.userData.pick;
       if (!pick) { ch.visible = true; return; }
       if (pick.kind === 'equipment') {
-        const v = shown(`e:${pick.id}`);
+        // v137 — 👁️ 이 배관만 보기(isolate) 중에도 큰 장비(펌프·탱크·열교환기…)는 그대로 보이고 터치도 된다
+        const e = (this.state.equipment || []).find((q) => q.id === pick.id);
+        const v = shown(`e:${pick.id}`) || (f.mode === 'isolate' && this.isMajorEquipSpec(e));
         ch.visible = v;
         if (v) ch.traverse((o) => { if (o !== ch) o.visible = true; });
         return;
@@ -2930,7 +2949,9 @@ class App {
     if (info) {
       const tag = f.mode === 'near' ? `주변 ±${f.hops}칸`
         : (f.mode === 'isolate' ? '이어진 한 가닥' : '고른 것만');
-      info.textContent = `👁️ ${this.focusVisibleSpecCount()}개만 보는 중 · ${tag}`;
+      // v137 — 이 배관만 보기에서도 큰 장비를 남겨 두므로 배너에 알려 준다
+      const kept = f.mode === 'isolate' && (this.state.equipment || []).some((e) => this.isMajorEquipSpec(e));
+      info.textContent = `👁️ ${this.focusVisibleSpecCount()}개만 보는 중 · ${tag}${kept ? ' (장비 포함)' : ''}`;
     }
     const near = f.mode === 'near';
     const minus = $('#focusMinus');
@@ -4443,6 +4464,37 @@ class App {
   //  고른 것의 접합면·배관 끝에서 가장 가까운 상대 접합면·노즐·배관 끝(60mm 안)을 찾아
   //  마주 보는 면이면 그 틈을 닫고, 같은 축이면 옆 어긋남(X·Z)을 0.0mm로 맞춘다.
   //  🧲 자석이 꺼져 있어도 사용자가 버튼을 눌렀으면 동작한다. 60mm 안에 없으면 안내만 한다.
+  // v137 — 이미 접합면 또는 같은 축(중심축)에 0.5mm 안으로 맞아 있는지 — 60mm 안에 맞출 대상이
+  //  아예 없는 경우와 구분하려고 shares: microAlignSnap 과 같은 기준(대상 3D 좌표·축)으로 살핀다.
+  alreadyAlignedTarget(items) {
+    const list = items || [];
+    if (!list.length) return null;
+    const moving = new Set(list.map((it) => (it.spec || it).id));
+    const targets = this.alignTargets3D(moving);
+    if (!targets.length) return null;
+    let face = null, axis = null;
+    list.forEach((it) => {
+      const spec = it.spec || it;
+      this.specAnchorPoints(spec).forEach((mp) => {
+        if (!mp || !mp.p) return;
+        targets.forEach((t) => {
+          if (!t || !t.p) return;
+          const dx = t.p.x - mp.p.x, dy = t.p.y - mp.p.y, dz = t.p.z - mp.p.z;
+          const d = Math.hypot(dx, dy, dz);
+          if (d <= 0.0005 && !face) face = t;
+          if (!mp.axis || !t.axis) return;
+          const dot = mp.axis.x * t.axis.x + mp.axis.y * t.axis.y + mp.axis.z * t.axis.z;
+          if (Math.abs(dot) <= 0.7) return;
+          const ax = t.axis;
+          const along = dx * ax.x + dy * ax.y + dz * ax.z;
+          const lat = Math.hypot(dx - ax.x * along, dy - ax.y * along, dz - ax.z * along);
+          if (lat <= 0.0005 && Math.abs(along) <= 0.15 && !axis) axis = t;
+        });
+      });
+    });
+    return face ? { kind: 'face', port: face } : (axis ? { kind: 'axis', port: axis } : null);
+  }
+
   snapSelectedToNearest() {
     const items = this.selectedSpecs();
     if (!items.length) { this.toast('맞출 배관·부속을 먼저 고르세요.', { type: 'err' }); return; }
@@ -4450,6 +4502,14 @@ class App {
     const res = this.microAlignSnap(items, { force: true, tol: 0.06, axial: 0.30 });
     if (!res) {
       this.undoStack.pop();
+      // v137 — 이미 0.5mm 안으로 맞아 있으면 "대상 없음"이 아니라 "이미 맞음"으로 안내
+      const done = this.alreadyAlignedTarget(items);
+      if (done) {
+        const kd = done.kind === 'axis' ? '중심축' : '접합면';
+        const where = done.port && done.port.label ? ` (${done.port.label})` : '';
+        this.toast(`이미 ${kd}에 맞아 있습니다 (0.0mm)${where}`, { type: 'ok', timeout: 2600 });
+        return;
+      }
       this.toast('60mm 안에 맞출 접합면·중심축이 없습니다 — 더 가까이 옮긴 뒤 눌러 주세요.', { type: 'err' });
       return;
     }
@@ -7553,11 +7613,11 @@ class App {
       ? `<button class="noz-chip${f && f.mode === 'picked' ? ' on' : ''}" data-act="focuspicked"
             title="지금 고른 것들만 남기고 나머지 배관·부속은 숨깁니다">👁️ 고른 것만 보기</button>
           <button class="noz-chip${f && f.mode === 'isolate' ? ' on' : ''}" data-act="focusisolate"
-            title="고른 것에 이어진 한 가닥만 남기고 나머지 배관·장비는 숨깁니다">👁️ 이 배관만 보기</button>
+            title="고른 것에 이어진 한 가닥만 남기고 나머지 배관·소형 부속은 숨깁니다 (큰 장비는 그대로)">👁️ 이 배관만 보기</button>
           <button class="noz-chip${f && f.mode === 'near' ? ' on' : ''}" data-act="focusnear"
             title="고른 곳 주변 ±2칸만 남기고 나머지 긴 배관·다른 배관은 숨깁니다">🔍 주변만 보기</button>`
       : `<button class="noz-chip${f && f.mode === 'isolate' ? ' on' : ''}" data-act="focusisolate"
-            title="이 배관·부속에 이어진 한 가닥만 남기고 다른 배관·장비는 숨깁니다 (화면에서 안 찍힘)">👁️ 이 배관만 보기</button>
+            title="이 배관·부속에 이어진 한 가닥만 남기고 다른 배관·소형 부속은 숨깁니다 (화면에서 안 찍힘 · 큰 장비는 그대로)">👁️ 이 배관만 보기</button>
           <button class="noz-chip${f && f.mode === 'near' ? ' on' : ''}" data-act="focusnear"
             title="고른 곳 주변 ±2칸만 남기고 나머지 긴 배관·다른 배관은 숨깁니다 (칸 수는 위 배너에서 ±1칸)">🔍 주변만 보기</button>`;
     return `
@@ -9063,6 +9123,16 @@ class App {
   // 튜토리얼과 같은 동작을 부르므로 두 곳의 그림이 어긋나지 않고, 기밀로 다룰 현장 정보가 없다.
   loadExample() {
     this.pushUndo('예시 도면');
+    // v137 — 2D·P&ID 모드에서 눌러도 예시는 늘 3D 명령 경로로 만든다.
+    //  예전에는 runCommandLine 이 2D 경로(twoD.runCommand)로 가서 '엘보 왼쪽' 이 꺾이지 않고
+    //  1,000·500 이 일직선으로 이어져 합계 1,500 하나로 합쳐졌다(뮤즈 v136 재검증).
+    const prevMode = this.mode;
+    if (prevMode !== '3d') this.setMode('3d', true);
+    // v137 — 예시 도면은 언제 불러도 같은 모양이 되도록 명령 커서·진행 방향·관경을 처음 상태로
+    this.cmdCursor = { x: 0, y: 0.5, z: 0 };
+    this.cmdRot = 0; this.cmdAxis = 'x'; this.cmdSign = 1;
+    this.lastDirV = null; this.cmdMarked = false; this.pending = null; this.diag45 = false;
+    this.cmdBore = '50A'; this.cmdMaterial = 'carbon'; this.cmdConn = 'none';
     this.state = emptyState();
     this.state.name = '튜토리얼 예시 도면';
     this.selection = null;
@@ -9078,6 +9148,8 @@ class App {
     this.rebuild();
     this.syncPlanInputs();
     this.setView('iso');
+    // 보던 2D 화면으로 돌아간다 — 이제 1,000·500 이 분리된 예시 도면이 제대로 보인다
+    if (prevMode !== '3d') this.setMode(prevMode, true);
     this.toast('튜토리얼 예시 도면을 불러왔습니다 — ☰ → 🎓 튜토리얼로 직접 따라 그려 보세요.');
   }
 
@@ -16102,6 +16174,9 @@ class App {
   startTutorial(opts) {
     const bar = $('#tutBar');
     if (!bar) return;
+    // v137 — 튜토리얼 명령(펌프·1000·엘보 왼쪽…)은 3D 화면 기준이다. 2D에서 시작해도 3D로 돌려 놓는다.
+    //  (2D 명령 경로로 가면 '엘보 왼쪽' 이 꺾이지 않아 예시가 일직선 1,500 이 돼 버렸다)
+    if (this.mode !== '3d') this.setMode('3d', true);
     this.tutOpen = true;
     this.tutStep = 0;
     this.tutSig = null;
@@ -16199,6 +16274,7 @@ class App {
     if (btn) { btn.disabled = true; btn.textContent = '시연 중…'; }
     try {
       this.setDrawerOpen(false);
+      if (this.mode !== '3d') this.setMode('3d', true);   // v137 — 튜토리얼 시연은 3D 명령 경로로
       if (window.innerWidth <= 860) this.setPadOpen(true);
       for (let i = from; i <= last; i += 1) {
         let ok = false;
