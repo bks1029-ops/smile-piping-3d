@@ -167,15 +167,35 @@ SETUP = r"""
 FRAME = "() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 40))))"
 
 
+def shot_ok(path):
+    """3D 영역(왼쪽 패널 밖)이 단색 배경이 아닌지 — 소프트웨어 렌더에서 가끔 빈 캔버스가 잡히면 다시 찍는다."""
+    try:
+        from PIL import Image
+        im = Image.open(path).convert('RGB')
+        w, h = im.size
+        crop = im.crop((int(w * 0.33), int(h * 0.18), w, int(h * 0.84)))
+        px = list(crop.resize((64, 40)).getdata())
+        lum = [0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2] for p in px]
+        m = sum(lum) / len(lum)
+        var = sum((v - m) ** 2 for v in lum) / len(lum)
+        return var ** 0.5 > 1.5
+    except Exception:
+        return True
+
+
 def shot(page, name):
     path = os.path.join(ROOT, name)
-    for i in range(4):
+    for i in range(8):
         try:
+            if i:
+                page.evaluate("() => { const a = window.__app; if (a && a.markDirty) a.markDirty(); }")
+                page.wait_for_timeout(250)
             page.evaluate(FRAME)
             page.wait_for_timeout(260 if i else 180)
             page.screenshot(path=path)
-            if os.path.exists(path) and os.path.getsize(path) > 15000:
+            if os.path.exists(path) and os.path.getsize(path) > 15000 and shot_ok(path):
                 return path
+            print('   (스크린샷 빈 화면 — 다시', name, ')')
         except Exception as exc:
             print('   (스크린샷 재시도', name, str(exc)[:60], ')')
         page.wait_for_timeout(300)
@@ -454,27 +474,30 @@ def run_browser():
         dim_mut = pg.evaluate("""async () => {
             const a = window.__app;
             const layer = a.dimLayer;
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            // 루프가 잠들 때까지 기다린다 — tick 의 오버레이 갱신과 섞이지 않게 직접 updateDims 호출만 측정
+            for (let k = 0; k < 100 && a._loopOn; k += 1) await sleep(50);
             let mut = 0;
             const mo = new MutationObserver((recs) => { mut += recs.length; });
             mo.observe(layer, { attributes: true, subtree: true, attributeFilter: ['style'] });
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
             const vis = a.dimNodes.filter((el) => el.style.display !== 'none').length;
             const tr0 = a.dimNodes.map((el) => el.style.transform || '').join('|');
             a.updateDims();                     // 같은 카메라 — 바뀐 것 없음
-            await sleep(40);
+            await sleep(20);
             const m0 = mut;
             a.camera.position.x += 0.0002;      // 0.5px 미만 미세 이동
-            a.controls.update(); a.markDirty();
+            const t = a.controls.target; const v = a.camera.position.clone().sub(t);
+            const th0 = Math.atan2(v.x, v.z); const ph = Math.acos(Math.max(-1, Math.min(1, v.y / v.length()))); const r = v.length();
+            a.camera.position.set(t.x + r * Math.sin(ph) * Math.sin(th0 + 0.0005), t.y + r * Math.cos(ph), t.z + r * Math.sin(ph) * Math.cos(th0 + 0.0005));
+            a.camera.lookAt(t);
             a.updateDims();
-            await sleep(40);
+            await sleep(20);
             const m1 = mut - m0;
             // 이번엔 크게 회전
-            const t = a.controls.target; const v = a.camera.position.clone().sub(t);
-            const th = Math.atan2(v.x, v.z) + 0.15; const ph = Math.acos(v.y / v.length()); const r = v.length();
-            a.camera.position.set(t.x + r * Math.sin(ph) * Math.sin(th), t.y + r * Math.cos(ph), t.z + r * Math.sin(ph) * Math.cos(th));
-            a.camera.lookAt(t); a.controls.update(); a.markDirty();
+            a.camera.position.set(t.x + r * Math.sin(ph) * Math.sin(th0 + 0.15), t.y + r * Math.cos(ph), t.z + r * Math.sin(ph) * Math.cos(th0 + 0.15));
+            a.camera.lookAt(t);
             a.updateDims();
-            await sleep(40);
+            await sleep(20);
             const m2 = mut - m0 - m1;
             const tr1 = a.dimNodes.map((el) => el.style.transform || '').join('|');
             mo.disconnect();
@@ -559,8 +582,8 @@ def run_browser():
         pg.locator('#modeBar [data-mode="3d"]').click()
         pg.wait_for_timeout(600)
         shots = [s1, s2, s3, s4]
-        missing = [s for s in shots if not (os.path.exists(s) and os.path.getsize(s) > 5000)]
-        check('3D·2D 스크린샷 4장 저장 확인(근접·원거리·예시·2D)', not missing, ', '.join(os.path.basename(s) for s in shots))
+        missing = [s for s in shots if not (os.path.exists(s) and os.path.getsize(s) > 5000 and shot_ok(s))]
+        check('3D·2D 스크린샷 4장 저장 확인(근접·원거리·예시·2D · 빈 화면 아님)', not missing, ', '.join(os.path.basename(s) for s in shots))
 
         errs_main = list(errs)
         errs_main.extend(perrs)
