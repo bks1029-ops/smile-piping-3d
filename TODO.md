@@ -28,6 +28,8 @@
 - **검증 — `tools/verify-v141.py` 62/62 PASS** (파일 25 + 실브라우저 37 · 1536×900 · 실제 버튼 클릭·실제 다운로드) · `tools/verify-download.py` 배포 뒤 · 라이브 확인
 - **스크린샷**: `preview-v141-dev-toast.png` · `preview-v141-dim-all-iso.png` · `preview-v141-plan-isor-banner.png` · `preview-v141-pid-isor-banner.png` · `preview-v141-cut-white.png` · `preview-v141-print-recovered.png` · `preview-v141-save-name.png`
 - **APK/AAB**: `downloads/easypipe-v1.0.52.apk` 9,661,683 B · MD5 `c7c1f8de0426b22ec0796b4b03bc1e83` · `easypipe-v1.0.52.aab` 7,114,186 B · versionCode 54 · versionName 1.0.52
+- **라이브 검증 (2026-12-19)** — GitHub Pages built(`e33a5a5`) · 라이브 index `?v=141` 2곳(`?v=140` 0) · `#appVer` v141(`웹 v141 · 앱 v1.0.52`) · 라이브 main.js 에 `setupDevMode`·`askSaveName`·`markPrintReturned` 반영 · `version.json` 1.0.52/54/v141 · `download.html` v1.0.52 · Pages APK = Release APK = `downloads/easypipe.apk` 9,661,683 B MD5 `c7c1f8de0426b22ec0796b4b03bc1e83` · `tools/verify-download.py` **114/114 PASS** · 라이브 실브라우저 `#appVer` v141 · 5연타 토스트 · 등각 1,000·500 라벨 둘 다 · JSON 저장 모달 → `라이브 확인.json` 다운로드 · 인쇄 스텁 뒤 복귀 · 콘솔/페이지 에러 0 · **GitHub Release v1.0.52** https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.52 (APK 9,661,683 B · AAB 7,114,186 B)
+- **커밋**: `e33a5a5` (기능·버전) → 라이브 검증 docs 커밋 · 태그 `v1.0.52`
 
 ## 완료 — v140 (2026-12-19) · v1.0.51 — **📐 CAD 뷰 2D·P&ID 연동 · 컷 썸네일=PNG 원본 · DXF/A4 인쇄 복구 · 정면·측면 치수·펌프 호 · 🧲 맞춤 먼 거리 · #48293 장비 복제 겹침**
 
