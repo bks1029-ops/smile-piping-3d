@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=141';
-import { buildScene, setCadDetail } from './builders.js?v=141';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=141';
-import { buildOBJ } from './obj.js?v=141';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=141';
-import { parseCommand, CMD_HELP } from './cmd.js?v=141';
-import { buildDimItems } from './dims.js?v=141';
-import { buildAiImageParts } from './zoom.js?v=141';
-import { TwoD } from './twod.js?v=141';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=141';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=141';
+} from './store.js?v=142';
+import { buildScene, setCadDetail } from './builders.js?v=142';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=142';
+import { buildOBJ } from './obj.js?v=142';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=142';
+import { parseCommand, CMD_HELP } from './cmd.js?v=142';
+import { buildDimItems } from './dims.js?v=142';
+import { buildAiImageParts } from './zoom.js?v=142';
+import { TwoD } from './twod.js?v=142';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=142';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=142';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=141';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=142';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -680,10 +680,15 @@ class App {
     }
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('popstate', () => this.onPopState());
+    // v142 — On-Demand 렌더: 화면이 바뀔 수 있는 UI 조작(버튼·입력·키·포인터)에서 잠든 3D 루프를 깨운다.
+    ['pointerdown', 'pointerup', 'click', 'input', 'change', 'keydown'].forEach((type) => {
+      document.addEventListener(type, () => this.markDirty(), true);
+    });
     // 화면이 꺼지거나 다른 앱으로 갔다 오면 wake lock이 풀리므로, 분석 중이면 다시 잡는다.
     document.addEventListener('visibilitychange', () => {
       // 앱을 내리거나 다른 앱으로 가는 순간 — 아직 대기 중인 저장을 바로 기록한다(v81).
       if (document.visibilityState === 'hidden') this.flushPendingSave();
+      if (document.visibilityState === 'visible') this.markDirty();   // v142 — 돌아오면 한 프레임 다시 그린다
       if (this.aiRunning && document.visibilityState === 'visible') this.acquireWakeLock();
     });
     // 탭을 닫거나 뒤로 가도 마지막 이동이 사라지지 않게 (v81)
@@ -794,6 +799,17 @@ class App {
     this.orbitPPrev = this.camera.position.clone();   // v129 — 프레임 끝 카메라 자리(확대 판단용)
     this.controls.update();
     this.watchZoomIntent();       // v129 — 코앞에서 '더 확대하려는 손짓'을 따로 센다
+    // v142 — On-Demand 3D 렌더링 (`#48900`) — 상태값과 깨우기 훅
+    this.controls.addEventListener('change', () => this.markDirty());
+    this._dirty = true;
+    this._loopOn = false;
+    this._tick = null;
+    this._activeUntil = 0;
+    this._stableUntil = 0;
+    this._sleepTimer = 0;
+    this.IDLE_GRACE_MS = 400;      // 마지막 움직임 뒤 이만큼 조용하면 렌더 루프 정지
+    this.MEMO_MIN_SCALE = 0.22;    // v142 — 말풍선 최소 배율(배관과 함께 계속 작아진다)
+    this.MEMO_HIDE_DIST = 17;      // v142 — 카메라–말풍선 앵커 거리(m)가 이보다 멀면 말풍선 숨김
 
     // 환경광 (금속 재질 반사)
     try {
@@ -2305,6 +2321,7 @@ class App {
   }
 
   refreshDims() {
+    this.markDirty();               // v142 — 치수 라벨이 바뀌면 잠든 3D 루프를 깨운다
     const all = buildDimItems(this.state);
     const mode = this.dimMode || 'selected';
     // v121 — 집중 보기 중에는 보이는 구간의 치수만 단다 (숨긴 배관·구간의 라벨이 허공에 뜨지 않게)
@@ -2352,12 +2369,23 @@ class App {
     this.dimNodes = [];
   }
 
-  // v139 — 오버레이 라벨(치수·말풍선)의 원근 배율: 카메라가 멀어지면 같이 작아진다.
+  // v139 — 치수 라벨의 원근 배율: 카메라가 멀어지면 같이 작아진다.
   //  기준 거리 5m에서 1.0 · 가까우면 최대 1.1 · 아주 멀어도 최소 0.42(읽을 수 있게).
+  //  (v142 — 말풍선은 memoScaleAt 으로 분리: 치수 라벨 가독성은 그대로 두고 말풍선만 더 줄인다)
   labelScaleAt(x, y, z) {
     const c = this.camera.position;
     const d = Math.hypot(x - c.x, y - c.y, z - c.z);
     return Math.min(1.1, Math.max(0.42, 5 / Math.max(d, 0.5)));
+  }
+
+  // v142 — 3D 말풍선 원근 배율 (`#48854`) — "축소하면 말풍선은 커지고 배관만 작아져"
+  //  · 치수 라벨(최소 0.42)과 달리 0.42 에서 멈추지 않고 배관과 함께 계속 줄어든다(최소 MEMO_MIN_SCALE).
+  //  · 카메라–앵커 거리가 MEMO_HIDE_DIST 를 넘으면 아예 숨긴다(전체 조망을 가리지 않게).
+  //    가까이 확대해 들어오면 그 자리 말풍선이 다시 나타난다.
+  memoScaleAt(x, y, z) {
+    const c = this.camera.position;
+    const d = Math.hypot(x - c.x, y - c.y, z - c.z);
+    return Math.min(1.1, Math.max(this.MEMO_MIN_SCALE || 0.22, 5 / Math.max(d, 0.5)));
   }
 
   updateDims() {
@@ -2602,6 +2630,7 @@ class App {
     this.refreshMemos();
     if (this.twoD) this.twoD.schedule();
     this.scheduleSave();
+    this.markDirty();               // v142 — 장면이 바뀌면 잠든 3D 루프를 깨운다
   }
 
   applyPlan() {
@@ -2618,6 +2647,7 @@ class App {
       this.planTexture = tex;
       this.planMesh.material.map = tex;
       this.planMesh.material.needsUpdate = true;
+      this.markDirty();             // v142 — 바닥 도면 이미지가 다 불어와도 한 번 더 그린다
     }
     const w = p.width;
     const h = w / (p.aspect || 1);
@@ -2648,6 +2678,7 @@ class App {
   }
 
   refreshHighlight() {
+    this.markDirty();               // v142 — 선택 강조 상자 변경 → 잠든 3D 루프를 깨운다
     // 고른 것마다 주황 상자 하나 — 여러 개를 골랐으면 모두 표시된다(v73).
     const vp = $('#viewport');
     if (vp) vp.classList.toggle('multi-select', !!this.multiMode);
@@ -3078,6 +3109,7 @@ class App {
   // 보관 중인 집중 보기 단위를 3D 에 반영한다 — 3D 그리기(visible)와 픽(raycastVisible)이 같은 표시를 본다.
   //  · 없어진 단위는 거른다  · 새로 생긴 배관·장비·구간은 보이게 더한다(수정 중 갑자기 사라지지 않게)
   applyFocusView() {
+    this.markDirty();               // v142 — 집중 보기로 보임/숨김 변경 → 잠든 3D 루프를 깨운다
     const root = this.root;
     if (!root) return;
     const f = this.focusView;
@@ -8890,6 +8922,7 @@ class App {
   }
 
   refreshMemos() {
+    this.markDirty();               // v142 — 말풍선이 바뀌면 잠든 3D 루프를 깨운다
     if (!this.memoLayer) return;
     const want = new Map();
     this.state.equipment.forEach((e) => {
@@ -8944,6 +8977,10 @@ class App {
       // v121 — 집중 보기로 숨긴 배관·장비의 메모 라벨은 함께 숨긴다
       if (this.focusView && kind !== 'note' && !this.focusSpecVisible(kind, id)) { el.hidden = true; return; }
       const a = this.memoAnchorOf(kind, spec);
+      // v142 — 카메라–앵커 거리가 일정 이상 멀면 말풍선을 숨긴다 (`#48854`)
+      //  멀리서 전체를 조망할 때 말풍선이 도면을 가리지 않고, 그 부분을 확대해 들어오면 다시 나타난다.
+      const cd = Math.hypot(a.x - this.camera.position.x, a.y - this.camera.position.y, a.z - this.camera.position.z);
+      if (cd > (this.MEMO_HIDE_DIST || 17)) { el.hidden = true; return; }
       v.set(a.x, a.y, a.z).project(this.camera);
       if (v.z > 1 || v.x < -1.15 || v.x > 1.15 || v.y < -1.15 || v.y > 1.15) {
         el.hidden = true;
@@ -8955,7 +8992,8 @@ class App {
       // v139 — 3안 · 도면 지시선 태그: 기준점(왼쪽 아래 모서리 = 빨간 점)이 투영 좌표에 꽂히고,
       //  태그 박스는 그 위 오른쪽으로 비켜 붙는다. transform-origin: 0 100% 라서
       //  줌아웃으로 scale이 줄어도 빨간 점은 이 3D 좌표 그대로 남는다(카메라 거리 비툀 · `#48069`).
-      const sc = this.labelScaleAt(a.x, a.y, a.z);
+      // v142 — 말풍선은 치수 라벨보다 더 과감하게 줄어든다(memoScaleAt · 최소 0.22).
+      const sc = this.memoScaleAt(a.x, a.y, a.z);
       el.style.transform = `translate(0, -100%) translate(${Math.round(sx)}px, ${Math.round(sy)}px) scale(${sc.toFixed(2)})`;
     });
   }
@@ -12634,6 +12672,7 @@ class App {
       this.camera.position.copy(f.pos);
       this.controls.target.copy(f.target);
       this.controls.update();
+      this.markDirty();             // v142 — 보기 전환 → 잠든 3D 루프를 깨운다
       return;
     }
     this.camAnim = {
@@ -12641,6 +12680,7 @@ class App {
       t0: this.controls.target.clone(), t1: f.target,
       start: performance.now(), dur: 560,
     };
+    this.markDirty();
   }
 
   updateCamAnim() {
@@ -12807,7 +12847,10 @@ class App {
     let flew = false;
     if (step > 0) {
       // 확대 — 코앞이라도 이번 프레임에 최소 minStep(1.5cm)은 다가간다.
-      const want = Math.min(Math.max(step, minStep), 0.6);
+      // v142 — 상한 0.6m 고정을 풀어 거리에 비례(Math.max(0.6, prev × 0.25), 최대 3.5m)로 다가간다 (`#48865`).
+      //  멀리(30~40m) 축소해 둔 상태에서 다시 확대할 때 0.6m씩 찔끔찔끔 당겨지던 문제 — 이제 코앞에서는 예전처럼 정밀하게,
+      //  멀리서는 한 번에 시원하게 들어온다.
+      const want = Math.min(Math.max(step, minStep), Math.min(3.5, Math.max(0.6, prev * 0.25)));
       const room = Math.max(0, prev - nearD);       // 반경을 줄여 흡수할 수 있는 여유
       if (want <= room) {
         cam.position.copy(c.target).addScaledVector(back, prev - want);
@@ -12850,13 +12893,16 @@ class App {
       return Math.hypot(it[0].x - it[1].x, it[0].y - it[1].y);
     };
     el.addEventListener('wheel', (e) => {
+      this.markDirty();
       if (e.deltaY) { this._zoomIntent = e.deltaY < 0 ? 1 : -1; this._zoomSrc = 'wheel'; }
     }, { passive: true });
     el.addEventListener('pointerdown', (e) => {
+      this.markDirty();
       this._ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
       this._pinch0 = this._ptr.size === 2 ? span() : 0;
     }, { passive: true });
     el.addEventListener('pointermove', (e) => {
+      this.markDirty();
       if (!this._ptr.has(e.pointerId)) return;
       this._ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this._ptr.size !== 2) return;
@@ -12868,7 +12914,7 @@ class App {
         this._pinch0 = s;
       }
     }, { passive: true });
-    const up = (e) => { this._ptr.delete(e.pointerId); this._pinch0 = 0; };
+    const up = (e) => { this.markDirty(); this._ptr.delete(e.pointerId); this._pinch0 = 0; };
     el.addEventListener('pointerup', up, { passive: true });
     el.addEventListener('pointercancel', up, { passive: true });
   }
@@ -13443,38 +13489,85 @@ class App {
     this.camera.updateProjectionMatrix();
     if (this.twoD) this.twoD.resize();
     if (this.twoD) this.positionTwoPad();   // v134 — 창 크기가 바뀌면 2D 바 자리도 다시
+    this.markDirty();               // v142 — 크기가 바뀌면 잠든 3D 루프를 깨워 바로 다시 그린다
+  }
+
+  // ── v142 — On-Demand 3D 렌더링 (정지 화면 배터리 절전, `#48900`) ──────────────
+  //  예전에는 화면을 만지지 않고 가만히 보고만 있어도 1초에 60번 updateCmdMarker·updateDims·
+  //  updateMemos·renderer.render 를 그대로 돌려 모바일 GPU·CPU·배터리를 계속 썼다.
+  //  이제 화면이 바뀔 일이 있을 때만(깨어 있을 때만) 한 프레임을 그리고,
+  //  마지막 움직임 뒤 IDLE_GRACE_MS(0.4초) 동안 아무 변화가 없으면 루프 자체를 끈다.
+  //  · 깨우기: markDirty() — OrbitControls change · 캔버스 포인터/휠 · UI 클릭/입력 ·
+  //    장면·치수·말풍선 수정(refreshScene/refreshDims/refreshMemos/refreshHighlight) ·
+  //    resize · setMode · setCadView · setView · camAnim 등.
+  //  · 잠들 때: tick3d 가 다음 틱에 setAnimationLoop(null) 을 불러 rAF 를 취소한다.
+  //  · captureView(컷 담기·인쇄) 는 기존처럼 그 자리에서 바로 render() 하므로 영향 없다.
+  markDirty() {
+    this._dirty = true;
+    this._activeUntil = performance.now() + (this.IDLE_GRACE_MS || 400);
+    if (this._tick && !this._loopOn) {
+      this._loopOn = true;
+      this.renderer.setAnimationLoop(this._tick);
+    }
+  }
+
+  sleep3d() {
+    // 지금 프레임의 onAnimationFrame 이 끝나고 다음 rAF 예약까지 끝난 뒤에 취소해야 확실히 멈춘다.
+    if (this._sleepTimer) return;
+    this._sleepTimer = setTimeout(() => {
+      this._sleepTimer = 0;
+      if (this._loopOn) return;            // 그 사이 다시 깼다
+      this.renderer.setAnimationLoop(null);
+    }, 0);
   }
 
   loop() {
-    this.renderer.setAnimationLoop(() => {
-      this.updateCamAnim();
-      this.stepOrbit();          // v115 — 확대·화면 이동(가까이 붙어도 시원하게)
-      // v129 — 확대가 멈춘 뒤(0.6초 · 12프레임) 중심을 시선 앞쪽으로 다시 펴 둔다(손을 떼고
-      //  돌릴 때 눈앞 물체를 축으로 돌도록). 조작 중이거나 천천히 확대하는 중에는 건드리지 않는다.
-      if (this._zoomAt) {
-        this._zoomIdle = (this._zoomIdle || 0) + 1;
-        if (this._zoomIdle >= 12 && performance.now() - this._zoomAt > 600
-          && !(this._ptr && this._ptr.size)) {
-          this._zoomAt = 0;
-          this._zoomIdle = 0;
-          this.settleOrbitTarget();
-        }
+    this._tick = () => this.tick3d();
+    this._dirty = true;
+    this._loopOn = true;
+    this._activeUntil = performance.now() + (this.IDLE_GRACE_MS || 400);
+    this._stableUntil = performance.now() + 1000;   // 첫 로드 후 안정화 구간(약 1초)
+    this.renderer.setAnimationLoop(this._tick);
+  }
+
+  tick3d() {
+    const now = performance.now();
+    // 깨어 있을 조건: 수정 표시(dirty) · 자동 카메라 애니메이션 · 방금까지의 조작(유예) · 첫 로드 안정화
+    const awake = this._dirty || !!this.camAnim
+      || now < (this._activeUntil || 0) || now < (this._stableUntil || 0);
+    if (!awake) {
+      this._loopOn = false;
+      this.sleep3d();
+      return;
+    }
+    this._dirty = false;
+    this.updateCamAnim();
+    this.stepOrbit();          // v115 — 확대·화면 이동(가까이 붙어도 시원하게)
+    // v129 — 확대가 멈춘 뒤(0.6초 · 12프레임) 중심을 시선 앞쪽으로 다시 펴 둔다(손을 떼고
+    //  돌릴 때 눈앞 물체를 축으로 돌도록). 조작 중이거나 천천히 확대하는 중에는 건드리지 않는다.
+    if (this._zoomAt) {
+      this._zoomIdle = (this._zoomIdle || 0) + 1;
+      if (this._zoomIdle >= 12 && performance.now() - this._zoomAt > 600
+        && !(this._ptr && this._ptr.size)) {
+        this._zoomAt = 0;
+        this._zoomIdle = 0;
+        this.settleOrbitTarget();
       }
-      // v129 — 이 프레임 끝의 카메라 자리를 남긴다(다음 프레임에서 '확대·축소로 움직였는지' 판단).
-      if (this.orbitPPrev) { this.orbitPPrev.copy(this.camera.position); this._orbitHasP = true; }
-      this.updateCmdMarker();   // 커서 위치·크기·링 방향·표시 규칙을 매 프레임 화면 기준으로 유지
-      this.updateAxisLabelScale();
-      this.updateDims();
-      this.updateMemos();
-      // 정렬 배지는 카메라를 돌려도 그 3D 자리를 따라간다(v76).
-      if (this.alignBadgeAt) this.placeAlignBadge();
-      // 방금 그은 구간의 치수 창은 배관을 따라간다 — 화면을 돌려도 자리를 잃지 않는다.
-      if (this.handDimItem) this.positionHandDim();
-      // 2D 모드에서는 3D를 다시 그리지 않는다 — 2D 캔버스가 위를 덮고 있어 보이지도 않는다.
-      // (저사양 폰에서 배터리·발열을 아끼고, 모드 전환 때 한 번만 새로 그린다)
-      if (this.mode !== '3d') return;
-      this.renderer.render(this.scene, this.camera);
-    });
+    }
+    // v129 — 이 프레임 끝의 카메라 자리를 남긴다(다음 프레임에서 '확대·축소로 움직였는지' 판단).
+    if (this.orbitPPrev) { this.orbitPPrev.copy(this.camera.position); this._orbitHasP = true; }
+    this.updateCmdMarker();   // 커서 위치·크기·링 방향·표시 규칙을 매 프레임 화면 기준으로 유지
+    this.updateAxisLabelScale();
+    this.updateDims();
+    this.updateMemos();
+    // 정렬 배지는 카메라를 돌려도 그 3D 자리를 따라간다(v76).
+    if (this.alignBadgeAt) this.placeAlignBadge();
+    // 방금 그은 구간의 치수 창은 배관을 따라간다 — 화면을 돌려도 자리를 잃지 않는다.
+    if (this.handDimItem) this.positionHandDim();
+    // 2D 모드에서는 3D를 다시 그리지 않는다 — 2D 캔버스가 위를 덮고 있어 보이지도 않는다.
+    // (저사양 폰에서 배터리·발열을 아끼고, 모드 전환 때 한 번만 새로 그린다)
+    if (this.mode !== '3d') return;
+    this.renderer.render(this.scene, this.camera);
   }
 
   // ── 📐 2D 평면 · 2D P&ID 모드 (v101) ────────────────────────────────
@@ -13639,6 +13732,7 @@ class App {
     this.updateTwoBar();
     this.positionTwoPad();
     this.resize();
+    this.markDirty();               // v142 — 모드 전환(2D↔3D) → 잠든 3D 루프를 깨운다
     if (!quiet) {
       this.toast(m === '3d' ? '🧊 3D 모드'
         : (m === 'plan' ? '📐 2D — 평면·정면·측면·좌대각·우대각으로 보고, 방향 키로 톡톡 그으세요'

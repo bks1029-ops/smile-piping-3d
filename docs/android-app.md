@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `54` · versionName `1.0.52`** (2026-12-19 · 🔓 숨김 개발자 모드(광고 면제) · A4 인쇄 복귀 강화 · 3D 치수 등각 500 라벨 · 2D/P&ID 우대각 상단 배너 여백 · 흰 배경 컷 상하 중앙 · 💾 저장 파일 이름 변경) |
+| 최신 버전 | **versionCode `55` · versionName `1.0.53`** (2026-12-19 · 🫧 3D 말풍선 축소·자동 숨김 · 멀리서 확대 속도 · 🔋 On-Demand 3D 렌더링(정지 화면 배터리 절전)) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.52.apk` · `downloads/easypipe-v1.0.52.aab` |
+| 결과물 | `downloads/easypipe-v1.0.53.apk` · `downloads/easypipe-v1.0.53.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -81,6 +81,7 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.53** | **55** | 2026-12-19 | 9,667,859 B | **🫧 3D 말풍선 축소·자동 숨김 · 멀리서 확대 속도 · 🔋 On-Demand 3D 렌더링(정지 화면 배터리 절전)** (웹 v142) — ① 말풍선 `memoScaleAt` = `clamp(5/d, 0.22, 1.1)` 로 치수 라벨(최소 0.42)과 분리 — 배관과 함께 더 작아지고 거리 `>17m` 면 숨김 · 확대하면 다시 표시 ② `stepOrbit` 확대 상한 `0.6m` → `min(3.5, max(0.6, prev×0.25))` — 30m 휠 한 칸 0.6m → 2.5m · 코앞 정밀도 유지 ③ On-Demand 렌더 — `markDirty()` 로 깨고 `IDLE_GRACE_MS=400ms` 조용하면 `sleep3d()` 가 rAF 루프를 끔(정지 시 render·updateDims·updateMemos 0) · OrbitControls change·휠·포인터·UI·장면 수정·resize·모드 전환에서 즉시 재개 · captureView 는 직접 render |
 | **1.0.52** | **54** | 2026-12-19 | 9,661,683 B | **🔓 숨김 개발자 모드(광고 면제) · A4 인쇄 복귀 강화 · 3D 치수 등각 500 라벨 · 2D/P&ID 우대각 상단 배너 여백 · 흰 배경 컷 상하 중앙 · 💾 저장 파일 이름 변경** (웹 v141) — ① `#appVer` 2.5초 안 5연속 탭 = 개발자 모드 토글(`localStorage easypipe_dev_ad_free_v1`) · `monetize.js hasAccess()` 광고 면제 · 토스트만 표시 ② `recoverAfterPrint` 호출 경로 다각화(afterprint · beforeprint · 반환 직후 · 폴링 · focus · visibilitychange · pointerdown/keydown · 120초) · Android `PrintDocumentAdapter.onFinish`/`onResume` → `recoverAfterPrint('native')` ③ 3D 치수 `전체` 등각에서 겹친 라벨 가까운 빈 자리로 비켜 `1,000`·`500` 모두 표시 ④ `twoD.usable()` 토스트 진입 중 opacity 필터 제거 + 상단 배너 자리 46px 상시 확보 ⑤ `twoD.capture()` 흰 배경 컷 도면 프레임 안 상하 가운데 정렬 ⑥ `askSaveName()` — JSON·Fusion(.py)·OBJ·DXF·DWG·PNG·컷 PNG·담은 컷 모두 저장 직전 파일 이름 모달(기본 이름 미리 채움·확장자 자동 보충·취소 시 저장 안 함)·컷 모두 저장 `#ppSaveAll`(`이름-1.png`…) |
 | **1.0.51** | **53** | 2026-12-19 | 9,644,019 B | **📐 CAD 뷰 2D·P&ID 연동 · 컷 썸네일=PNG 원본 · DXF/A4 인쇄 복구 · 정면·측면 치수·펌프 호 · 🧲 맞춤 먼 거리 · #48293 장비 복제 겹침** (웹 v140) — ① `📐 CAD 뷰`가 2D·P&ID 5보기에도: 밝은 도면 바탕 `#f4f6f9`·어두운 선, 끄면 기존 2D 다크 · 2D 도구 바 `📐 CAD` 토글(3D 보기 바와 상태 공유) ② 컷 썸네일 = 저장 PNG 원본의 축소본 · PNG 하단 푸터 띠(구분선·축척기 안쪽) ③ `📤 DXF 내보내기` 안내 토스트 먼저·Blob→data URL 폴백·막힘 안내 창 · A4 인쇄 후 상태 복구(`recoverAfterPrint`) ④ 정면·측면 접힘 치수 `Z 500`·`X 1,000`(축 먼저·바닥선 띠 밖·점선 지시선) · 펼친 단면 기호 MASK 제거로 펌프 원 호 연속 · safe rect ⑤ `🧲 맞춤` 먼 거리 판정(500mm → "60mm 안에 …") ⑥ #48293 장비 복제 겹침 해결(회전 반영 바운딩+0.4m, 충돌 회피) |
 | **1.0.50** | **52** | 2026-12-19 | 9,628,927 B | **📏 3D 치수 3단계 모드 · 📝 명령창 말풍선 · 도면 지시선 태그 말풍선** (웹 v139) — ① 3D 치수 모드 `selected`(기본)/`all`/`off` — `📏 치수` 버튼 순환(토스트) · `localStorage('smilePiping3D.dimsMode')` 기억(구버전 `dimsAll='off'` 존중) · 고른 배관만 라벨, 아무것도 안 고르면 0개(마지막 배관 폴백 제거) · 여러 개 선택 시 고른 배관 모두 · 손 그리기 중엔 방금 그린 배관 · 2D/P&ID 치수선 그대로 ② 명령창 `말풍선`/`메모`/`주석` — 고른 대상 있으면 `spec.memo`(여러 개면 모두), 없으면 커서 자리 `state.notes`; 내용까지 치면 바로, 키워드만 치면 모달(기존 memo 미리 채움) · undo · toast ③ 말풍선 디자인 3안(도면 지시선 태그) — 📝 이모지 제거 · 7px 빨간 기준점 + 45° 사선 지시선 + 직각 태그 박스(아래 2px 포인트 선) · 다크/CAD 색감 · backdrop blur ④ 원근 배율 `scale(clamp(5/d,0.42,1.1))` 로 치수 라벨·말풍선이 줌아웃 시 함께 작아짐(말풍선 origin 0 100% = 기준점) ⑤ 모바일 390×844 바텀시트 — `≡` 서랍 열면 속성 시트 닫힘 · 속성 열리면 서랍 닫힘(겹침 0) |

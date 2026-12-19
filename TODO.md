@@ -1,3 +1,26 @@
+## 완료 — v142 (2026-12-19) · v1.0.53 — **🫧 3D 말풍선 축소·자동 숨김 · 멀리서 확대 속도 · 🔋 On-Demand 3D 렌더링(정지 화면 배터리 절전)**
+
+사용자 제보 3건(`#48854` 말풍선 축소 시 도면 가림 · `#48865` 멀리서 다시 확대할 때 느림 · `#48900` 정지 화면 배터리 소모).
+
+- **① 3D 말풍선 축소·자동 숨김 (`#48854`) — `js/main.js` `labelScaleAt` · `memoScaleAt` · `updateMemos`**
+  - 원인: `labelScaleAt(x,y,z)` 가 `Math.max(0.42, 5/d)` 로 최소 0.42 에 묶여 12m 이상 멀리 축소하면 배관은 계속 작아지는데 말풍선만 42% 크기에서 멈춰 도면을 가렸다.
+  - 치수 라벨은 기존 `labelScaleAt`(최소 0.42) 그대로 두고, 말풍선 전용 `memoScaleAt(x,y,z)` = `Math.min(1.1, Math.max(0.22, 5/d))` 신설 → `updateMemos` 가 이 값을 쓴다.
+  - 카메라–앵커 거리 `d > MEMO_HIDE_DIST(17m)` 이면 말풍선을 숨긴다(`hidden = true` → `display:none`) — 멀리서 전체를 조망할 때 깔끔히 사라지고, 그 부분을 확대해 들어오면 다시 나타난다.
+  - 검증: 가까이(앵커 2.4m) scale 1.1 · 보임 / 멀리(16.5m) scale 0.30(< 0.42 · 치수 라벨은 0.42 유지) / 더 멀리(23.5m) 2개 모두 hidden·display none / 다시 2.4m → scale 1.1 로 표시.
+- **② 멀리서 다시 확대할 때 속도 (`#48865`) — `main.js` `stepOrbit()`**
+  - 원인: 확대(`step > 0`)만 `Math.min(Math.max(step, minStep), 0.6)` 로 프레임당 최대 0.6m 상한이 걸려 30~40m 에서 한 칸(자연 보폭 2.5~3.3m)이 0.6m 씩 찔끔찔끔 당겨졌다.
+  - 확대 상한을 거리 비례 `Math.min(3.5, Math.max(0.6, prev * 0.25))` 로 — 30m 에서 휠 한 칸 0.6m → **2.51m**(8.4%) · 40m 3.34m · 34m 2.84m · 코앞 1.2m 는 0.100m 로 예전처럼 정밀. `anchorOrbitTarget()` 은 0.55m 안에서만 동작 — 멀리서 확대 속도를 꺾지 않는다.
+- **③ 정지 화면 배터리 절전 — On-Demand 3D 렌더링 (`#48900`) — `main.js` `loop` · `tick3d` · `markDirty` · `sleep3d`**
+  - 원인: `renderer.setAnimationLoop` 루프가 가만히 보고 있어도 60fps 로 `updateCmdMarker`·`updateAxisLabelScale`·`updateDims`·`updateMemos`·`renderer.render` 를 매 프레임 실행.
+  - `tick3d()` 가 깨어 있을 때만(`_dirty` · `camAnim` · `_activeUntil` 조작 유예 400ms · 첫 로드 1초 안정화) 한 프레임을 그리고, 아니면 `sleep3d()` 가 `renderer.setAnimationLoop(null)` 로 rAF 루프 자체를 끈다.
+  - 깨우기 `markDirty()`: OrbitControls `change` · 캔버스 `wheel`/`pointerdown`/`pointermove`/`pointerup`/`pointercancel` · 문서 `pointerdown/pointerup/click/input/change/keydown` · `refreshScene`/`refreshDims`/`refreshMemos`/`refreshHighlight`/`applyFocusView`/`resize`/`setMode`/`setView`/`setCadView` · `visibilitychange`(visible) · 바닥 도면 이미지 로드.
+  - `captureView()`(컷 담기·인쇄)는 기존처럼 그 자리에서 바로 render — 잠든 상태에서도 그대로 동작(렌더 2회 · PNG 반환).
+  - 검증(카운터 실측): 정지 1.2초 render·updateDims·updateMemos 0 · `_loopOn=false` / 휠 0.25초 안 render 7회 / 드래그 회전 11회 / 보기 버튼 camAnim 종료까지 유지 / 선택 그 자리에서 `_loopOn=true` → 다음 프레임 render / 명령 실행(`#cmdRun` → 배관 추가·rebuild) 5회 / 2D 모드에서 3D render 0 · 3D 복귀 6회 / CAD 뷰 토글 3회 / resize 1회 / captureView 2회 / 첫 로드 1초 안정화 구간 렌더 후 저절로 잠듦.
+- **검증 — `tools/verify-v142.py` 46/46 PASS** (파일 19 + 실브라우저 27 · 1536×900) · `tools/verify-v141.py --browser-only` 36/37(버전 배지 v142 하나만 차이) · `tools/verify-download.py` 로컬 112/112(라이브는 배포 뒤 114/114)
+- **스크린샷**: `preview-v142-memo-near.png` · `preview-v142-memo-mid.png` · `preview-v142-memo-far.png`
+- **APK/AAB**: `downloads/easypipe-v1.0.53.apk` 9,667,859 B · MD5 `4955ec081162eb11cea8b2f83b1cb617` · `easypipe-v1.0.53.aab` 7,116,313 B · versionCode 55 · versionName 1.0.53
+- **커밋**: (아래 라이브 검증에서 기록) · 태그 `v1.0.53`
+
 ## 완료 — v141 (2026-12-19) · v1.0.52 — **🔓 숨김 개발자 모드(광고 면제) · A4 인쇄 복귀 강화 · 3D 치수 등각 500 라벨 · 2D/P&ID 우대각 상단 배너 여백 · 흰 배경 컷 상하 중앙 · 💾 저장 파일 이름 변경**
 
 사용자 직접 요청(왼쪽 위 버전 배지 5연타 = 개발자 모드 광고 면제 · "저장할때 이름변경하는게 없어") + 뮤즈 v140 재검증 남은 4건.
