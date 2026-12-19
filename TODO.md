@@ -19,7 +19,8 @@
 - **검증 — `tools/verify-v142.py` 46/46 PASS** (파일 19 + 실브라우저 27 · 1536×900) · `tools/verify-v141.py --browser-only` 36/37(버전 배지 v142 하나만 차이) · `tools/verify-download.py` 로컬 112/112(라이브는 배포 뒤 114/114)
 - **스크린샷**: `preview-v142-memo-near.png` · `preview-v142-memo-mid.png` · `preview-v142-memo-far.png`
 - **APK/AAB**: `downloads/easypipe-v1.0.53.apk` 9,667,859 B · MD5 `4955ec081162eb11cea8b2f83b1cb617` · `easypipe-v1.0.53.aab` 7,116,313 B · versionCode 55 · versionName 1.0.53
-- **커밋**: (아래 라이브 검증에서 기록) · 태그 `v1.0.53`
+- **라이브 검증 (2026-12-19)** — GitHub Pages built(`c23ba48`) · 라이브 index `?v=142` 2곳(`?v=141` 0) · `#appVer` v142(`웹 v142 · 앱 v1.0.53`) · 라이브 main.js `?v=142` 12곳 · `memoScaleAt`·`markDirty`·`tick3d` 반영 · `version.json` 1.0.53/55/v142 · `download.html` v1.0.53 · Pages APK = Release APK = `downloads/easypipe.apk` 9,667,859 B MD5 `4955ec081162eb11cea8b2f83b1cb617` · `tools/verify-download.py` **114/114 PASS** · 라이브 실브라우저 `#appVer` v142 · 정지 1.2초 render 0·루프 꺼짐 · 멀리(22m) 말풍선 hidden·display none(memoScaleAt 0.22 · 치수 labelScaleAt 0.42 유지) · 콘솔/페이지 에러 0 · **GitHub Release v1.0.53** https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.53 (APK 9,667,859 B · AAB 7,116,313 B)
+- **커밋**: `c23ba48` (기능·버전) → 라이브 검증 docs 커밋 · 태그 `v1.0.53`
 
 ## 완료 — v141 (2026-12-19) · v1.0.52 — **🔓 숨김 개발자 모드(광고 면제) · A4 인쇄 복귀 강화 · 3D 치수 등각 500 라벨 · 2D/P&ID 우대각 상단 배너 여백 · 흰 배경 컷 상하 중앙 · 💾 저장 파일 이름 변경**
 
