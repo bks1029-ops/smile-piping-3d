@@ -5,12 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=140';
-import { parseCommand } from './cmd.js?v=140';
+import { makePipe } from './store.js?v=141';
+import { parseCommand } from './cmd.js?v=141';
 import {
   buildPlan, buildPid, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
   PLAN_VIEWS, projectPoint, normView, isIsoView, textBox,
-} from './dxf.js?v=140';
+} from './dxf.js?v=141';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -181,13 +181,21 @@ export class TwoD {
     take(document.getElementById('props'));
     take(document.getElementById('printPanel'));
     take(document.getElementById('focusBar'));
-    // v140 — 상단 안내 배너(토스트)가 떠 있으면 위쪽 여백으로 잡는다 — 보기 전환 안내가
-    //  대각·정면·측면 도면의 위쪽 치수선·배관 끝을 가리지 않게(뮤즈 v139 재검증).
+    // v141 — 상단 안내 배너(토스트) 자리는 **언제나** 비워 둔다 — 보기 전환 안내가 떠 있는
+    //  순간에만 비우면, 배너가 뜨는 순간 맞춤(fit)이 그 높이를 못 보고 그려서 우대각에서
+    //  500 치수선·연장선 끝이 배너 뒤로 들어가는 일이 생긴다(뮤즈 v140 재검증).
+    //  배너가 사라져도 자리가 그대로라 도면이 위로 튀지 않는다.
+    const BANNER_ZONE = 46;                  // 토스트Host top 10 + 토스트 높이 25.5 + 여유
+    t = Math.max(t, BANNER_ZONE);
+    // 상단 안내 배너(토스트)가 떠 있으면 그 아래 + 치수선 여유까지 위쪽 여백으로 잡는다.
+    //  v141 — 토스트가 막 생겨 들어오는 애니메이션 중에는 계산된 opacity가 0이라 예전 필터에 걸렸다.
+    //  이제 페이드아웃(인라인 opacity=0)만 빼고, 화면에 있는 토스트는 바로 반영한다.
     const toastHost = document.getElementById('toastHost');
     if (toastHost) {
       const live = Array.from(toastHost.querySelectorAll('.toast')).filter((el) => {
         const st = getComputedStyle(el);
-        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
+        if (st.display === 'none' || st.visibility === 'hidden') return false;
+        if (el.style && el.style.opacity === '0') return false;   // 사라지는 중(페이드아웃)
         const q = el.getBoundingClientRect();
         return q.width >= 40 && q.height >= 12 && q.bottom > vq.top + 2 && q.top < vq.bottom - 2;
       });
@@ -195,7 +203,7 @@ export class TwoD {
         const qs = live.map((el) => el.getBoundingClientRect());
         const bt = Math.min(...qs.map((q) => q.top)) - vq.top;
         const bb = Math.max(...qs.map((q) => q.bottom)) - vq.top;
-        if (bt < h * 0.3) t = Math.max(t, bb + 12);
+        if (bt < h * 0.3) t = Math.max(t, bb + 16);
       }
     }
     // 하단 도구 바(#twoBar · 2D 조이스틱 #twoPad · 키보드 바) — 화면 아래쪽이면 아래 여백으로
@@ -1160,10 +1168,27 @@ export class TwoD {
     const bw = Math.max(0.4, b.max[0] - b.min[0]);
     const bh = Math.max(0.4, b.max[1] - b.min[1]);
     const pad = 64;                                      // 출력 픽셀 여백(프레임 18 CSS px 바깥)
-    const padB = white ? Math.round(pad + 74 * sc + 16) : pad;   // 표제란(74 CSS px) 자리 띠
     const S0 = Math.max(90, Math.min(2000 / bw, 1150 / bh));     // 출력 픽셀 / m — 긴 변 2000px 기준
-    const cvW = Math.max(640, Math.round(bw * S0) + pad * 2);
-    const cvH = Math.max(420, Math.round(bh * S0) + pad + padB);
+    const D_w = Math.round(bw * S0);
+    const D_h = Math.round(bh * S0);
+    let cvW, cvH, ox, oy;
+    if (white) {
+      // v141 — 도면이 위로 쏙아진다는 지적(뮤즈 v140 재검증: 도면은 위쪽, 아래는 표제란 띠로 비어 보임)을
+      //  고쳐, 흰 배경 컷은 도면 상자를 **켜진 프레임 안에서 상하 가운데**에 놓는다.
+      //  위 여백 = 아래 여백(프레임 안쪽 기준)이 같고, 표제란 띠(74 CSS px)는 아래 여백 안에 들어간다.
+      const inner = (18 + 4) * sc;                 // 프레임 안쪽 선까지(px) — paintSheetFrame 의 m=18·+4 와 같다
+      const footBand = 74 * sc + 8 * sc + 12 * sc;    // 표제란 띠 + 아래 간격 + 도면↔띠 여유
+      const M = Math.max(pad, Math.round(footBand));  // 위·아래 대칭 여백(px, 프레임 안쪽 기준)
+      cvW = Math.max(640, D_w + pad * 2);
+      cvH = Math.max(420, D_h + (inner + M) * 2);
+      ox = pad;
+      oy = inner + M;
+    } else {
+      cvW = Math.max(640, D_w + pad * 2);
+      cvH = Math.max(420, D_h + pad * 2);
+      ox = pad;
+      oy = pad;
+    }
     const cv = document.createElement('canvas');
     cv.width = cvW;
     cv.height = cvH;
@@ -1176,8 +1201,8 @@ export class TwoD {
       cy: (b.min[1] + b.max[1]) / 2,
     };
     const usable = {
-      x0: pad / sc, y0: pad / sc,
-      w: (cvW - pad * 2) / sc, h: (cvH - pad - padB) / sc,
+      x0: ox / sc, y0: oy / sc,
+      w: (cvW - ox * 2) / sc, h: (cvH - oy * 2) / sc,
     };
     this.paint(ctx, w, h, {
       // v140 — CAD 뷰가 켜져 있으면 흰 배경 대신 밝은 도면 바탕(#f4f6f9) 팔레트

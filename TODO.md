@@ -1,3 +1,34 @@
+## 완료 — v141 (2026-12-19) · v1.0.52 — **🔓 숨김 개발자 모드(광고 면제) · A4 인쇄 복귀 강화 · 3D 치수 등각 500 라벨 · 2D/P&ID 우대각 상단 배너 여백 · 흰 배경 컷 상하 중앙 · 💾 저장 파일 이름 변경**
+
+사용자 직접 요청(왼쪽 위 버전 배지 5연타 = 개발자 모드 광고 면제 · "저장할때 이름변경하는게 없어") + 뮤즈 v140 재검증 남은 4건.
+
+- **① 🔓 숨김 개발자 모드(대표님 전용 광고 면제) — `js/main.js` `setupDevMode()` · `js/monetize.js` `DEV_AD_FREE_KEY`/`isDevAdFree()`/`hasAccess()` · `css/style.css` `.app-ver`**
+  - 왼쪽 위 버전 배지 `#appVer` 를 2.5초 안에 5번 연속 터치/클릭 → 개발자 모드 켜짐/꺼짐 토글 · `localStorage('easypipe_dev_ad_free_v1') = '1'` 로 앱을 다시 열어도 유지.
+  - `hasAccess()` 가 켜져 있으면 앱(네이티브 브리지)에서도 `openRewardGate` 없이 `run()` 바로 실행 · 토스트 `개발자 모드: 광고 면제 켜짐` / `개발자 모드: 광고 면제 꺼짐` · 화면에 버튼·라벨·힌트 없음.
+  - `.app-ver` 의 `pointer-events: none` 제거 + `cursor: default; user-select: none; touch-action: manipulation; -webkit-user-select: none; -webkit-touch-callout: none;` (탭 방해·더블탭 줌·텍스트 선택 방지).
+- **② A4 인쇄 후 복귀(`recoverAfterPrint`) 강화 — `main.js` `doPrint` · `markPrintReturned` · `recoverAfterPrint`, `MainActivity.kt`**
+  - 호출 경로: `afterprint` · `beforeprint` · `window.print()` 반환 직후(`markPrintReturned` → `setTimeout 0`) · 1.2초 폴링(`_printPoll`, 300ms 간격) · `focus` · `visibilitychange(visible)` · 다음 `pointerdown`/`keydown`(캡처) · 120초 안전 타이머. 이미 복구됐으면 즉시 반환(멱등), 단계별 try/catch.
+  - 인쇄 준비(`printAllCuts`/`printOneCut`)는 `setTimeout(0)` 으로 다음 틱에 — 클릭 직후 버튼·토스트가 먼저 반응. 복귀 때 `#printSheet` 를 다시 그리지 않음(WebView PrintManager 가 아직 읽는 중 덮어쓰지 않게). 멈춘 `printing` 플래그면 다음 `doPrint` 가 먼저 복구하고 다시 인쇄.
+  - Android: `PrintDocumentAdapter.onFinish()` · `onResume()`(printPending) → `window.__app.recoverAfterPrint('native')`.
+  - 검증: afterprint 없는 스텁 · beforeprint만(폴링 복귀) · 던지는 스텁 · 멈춘 플래그+pointerdown · 실제 window.print 모두에서 복귀 후 패널 닫기·보기 전환·모드 전환 정상.
+- **③ 3D 치수 '전체' 등각 500 라벨 누락 — `main.js` `updateDims()`**
+  - 원인: 등각에서 1,000(623,387) · 500(545,376) 라벨이 격자(34×17px)에서 겹쳐 후순위인 500 이 `display:none` 으로 숨겨짐.
+  - 충돌 시 숨기는 대신 가까운 빈 자리(±4열 × ±3행, 가까운 순)로 비켜 배치(`boxAt` · `cands`) — 예시 도면 등각에서 `1,000mm (150A)`·`500mm (150A)` 둘 다 표시(500 은 위로 34px) · 위에서 보기에서도 둘 다.
+- **④ 2D/P&ID 우대각 500 치수 연장선 상단 배너 가림 — `js/twod.js` `usable()`**
+  - 원인 1: 토스트가 막 생길 때 입장 애니메이션(`toastIn`, opacity 0) 중이라 `getComputedStyle(el).opacity === 0` 필터에 걸려 fit 이 배너 높이를 못 봤다 → 진입 중엔 무시하고 페이드아웃(인라인 `style.opacity === '0'`)만 제외.
+  - 원인 2: 배너가 없을 때 맞춘 도면은 나중에 뜬 배너에 가림 → 상단 배너 자리 `BANNER_ZONE = 46px` 상시 확보 + 토스트 아래 16px 여유. fit·다시 그리기 모두 배너 아래(가림 0) · 토스트가 사라져도 도면이 위로 튀지 않는다.
+  - 검증: PLAN/PID 우대각 방금 뜬 토스트(하단 y 91.5) 아래로 `boxTop 139.5` · `dimMin 139.5~155.8`(가림 0) · 토스트 사라진 뒤 `V.y0 46` · `boxTop 136.8`.
+- **⑤ 흰 배경 컷 PNG 상단 쏠림 — `js/twod.js` `capture()`**
+  - 흰 배경은 도면 상자를 **프레임 안쪽 기준 상하 가운데**에 놓도록 캔버스 높이를 키움: `inner=(18+4)*sc` · `M=max(pad, 표제란 띠 74sc+8sc+12sc=188)` · `oy=inner+M` · `cvH = D_h + (inner+M)*2` (2D 평면 예시 2128×929). 표제란 띠는 아래 여백 안에.
+  - 검증: 프레임 안 여백 top 185 / bottom 186 · 도면 중심 −0.5px · 표제란 띠와 간격 30px · 썸네일=PNG 축소본(비율 2.291 vs 2.293 · 잉크맵 코사인 0.990).
+- **⑥ 💾 저장할 때 파일 이름 변경(사용자 지적 "저장할때 이름변경하는게 없어") — `main.js` `askSaveName` · `sanitizeBaseName` · `withExt` · `downloadAllCuts`, `index.html` `#ppSaveAll`**
+  - 저장/내보내기 직전(광고 게이트 통과 후) 파일 이름 입력 모달(`#fileNameIn` · 미리보기 `#fileNameFull` · [취소]/[저장], Enter=저장): JSON `smile-piping-날짜-시각` · Fusion(.py) · OBJ · DXF `도면이름-2D평면` · DWG(.dwg, 변환 후 저장) · 지금 화면 PNG `smile-piping-view-…` · 컷 PNG `smile-piping-cut1-…` · 담은 컷 모두 PNG(접두어 한 번만 → `입력한이름-1.png`, `-2.png` …).
+  - 확장자를 빼고 써도 원래 확장자 자동 첨부(`withExt`), 이미 있으면 중복 추가 안 함(대소문자 무시 → `계획.v2.JSON` → `계획.v2.json`), 금지 문자는 `-` 로 · 취소하면 저장 안 함. 앱은 넘겨받은 `filename` 그대로 `Downloads/<filename>` 저장.
+  - 컷 목록에 `모두 PNG 저장`(`#ppSaveAll`) 추가.
+- **검증 — `tools/verify-v141.py` 62/62 PASS** (파일 25 + 실브라우저 37 · 1536×900 · 실제 버튼 클릭·실제 다운로드) · `tools/verify-download.py` 배포 뒤 · 라이브 확인
+- **스크린샷**: `preview-v141-dev-toast.png` · `preview-v141-dim-all-iso.png` · `preview-v141-plan-isor-banner.png` · `preview-v141-pid-isor-banner.png` · `preview-v141-cut-white.png` · `preview-v141-print-recovered.png` · `preview-v141-save-name.png`
+- **APK/AAB**: `downloads/easypipe-v1.0.52.apk` 9,661,683 B · MD5 `c7c1f8de0426b22ec0796b4b03bc1e83` · `easypipe-v1.0.52.aab` 7,114,186 B · versionCode 54 · versionName 1.0.52
+
 ## 완료 — v140 (2026-12-19) · v1.0.51 — **📐 CAD 뷰 2D·P&ID 연동 · 컷 썸네일=PNG 원본 · DXF/A4 인쇄 복구 · 정면·측면 치수·펌프 호 · 🧲 맞춤 먼 거리 · #48293 장비 복제 겹침**
 
 2026-12-19 06:39 아침 브리핑 「이지배관 v140 2D·CAD 뷰 다듬기」 승인(`"업데이트 해줘"`, 근거: 뮤즈 12-19 01:10·02:29 「피클과 뮤즈의 소통창」 실사용 재검증) + 사용자 제보 `#48293`(물탱크 복제 겹침 캡처 `34736`).

@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `53` · versionName `1.0.51`** (2026-12-19 · 📐 CAD 뷰 2D·P&ID 연동 · 컷 썸네일=PNG 원본 · DXF/A4 인쇄 복구 · 정면·측면 치수·펌프 호 · 🧲 맞춤 먼 거리 · #48293 장비 복제 겹침) |
+| 최신 버전 | **versionCode `54` · versionName `1.0.52`** (2026-12-19 · 🔓 숨김 개발자 모드(광고 면제) · A4 인쇄 복귀 강화 · 3D 치수 등각 500 라벨 · 2D/P&ID 우대각 상단 배너 여백 · 흰 배경 컷 상하 중앙 · 💾 저장 파일 이름 변경) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.51.apk` · `downloads/easypipe-v1.0.51.aab` |
+| 결과물 | `downloads/easypipe-v1.0.52.apk` · `downloads/easypipe-v1.0.52.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -43,7 +43,8 @@ cd projects/smile-piping-3d/android-app
 1. **사진첩 바로 열기** — `<input type="file" accept="image/*">`를 감지해 Android Photo Picker
    (`PickVisualMedia` / `PickMultipleVisualMedia`, 최대 10장)를 연다. `.json` 등은 `ACTION_OPEN_DOCUMENT`.
 2. **인쇄 / PDF 저장** — `window.print()`를 가로채 `PrintManager` + `createPrintDocumentAdapter("이지배관_도면")`,
-   #ppOrient에 맞춰 A4 가로/세로를 지정한다.
+   #ppOrient에 맞춰 A4 가로/세로를 지정한다. v1.0.52부터는 `PrintDocumentAdapter.onFinish()`·`onResume`에서
+   웹앱의 `recoverAfterPrint('native')`를 불러(WebView 는 afterprint 이벤트를 보내지 않는다) 버튼이 먹통으로 남지 않는다.
 3. **파일 저장** — `a[download]`(blob:/data:)로 내리는 PNG·JSON·`.py`·`.obj`를 JS 브리지가 base64로 받아
    `Downloads` 폴더에 저장한다(Android 10+ MediaStore, 9 이하 저장소 권한).
 4. **음성 명령** — 🎤 버튼이 안드로이드 음성 인식(ko-KR)을 열고 인식 문장을 `runCommandLine()`으로 실행한다.
@@ -80,6 +81,7 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.52** | **54** | 2026-12-19 | 9,661,683 B | **🔓 숨김 개발자 모드(광고 면제) · A4 인쇄 복귀 강화 · 3D 치수 등각 500 라벨 · 2D/P&ID 우대각 상단 배너 여백 · 흰 배경 컷 상하 중앙 · 💾 저장 파일 이름 변경** (웹 v141) — ① `#appVer` 2.5초 안 5연속 탭 = 개발자 모드 토글(`localStorage easypipe_dev_ad_free_v1`) · `monetize.js hasAccess()` 광고 면제 · 토스트만 표시 ② `recoverAfterPrint` 호출 경로 다각화(afterprint · beforeprint · 반환 직후 · 폴링 · focus · visibilitychange · pointerdown/keydown · 120초) · Android `PrintDocumentAdapter.onFinish`/`onResume` → `recoverAfterPrint('native')` ③ 3D 치수 `전체` 등각에서 겹친 라벨 가까운 빈 자리로 비켜 `1,000`·`500` 모두 표시 ④ `twoD.usable()` 토스트 진입 중 opacity 필터 제거 + 상단 배너 자리 46px 상시 확보 ⑤ `twoD.capture()` 흰 배경 컷 도면 프레임 안 상하 가운데 정렬 ⑥ `askSaveName()` — JSON·Fusion(.py)·OBJ·DXF·DWG·PNG·컷 PNG·담은 컷 모두 저장 직전 파일 이름 모달(기본 이름 미리 채움·확장자 자동 보충·취소 시 저장 안 함)·컷 모두 저장 `#ppSaveAll`(`이름-1.png`…) |
 | **1.0.51** | **53** | 2026-12-19 | 9,644,019 B | **📐 CAD 뷰 2D·P&ID 연동 · 컷 썸네일=PNG 원본 · DXF/A4 인쇄 복구 · 정면·측면 치수·펌프 호 · 🧲 맞춤 먼 거리 · #48293 장비 복제 겹침** (웹 v140) — ① `📐 CAD 뷰`가 2D·P&ID 5보기에도: 밝은 도면 바탕 `#f4f6f9`·어두운 선, 끄면 기존 2D 다크 · 2D 도구 바 `📐 CAD` 토글(3D 보기 바와 상태 공유) ② 컷 썸네일 = 저장 PNG 원본의 축소본 · PNG 하단 푸터 띠(구분선·축척기 안쪽) ③ `📤 DXF 내보내기` 안내 토스트 먼저·Blob→data URL 폴백·막힘 안내 창 · A4 인쇄 후 상태 복구(`recoverAfterPrint`) ④ 정면·측면 접힘 치수 `Z 500`·`X 1,000`(축 먼저·바닥선 띠 밖·점선 지시선) · 펼친 단면 기호 MASK 제거로 펌프 원 호 연속 · safe rect ⑤ `🧲 맞춤` 먼 거리 판정(500mm → "60mm 안에 …") ⑥ #48293 장비 복제 겹침 해결(회전 반영 바운딩+0.4m, 충돌 회피) |
 | **1.0.50** | **52** | 2026-12-19 | 9,628,927 B | **📏 3D 치수 3단계 모드 · 📝 명령창 말풍선 · 도면 지시선 태그 말풍선** (웹 v139) — ① 3D 치수 모드 `selected`(기본)/`all`/`off` — `📏 치수` 버튼 순환(토스트) · `localStorage('smilePiping3D.dimsMode')` 기억(구버전 `dimsAll='off'` 존중) · 고른 배관만 라벨, 아무것도 안 고르면 0개(마지막 배관 폴백 제거) · 여러 개 선택 시 고른 배관 모두 · 손 그리기 중엔 방금 그린 배관 · 2D/P&ID 치수선 그대로 ② 명령창 `말풍선`/`메모`/`주석` — 고른 대상 있으면 `spec.memo`(여러 개면 모두), 없으면 커서 자리 `state.notes`; 내용까지 치면 바로, 키워드만 치면 모달(기존 memo 미리 채움) · undo · toast ③ 말풍선 디자인 3안(도면 지시선 태그) — 📝 이모지 제거 · 7px 빨간 기준점 + 45° 사선 지시선 + 직각 태그 박스(아래 2px 포인트 선) · 다크/CAD 색감 · backdrop blur ④ 원근 배율 `scale(clamp(5/d,0.42,1.1))` 로 치수 라벨·말풍선이 줌아웃 시 함께 작아짐(말풍선 origin 0 100% = 기준점) ⑤ 모바일 390×844 바텀시트 — `≡` 서랍 열면 속성 시트 닫힘 · 속성 열리면 서랍 닫힘(겹침 0) |
 | 1.0.49 | 51 | 2026-12-19 | 9,617,959 B | **📐 CAD 보기 모드 & 플랜트 3D 부속 디테일** (웹 v138) — ① 상단 보기 바 `📐 CAD 뷰` 토글(`localStorage`): 밝은 도면 바탕 `#f4f6f9`·밝은 격자·모든 메시에 `EdgesGeometry`(32°) 외곽선·매트 균일 조명·치수 라벨/배지 흰 카드, 끄면 기존 다크 그대로 ② CAD 켜면 부속 디테일: 플랜지 볼트·너트 링(`InstancedMesh`, 100A 8·50A 4)·벨로우즈 타이로드 2~4개+너트·압력계 눈금판(캔버스 텍스처)+빨간 바늘+니들밸브 핸들·스트레이너 캡 볼트·게이트밸브 보닛 볼트 6·버터플라이 레버+볼트 4 ③ `H빔 파이프 랙`(`rack`) — H빔 기둥 2+가로대+U볼트 클램프 2조(관경 비례)·바닥 배치·2D/P&ID/DXF/Fusion |

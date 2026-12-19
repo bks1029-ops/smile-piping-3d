@@ -87,8 +87,12 @@ html, body {
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  pointer-events: none;
+  /* v141 — 숨김 개발자 모드(짧은 시간 5연속 탭)용 — 텍스트 선택·더블탭 줌이 탭을 방해하지 않게 */
+  cursor: default;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
 }
 
 .viewbar {
@@ -1701,6 +1705,9 @@ body.tutorial-on #toastHost { top: 192px; }
   appearance: none; border: 0; background: transparent;
   color: var(--danger); font: inherit; font-size: 10.5px; cursor: pointer; padding: 2px 0;
 }
+/* v141 — 담은 컷 모두 PNG 저장(접두어 한 번만 묻고 이름-1.png …) */
+.pp-list-acts { display: inline-flex; align-items: center; gap: 8px; }
+.pp-clear.pp-saveall { color: var(--accent, #f5a623); }
 .pp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .pp-empty { font-size: 11px; color: var(--dim2); line-height: 1.55; padding: 4px 2px; }
 .pp-cut {

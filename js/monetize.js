@@ -13,6 +13,14 @@
 
 const FREE_PASS_MINUTES = 30;
 const BRIDGE_TIMEOUT_MS = 25000;      // 광고 로드 응답을 기다리는 시간
+// v141 — 숨김 개발자 모드(대표님 전용 · 버전 배지 5연속 탭) 광고 면제 기억 키.
+//  화면에는 아무 표시도 내지 않는다 — 값이 '1'이면 앱(네이티브)에서도 광고 창을 띄우지 않는다.
+export const DEV_AD_FREE_KEY = 'easypipe_dev_ad_free_v1';
+
+/** 숨김 개발자 모드(광고 면제)가 켜져 있는지 */
+export function isDevAdFree() {
+  try { return localStorage.getItem(DEV_AD_FREE_KEY) === '1'; } catch (e) { return false; }
+}
 
 let state = { adFreeUntil: 0, testMode: false, adReady: false };
 let seq = 0;
@@ -44,6 +52,8 @@ export function adsState() {
 }
 
 function hasAccess() {
+  // v141 — 개발자 모드(광고 면제)면 앱에서도 광고 창 없이 바로 실행한다.
+  if (isDevAdFree()) return true;
   const s = adsState();
   return Number(s.adFreeUntil) > Date.now();
 }

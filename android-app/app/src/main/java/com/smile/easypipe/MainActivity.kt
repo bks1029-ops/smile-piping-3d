@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
 import android.print.PrintManager
 import android.provider.MediaStore
 import android.speech.RecognizerIntent
@@ -71,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     private var audioRequest: PermissionRequest? = null
     private var pendingSave: PendingSave? = null
     private var pendingVoiceAfterPermission = false
+    private var printPending = false
 
     // ── 광고 (v1.0.25 — v1.0.31부터 보상형 광고 전용) ──────────────────────
     /** 보상형 광고를 보고 열린 무료 이용 만료 시각(ms). 0 이면 무료 이용 없음. */
@@ -474,10 +476,59 @@ class MainActivity : AppCompatActivity() {
                     else PrintAttributes.MediaSize.ISO_A4.asPortrait()
                 )
                 .build()
-            manager.print(jobName, webView.createPrintDocumentAdapter(jobName), attrs)
+            // v1.0.52 — WebView 에서는 afterprint 이벤트가 오지 않는다. 인쇄 작업이 끝나면(onFinish)
+            //  과 화면으로 돌아오면(onResume) 웹앱의 recoverAfterPrint() 를 불러 버튼이 먹통으로 남지 않게 한다.
+            printPending = true
+            val base = webView.createPrintDocumentAdapter(jobName)
+            val adapter = object : PrintDocumentAdapter() {
+                override fun onStart() { base.onStart() }
+                override fun onLayout(
+                    oldAttributes: PrintAttributes?,
+                    newAttributes: PrintAttributes,
+                    cancellationSignal: android.os.CancellationSignal?,
+                    callback: LayoutResultCallback,
+                    extras: Bundle?
+                ) {
+                    base.onLayout(oldAttributes, newAttributes, cancellationSignal, callback, extras)
+                }
+
+                override fun onWrite(
+                    pages: Array<out android.print.PageRange>?,
+                    destination: android.os.ParcelFileDescriptor,
+                    cancellationSignal: android.os.CancellationSignal?,
+                    callback: WriteResultCallback
+                ) {
+                    base.onWrite(pages, destination, cancellationSignal, callback)
+                }
+
+                override fun onFinish() {
+                    try { base.onFinish() } catch (e: Exception) { /* ignore */ }
+                    notifyPrintRecover()
+                }
+            }
+            manager.print(jobName, adapter, attrs)
         } catch (e: Exception) {
             Log.w(TAG, "인쇄 창을 열지 못했습니다", e)
             showToast("인쇄 창을 열지 못했습니다")
+            notifyPrintRecover()
+        }
+    }
+
+    /** v1.0.52 — 인쇄가 끝났거나 화면으로 돌아오면 웹앱의 인쇄 상태를 풀어 준다(멱등). */
+    private fun notifyPrintRecover() {
+        if (!::webView.isInitialized) return
+        webView.evaluateJavascript(
+            "(function(){try{window.__app&&window.__app.recoverAfterPrint&&window.__app.recoverAfterPrint('native');}catch(e){}})()",
+            null
+        )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 인쇄/PDF 저장 창을 닫고 돌아왔을 때 — WebView 는 afterprint 를 보내지 않는다.
+        if (printPending) {
+            printPending = false
+            notifyPrintRecover()
         }
     }
 

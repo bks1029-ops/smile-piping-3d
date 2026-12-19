@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=140';
-import { buildScene, setCadDetail } from './builders.js?v=140';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=140';
-import { buildOBJ } from './obj.js?v=140';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=140';
-import { parseCommand, CMD_HELP } from './cmd.js?v=140';
-import { buildDimItems } from './dims.js?v=140';
-import { buildAiImageParts } from './zoom.js?v=140';
-import { TwoD } from './twod.js?v=140';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=140';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=140';
+} from './store.js?v=141';
+import { buildScene, setCadDetail } from './builders.js?v=141';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=141';
+import { buildOBJ } from './obj.js?v=141';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=141';
+import { parseCommand, CMD_HELP } from './cmd.js?v=141';
+import { buildDimItems } from './dims.js?v=141';
+import { buildAiImageParts } from './zoom.js?v=141';
+import { TwoD } from './twod.js?v=141';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=141';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=141';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput } from './monetize.js?v=140';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=141';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -645,6 +645,7 @@ class App {
     this.setupHand();
     this.setupHandDim();
     this.setupPrint();
+    this.setupDevMode();
     this.setupTwoD();
     this.setupOffset45();
     this.setupZoomGuard();
@@ -2395,26 +2396,53 @@ class App {
       const sy = ((1 - v.y) / 2) * h;
       const bw = Math.max(40, el.textContent.length * perChar + 12);
       const bh = 16;
-      const c0 = Math.round((sx - bw / 2) / cw);
-      const c1 = Math.round((sx + bw / 2) / cw);
-      const r0 = Math.round((sy - bh / 2) / chh);
-      const r1 = Math.round((sy + bh / 2) / chh);
-      let clash = false;
-      for (let cx = c0; cx <= c1 && !clash; cx += 1) {
-        for (let ry = r0; ry <= r1; ry += 1) {
-          if (cells.has(cx + ':' + ry)) { clash = true; break; }
+      // v141 — 자리가 겹치면 곧바로 숨기지 않고 가까운 빈 자리로 살짝 비켜 놓는다.
+      //  등각(iso) 시점에서 1,000·500 처럼 이어지는 두 구간의 라벨이 화면에서 겹쳐
+      //  짧은 구간(500) 라벨이 통째로 사라지던 문제(뮤즈 v140 재검증).
+      const boxAt = (qx, qy) => {
+        const c0 = Math.round((qx - bw / 2) / cw);
+        const c1 = Math.round((qx + bw / 2) / cw);
+        const r0 = Math.round((qy - bh / 2) / chh);
+        const r1 = Math.round((qy + bh / 2) / chh);
+        for (let cx = c0; cx <= c1; cx += 1) {
+          for (let ry = r0; ry <= r1; ry += 1) {
+            if (cells.has(cx + ':' + ry)) return null;
+          }
+        }
+        return { c0, c1, r0, r1 };
+      };
+      let px = sx;
+      let py = sy;
+      let box = boxAt(px, py);
+      if (!box) {
+        const cands = [];
+        for (let dr = -3; dr <= 3; dr += 1) {
+          for (let dc = -4; dc <= 4; dc += 1) {
+            if (!dc && !dr) continue;
+            const dx = dc * cw;
+            const dy = dr * chh;
+            cands.push({ dx, dy, d: dx * dx + dy * dy });
+          }
+        }
+        cands.sort((a, b) => a.d - b.d);
+        for (let k = 0; k < cands.length; k += 1) {
+          const nx = sx + cands[k].dx;
+          const ny = sy + cands[k].dy;
+          if (nx < bw / 2 || nx > w - bw / 2 || ny < bh / 2 || ny > h - bh / 2) continue;
+          const bx = boxAt(nx, ny);
+          if (bx) { px = nx; py = ny; box = bx; break; }
         }
       }
-      if (clash) {
+      if (!box) {
         if (el.style.display !== 'none') el.style.display = 'none';
         continue;
       }
-      for (let cx = c0; cx <= c1; cx += 1) {
-        for (let ry = r0; ry <= r1; ry += 1) cells.add(cx + ':' + ry);
+      for (let cx = box.c0; cx <= box.c1; cx += 1) {
+        for (let ry = box.r0; ry <= box.r1; ry += 1) cells.add(cx + ':' + ry);
       }
       if (el.style.display === 'none') el.style.display = '';
       const sc = this.labelScaleAt(it.x, it.y, it.z);   // v139 — 줌아웃하면 치수 라벨도 같이 작아진다
-      el.style.transform = `translate(-50%, -50%) translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) scale(${sc.toFixed(2)})`;
+      el.style.transform = `translate(-50%, -50%) translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) scale(${sc.toFixed(2)})`;
     }
   }
 
@@ -13764,11 +13792,18 @@ class App {
       this.toast('DXF를 만들지 못했습니다 — 다시 시도하거나 잠시 후 이용해 주세요', { type: 'err' });
       return false;
     }
-    // 결과 안내를 먼저 띄우고 파일을 내려받는다 — 다운로드가 가려져도 화면에 결과가 남는다.
-    this.toast(`📤 DXF 내보냄 — ${name} (도형 ${sheet.prims.length}개 · AutoCAD·캐디안에서 바로 열립니다)`, { timeout: 3200 });
-    const ok = this.saveDxfFile(name, txt);
-    if (!ok) this.showDxfFallback(name, txt);
-    return ok;
+    // v141 — 내보내기 직전에 파일 이름을 묻는다(기본 이름을 미리 채워 둠 — 그대로 저장해도 됨).
+    this.askSaveName({
+      title: '📤 DXF 내보내기', def: name, ext: 'dxf', okText: '저장',
+      hint: 'AutoCAD·캐디안에서 바로 열리는 표준 도면 파일입니다.',
+      onOk: (fname) => {
+        // 결과 안내를 먼저 띄우고 파일을 내려받는다 — 다운로드가 가려져도 화면에 결과가 남는다.
+        this.toast(`📤 DXF 내보냄 — ${fname} (도형 ${sheet.prims.length}개 · AutoCAD·캐디안에서 바로 열립니다)`, { timeout: 3200 });
+        const ok = this.saveDxfFile(fname, txt);
+        if (!ok) this.showDxfFallback(fname, txt);
+      },
+    });
+    return true;
   }
 
   /** DXF 파일을 내려받는다 — Blob URL, 실패하면 data: URL. 성공하면 true. */
@@ -13923,16 +13958,23 @@ class App {
     const base = String(this.state.name || '이지배관').replace(/[\\/:*?"<>|\s]+/g, '-');
     const tag = mode === 'pid' ? 'PANDID' : (view === 'front' ? '2D정면' : view === 'side' ? '2D측면' : '2D평면');
     const dxfName = `${base}-${tag}.dxf`;
-    this.toast('📡 DXF를 서버에서 DWG로 변환하는 중…', { timeout: 2600 });
-    try {
-      const file = new File([txt], dxfName, { type: 'application/dxf' });
-      const out = await dwgConvert(file, 'dxf2dwg');
-      this.downloadBlob(out.name, out.blob);
-      this.toast(`📤 DWG 내보냄 — ${out.name} (${Math.max(1, Math.round(out.blob.size / 1024))}KB)`
-        + (out.ms ? ` · 변환 ${(out.ms / 1000).toFixed(1)}초` : ''), { timeout: 3600 });
-    } catch (e) {
-      this.openDwgInfo('export', String((e && e.message) || e));
-    }
+    // v141 — 파일 이름을 먼저 묻고, 확인한 이름으로 변환 결과를 저장한다(취소하면 변환하지 않는다).
+    this.askSaveName({
+      title: '📤 DWG 내보내기', def: dxfName.replace(/\.dxf$/i, '.dwg'), ext: 'dwg', okText: '변환 후 저장',
+      hint: '서버에서 DXF를 DWG로 바꿔 입력한 이름으로 내려받습니다.',
+      onOk: async (chosen) => {
+        this.toast('📡 DXF를 서버에서 DWG로 변환하는 중…', { timeout: 2600 });
+        try {
+          const file = new File([txt], dxfName, { type: 'application/dxf' });
+          const out = await dwgConvert(file, 'dxf2dwg');
+          this.downloadBlob(chosen, out.blob);
+          this.toast(`📤 DWG 내보냄 — ${chosen} (${Math.max(1, Math.round(out.blob.size / 1024))}KB)`
+            + (out.ms ? ` · 변환 ${(out.ms / 1000).toFixed(1)}초` : ''), { timeout: 3600 });
+        } catch (e) {
+          this.openDwgInfo('export', String((e && e.message) || e));
+        }
+      },
+    });
   }
 
   downloadBlob(name, blob) {
@@ -14083,6 +14125,32 @@ class App {
   // 애초에 섞이지 않는다. 흰 배경(인쇄 기본)은 **투명 배경으로 렌더 → 흰 종이에 합성**이라
   // 배경이 톤매핑에 눌려 회색으로 뜨지 않고 #ffffff 그대로 나온다. 화면의 어두운 테마는
   // 담는 순간에만 바꿨다가 finally에서 곧바로 되돌리므로 작업 화면은 그대로다.
+  // v141 — 숨김 개발자 모드(대표님 전용 · 광고 면제).
+  //  왼쪽 위 버전 배지(#appVer)를 2.5초 안에 5번 연속 터치/클릭하면 켜고/끄고,
+  //  상태는 localStorage(DEV_AD_FREE_KEY='easypipe_dev_ad_free_v1')에 '1'로 남아 앱을 다시 열어도 유지된다.
+  //  일반 사용자 화면에는 어떤 버튼·라벨·힌트도 보여 주지 않는다.
+  setupDevMode() {
+    const badge = $('#appVer');
+    if (!badge) return;
+    const WINDOW_MS = 2500;       // 이 시간 안에 이어서 누른 것만 한 번으로 센다
+    const TAPS = 5;               // 5번 연속
+    let taps = [];
+    badge.addEventListener('click', (e) => {
+      e.preventDefault();
+      const now = performance.now();
+      taps = taps.filter((t) => now - t <= WINDOW_MS);
+      taps.push(now);
+      if (taps.length < TAPS) return;
+      taps = [];
+      const on = !isDevAdFree();
+      try {
+        if (on) localStorage.setItem(DEV_AD_FREE_KEY, '1');
+        else localStorage.removeItem(DEV_AD_FREE_KEY);
+      } catch (err) { return; }
+      this.toast(on ? '개발자 모드: 광고 면제 켜짐' : '개발자 모드: 광고 면제 꺼짐');
+    });
+  }
+
   setupPrint() {
     this.cuts = [];            // 담은 컷 — 메모리에만 둔다(localStorage에 이미지를 쌓지 않는다)
     this.cutSeq = 0;
@@ -14122,6 +14190,8 @@ class App {
     on('#ppQuickPrint', 'click', () => gateOutput('바로 인쇄', () => this.printOneCut()));
     on('#ppPrint', 'click', () => gateOutput('도면 인쇄 · PDF 저장', () => this.printAllCuts()));
     on('#ppClear', 'click', () => this.clearCuts());
+    // v141 — 담은 컷 모두 PNG 저장(이름은 한 번만 접두어로 묻고 이름-1.png …)
+    on('#ppSaveAll', 'click', () => gateOutput('컷 모두 PNG 저장', () => this.downloadAllCuts()));
     on('#ppPerPage', 'change', (e) => {
       const n = Number(e.target.value);
       this.ppPerPage = [1, 2, 4].includes(n) ? n : 1;
@@ -14147,9 +14217,22 @@ class App {
       list.addEventListener('input', (e) => this.onCutListInput(e));
     }
     // 인쇄 창을 닫으면 시트를 지금 컷 목록으로 다시 맞춘다(다음 인쇄가 바로 되게).
-    // v140 — afterprint·beforeprint는 recoverAfterPrint 한 곳으로 모아 인쇄 복귀 뒤 상태를 보장한다.
-    window.addEventListener('afterprint', () => this.recoverAfterPrint());
-    window.addEventListener('beforeprint', () => { document.body.classList.add('printing'); this.printing = true; });
+    // v141 — 인쇄 복귀를 여러 갈래로 보장한다: afterprint · window.print() 반환 직후 · 안전 타이머 ·
+    //  탭 복귀(focus·visibilitychange) · 다음 조작(pointerdown·keydown). afterprint 이벤트가 오지 않는
+    //  환경(모바일 WebView PrintManager · 헤드리스 등)에서도 버튼이 먹통으로 남지 않는다.
+    window.addEventListener('afterprint', () => this.recoverAfterPrint('afterprint'));
+    window.addEventListener('beforeprint', () => {
+      document.body.classList.add('printing');
+      this.printing = true;
+      this.markPrintReturned();     // beforeprint 만 오고 afterprint 가 없어도 안전 타이머로 복구된다
+    });
+    window.addEventListener('focus', () => this.recoverAfterPrint('focus'));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') this.recoverAfterPrint('visible');
+    });
+    // 인쇄 창이 닫힌 뒤의 첫 조작(탭·키)은 반드시 먹히게 — 남은 인쇄 상태를 먼저 풀고 그대로 진행한다.
+    document.addEventListener('pointerdown', () => this.recoverAfterPrint('pointer'), true);
+    document.addEventListener('keydown', () => this.recoverAfterPrint('key'), true);
     this.syncPrintOptions();
     this.applyPrintPageStyle();
     this.renderCutList();
@@ -14597,8 +14680,15 @@ class App {
     if (!cut) return;
     const i = this.cuts.indexOf(cut);
     if (b.dataset.act === 'png') {
-      this.downloadDataUrl(this.cutFileName(i), cut.url);
-      this.toast(`📷 ${cut.title} PNG로 저장했습니다`);
+      // v141 — 컷 PNG 저장도 파일 이름을 묻는다
+      this.askSaveName({
+        title: `📷 ${cut.title} PNG 저장`, def: this.cutFileName(i), ext: 'png', okText: '저장',
+        hint: '이 컷을 PNG 이미지로 저장합니다.',
+        onOk: (name) => {
+          this.downloadDataUrl(name, cut.url);
+          this.toast(`📷 ${cut.title} PNG로 저장했습니다 — ${name}`);
+        },
+      });
     } else if (b.dataset.act === 'del') {
       this.cuts.splice(i, 1);
       this.renderCutList();
@@ -14649,13 +14739,48 @@ class App {
     }
   }
 
-  // 지금 화면 한 장만 PNG로 바로 저장
+  // 지금 화면 한 장만 PNG로 저장 (v141 — 저장 직전에 파일 이름을 묻는다)
   saveCutPng() {
-    const cap = this.captureView();
-    if (this.downloadDataUrl(this.cutFileName(0).replace('cut1', 'view'), cap.url)) {
-      this.toast('📷 지금 화면을 PNG로 저장했습니다');
+    this.askSaveName({
+      title: '📷 지금 화면 PNG 저장', def: this.cutFileName(0).replace('cut1', 'view'), ext: 'png', okText: '저장',
+      hint: this.ppBg === 'white' ? '흰 배경(인쇄용)으로 담습니다.' : '화면 그대로 담습니다.',
+      onOk: (name) => {
+        const cap = this.captureView();
+        if (this.downloadDataUrl(name, cap.url)) {
+          this.toast(`📷 지금 화면을 PNG로 저장했습니다 — ${name}`);
+        }
+      },
+    });
+    return null;
+  }
+
+  // v141 — 담은 컷 모두를 PNG로 한 번에 저장. 이름은 한 번만(접두어) 묻고 이름-1.png, 이름-2.png … 순서로 저장한다.
+  downloadAllCuts() {
+    if (!this.cuts.length) {
+      this.toast('저장할 컷이 없습니다 — 먼저 📷 현재 화면 컷 담기로 담아 주세요.', { type: 'err' });
+      return;
     }
-    return cap;
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}`;
+    this.askSaveName({
+      title: '📥 담은 컷 모두 PNG 저장', label: '파일 이름 접두어', def: `이지배관-컷-${stamp}.png`, ext: 'png',
+      hint: `담은 컷 ${this.cuts.length}장을 접두어-1.png, 접두어-2.png … 순서로 저장합니다.`, okText: '모두 저장',
+      onOk: (first) => {
+        const prefix = first.replace(/\.png$/i, '');
+        const cuts = this.cuts.slice();
+        let done = 0;
+        cuts.forEach((c, i) => {
+          setTimeout(() => {
+            this.downloadDataUrl(`${prefix}-${i + 1}.png`, c.url);
+            done += 1;
+            if (done === cuts.length) {
+              this.toast(`📥 담은 컷 ${cuts.length}장을 PNG로 저장했습니다 — ${prefix}-1.png … ${prefix}-${cuts.length}.png`);
+            }
+          }, i * 180);
+        });
+      },
+    });
   }
 
   // ── A4 인쇄 시트 ─────────────────────────────────────────
@@ -14856,62 +14981,97 @@ class App {
   }
 
   // 🖨️ A4 도면 인쇄 / PDF 저장 — 담은 컷 전부(없으면 지금 화면)를 A4 시트로 인쇄한다.
+  //  v141 — 캡처·시트 만들기(수 초 걸릴 수 있다)는 클릭 처리에서 바로 돌리지 않고 다음 틱으로 미룬다 —
+  //  버튼·토스트가 먼저 반응하고, 앱이 멈춘 것처럼 보이지 않게.
   printAllCuts() {
-    if (!this.cuts.length) {
-      const cut = this.addCut();
-      if (!cut) return Promise.resolve(null);
-    }
-    return this.buildPrintSheet(this.cuts).then((info) => {
-      this.toast('🖨️ 인쇄 창에서 프린터를 고르거나 “PDF로 저장”을 선택하세요.');
-      setTimeout(() => this.doPrint(), 80);
-      return info;
+    return new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
+      if (!this.cuts.length) {
+        const cut = this.addCut();
+        if (!cut) return null;
+      }
+      return this.buildPrintSheet(this.cuts).then((info) => {
+        this.toast('🖨️ 인쇄 창에서 프린터를 고르거나 “PDF로 저장”을 선택하세요.');
+        setTimeout(() => this.doPrint(), 80);
+        return info;
+      });
     });
   }
 
   // 🖨️ 바로 인쇄 — 지금 화면 한 장만 A4로 인쇄(컷 목록은 건드리지 않는다)
   printOneCut() {
-    const cap = this.captureView();
-    const one = { id: `one${Date.now()}`, title: '지금 화면', memo: '', url: cap.url, bg: cap.white ? 'white' : 'dark' };
-    return this.buildPrintSheet([one], { perPage: 1 }).then((info) => {
-      this.toast('🖨️ 지금 화면 한 장을 인쇄합니다 — “PDF로 저장”도 같은 창에서 고를 수 있습니다.');
-      setTimeout(() => this.doPrint(), 80);
-      return info;
+    return new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
+      const cap = this.captureView();
+      const one = { id: `one${Date.now()}`, title: '지금 화면', memo: '', url: cap.url, bg: cap.white ? 'white' : 'dark' };
+      return this.buildPrintSheet([one], { perPage: 1 }).then((info) => {
+        this.toast('🖨️ 지금 화면 한 장을 인쇄합니다 — “PDF로 저장”도 같은 창에서 고를 수 있습니다.');
+        setTimeout(() => this.doPrint(), 80);
+        return info;
+      });
     });
   }
 
-  // v140 — 인쇄 실행 + 복귀 보장.
-  //  · window.print() 는 보통 인쇄 창을 닫은 뒤에 돌아온다. 돌아오면 곧바로 recoverAfterPrint() 로
-  //    화면 상태(인쇄 패널·2D 버튼·손가락 상태)를 되돌리고, afterprint 이벤트·안전 타이머도 함께 받는다.
-  //  · 인쇄 창이 떠 있는 동안 다시 누르면 중복 인쇄하지 않고 안내만 한다.
+  // v141 — 인쇄 실행 + 복귀 보장.
+  //  · window.print() 는 보통 인쇄 창을 닫은 뒤 돌아온다(차단형) — 돌아오자마자, 그리고 비차단형(WebView
+  //    PrintManager·헤드리스)은 반환 직후·beforeprint/afterprint·안전 타이머·탭 복귀·다음 조작에서
+  //    recoverAfterPrint() 로 상태를 되돌린다.
+  //  · 인쇄 창이 떠 있는 동안 다시 누르면 중복 인쇄하지 않고 안내만 한다 — 단, 이미 반환된 뒤라면 먼저 풀고 진행한다.
   doPrint() {
     if (this.printing) {
-      this.toast('🖨️ 인쇄 창이 이미 열려 있습니다 — 창을 닫은 뒤 다시 눌러 주세요', { timeout: 2400 });
-      return;
+      if (this._printReturnedAt) {
+        this.recoverAfterPrint('retry');    // 앞선 인쇄가 이미 끝났는데 플래그만 남은 경우 — 먼저 풀고 다시 인쇄
+      } else {
+        this.toast('🖨️ 인쇄 창이 이미 열려 있습니다 — 창을 닫은 뒤 다시 눌러 주세요', { timeout: 2400 });
+        return;
+      }
     }
     this.printing = true;
     this.ppRestorePending = true;
+    this._printReturnedAt = 0;
     document.body.classList.add('printing');
     try { clearTimeout(this._printWatch); } catch (e) { /* ignore */ }
     // 안전망: 인쇄 창이 막혀 afterprint 도 늦게 오면 2분 뒤 자동 복구(버튼이 영영 먹통이 되지 않게)
-    this._printWatch = setTimeout(() => this.recoverAfterPrint(), 120000);
+    this._printWatch = setTimeout(() => this.recoverAfterPrint('watch'), 120000);
     try {
       window.print();
     } catch (e) {
       console.warn('인쇄 창을 열지 못했습니다', e);
       this.toast('인쇄 창을 열지 못했습니다 — 브라우저의 인쇄를 이용해 주세요.', { type: 'err' });
     }
-    // 창을 닫고 돌아온 직후(또는 WebView·비동기 인쇄처럼 바로 돌아온 경우) 상태를 되돌린다.
-    setTimeout(() => this.recoverAfterPrint(), 60);
+    // 창을 닫고 돌아온 직후(또는 WebView·헤드리스처럼 바로 돌아온 경우) 상태를 되돌린다 — 여러 경로로.
+    this.markPrintReturned();
+  }
+
+  // v141 — window.print() 가 돌아온(또는 beforeprint 가 온) 시각을 적고, afterprint 가 끝내 오지 않아도
+  //  잠시 뒤(1.2초) 폴링으로 recoverAfterPrint() 를 부른다. 인쇄 창이 화면을 막고 있는 동안에는
+  //  타이머가 아예 돌지 않으므로 오복구가 없고, 창이 닫히면 곧바로 타이머가 돌아 복구된다.
+  markPrintReturned() {
+    this._printReturnedAt = Date.now();
+    try { clearTimeout(this._printRecoverTimer); } catch (e) { /* ignore */ }
+    this._printRecoverTimer = setTimeout(() => this.recoverAfterPrint('timer'), 0);
+    try { clearInterval(this._printPoll); } catch (e) { /* ignore */ }
+    this._printPoll = setInterval(() => {
+      if (!this.printing) { clearInterval(this._printPoll); this._printPoll = null; return; }
+      if (this._printReturnedAt && Date.now() - this._printReturnedAt > 1200) this.recoverAfterPrint('poll');
+    }, 300);
   }
 
   // 인쇄·복귀 뒤 화면 상태 복구 — 인쇄 패널·컷 목록·2D 버튼·손가락 상태를 정상으로 되돌린다.
-  recoverAfterPrint() {
+  // v141 — 여러 경로(afterprint · window.print 반환 · 안전 타이머 · 탭 복귀 · 다음 조작)에서 불려도
+  //  안전하도록 이미 복구됐으면 즉시 반환하는 멱등 함수로 두고, 단계마다 따로 try/catch 로 감싼다.
+  recoverAfterPrint(/* reason */) {
     const wasPrinting = !!this.printing;
+    const hadClass = document.body.classList.contains('printing');
+    const pending = !!this.ppRestorePending;
+    if (!wasPrinting && !hadClass && !pending && !this._printReturnedAt) return;
     this.printing = false;
+    this._printReturnedAt = 0;
     try { clearTimeout(this._printWatch); } catch (e) { /* ignore */ }
     this._printWatch = null;
-    document.body.classList.remove('printing');
-    // 인쇄 창이 떠 있는 동안 pointerup 없이 끊긴 조이스틱·끌기 상태를 푼다.
+    try { clearTimeout(this._printRecoverTimer); } catch (e) { /* ignore */ }
+    try { clearInterval(this._printPoll); } catch (e) { /* ignore */ }
+    this._printPoll = null;
+    try { document.body.classList.remove('printing'); } catch (e) { /* ignore */ }
+    // 인쇄 창이 떠 있는 동안 pointerup 없이 끊긴 조이스틱·끌기·손그리기 상태를 푼다.
     try {
       if (this.twoD) {
         if (this.twoD.pointers && this.twoD.pointers.clear) this.twoD.pointers.clear();
@@ -14921,17 +15081,20 @@ class App {
       }
     } catch (e) { /* ignore */ }
     try { if (this.moveDragState) { this.moveDragState = null; this.moveDrag = false; } } catch (e) { /* ignore */ }
-    // 인쇄가 실제로 돌았다면 시트를 지금 컷 목록으로 다시 맞추고 패널 표시를 다시 맞춘다.
-    if (this.ppRestorePending || wasPrinting) {
+    try { if (this._ptr && this._ptr.clear) this._ptr.clear(); this._pinch0 = 0; } catch (e) { /* ignore */ }
+    try { if (this.handTouches && this.handTouches.clear) this.handTouches.clear(); this.handDown = null; } catch (e) { /* ignore */ }
+    // 인쇄가 실제로 돌았다면 컷 목록·인쇄 옵션 표시를 다시 맞춘다.
+    //  (인쇄 시트 #printSheet 는 인쇄 직전에 이미 지금 컷으로 만든 상태다 — WebView PrintManager 가
+    //   아직 읽는 중일 수 있어 여기서 다시 그리지 않는다. 다음 인쇄 때 printAllCuts 가 다시 만든다.)
+    if (pending || wasPrinting || hadClass) {
       this.ppRestorePending = false;
-      this.renderCutList();
-      this.syncPrintOptions();
-      if (this.cuts && this.cuts.length) this.buildPrintSheet(this.cuts).catch(() => {});
+      try { this.renderCutList(); } catch (e) { /* ignore */ }
+      try { this.syncPrintOptions(); } catch (e) { /* ignore */ }
     }
-    this.updateTwoBar();
+    try { this.updateTwoBar(); } catch (e) { /* ignore */ }
     if (this.twoD && this.mode !== '3d') {
       try { this.positionTwoPad(); } catch (e) { /* ignore */ }
-      this.twoD.schedule();
+      try { this.twoD.schedule(); } catch (e) { /* ignore */ }
     }
   }
 
@@ -14984,9 +15147,89 @@ class App {
     }
   }
 
+  // ── v141 — 저장·내보내기 파일 이름 지정 ──────────────────────────
+  //  사용자 지적("저장할때 이름변경하는게 없어")을 반영해 저장 직전에 파일 이름을 묻는다.
+  //  · 기본 이름(확장자 뺀 본명)을 미리 채워 두고, 그대로 [저장]을 누르거나 고쳐서 누른다.
+  //  · 확장자를 빼고 써도 원래 확장자(ext)가 자동으로 붙는다(이미 붙었으면 중복 추가 안 함).
+  //  · [취소]하면 아무것도 저장하지 않는다.
+  sanitizeBaseName(name) {
+    let n = String(name == null ? '' : name).trim();
+    // 경로가 붙어 와도 파일 이름만 남긴다
+    n = n.split(/[\\/]/).pop() || '';
+    n = n.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim();
+    n = n.replace(/[-.\s]+$/, '');         // 끝의 점·하이픈 정리(윈도우 파일명 규칙)
+    return n || '이지배관';
+  }
+
+  /** 입력한 이름에 확장자를 알맞게 붙인다 — 이미 그 확장자(대소문자 무시)면 그대로. */
+  withExt(name, ext) {
+    const e = String(ext || '').replace(/^\./, '').toLowerCase();
+    let base = this.sanitizeBaseName(name);
+    if (!e) return base;
+    const re = new RegExp('\\.' + e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
+    base = base.replace(re, '').replace(/[-.\s]+$/, '') || '이지배관';
+    return `${base}.${e}`;
+  }
+
+  /**
+   * 저장 파일 이름을 묻는 간단한 모달 — 실제 다운로드 직전에 부른다.
+   * @param {{title?:string, label?:string, def?:string, ext?:string, hint?:string, okText?:string, onOk:(name:string)=>void}} o
+   */
+  askSaveName(o) {
+    const opt = o || {};
+    const ext = String(opt.ext || '').replace(/^\./, '').toLowerCase();
+    const defFull = this.withExt(opt.def || '', ext);
+    const defBase = ext ? defFull.slice(0, -(ext.length + 1)) : defFull;
+    const label = opt.label || '파일 이름';
+    const okText = opt.okText || '저장';
+    const hint = opt.hint || (ext ? `확장자(.${ext})는 빼고 써도 자동으로 붙습니다.` : '');
+    this.openModal({
+      title: opt.title || '💾 저장 이름',
+      body: `
+        <p class="hint">저장할 파일 이름을 정해 주세요. 그대로 저장하려면 <b>${esc(okText)}</b>을 누르면 됩니다.</p>
+        <label class="field">${esc(label)}${ext ? ` (.${esc(ext)})` : ''}
+          <input type="text" id="fileNameIn" maxlength="80" autocomplete="off" spellcheck="false"
+                 value="${esc(defBase)}" placeholder="${esc(defBase)}" aria-label="${esc(label)}">
+        </label>
+        <p class="hint" id="fileNamePreview">저장 이름: <b id="fileNameFull">${esc(defFull)}</b></p>
+        ${hint ? `<p class="hint">${esc(hint)}</p>` : ''}`,
+      actions: [
+        { label: '취소', cls: 'ghost' },
+        { label: okText, cls: 'accent', keep: true, onClick: () => {
+          const el = $('#fileNameIn');
+          const full = this.withExt(el ? el.value : defBase, ext);
+          this.closeModal();
+          try { opt.onOk(full); } catch (err) { console.warn('저장 이름 적용 실패', err); }
+        } },
+      ],
+    });
+    const input = $('#fileNameIn');
+    const fullEl = $('#fileNameFull');
+    const refresh = () => { if (fullEl && input) fullEl.textContent = this.withExt(input.value, ext); };
+    if (input) {
+      input.focus();
+      try { input.select(); } catch (e) { /* ignore */ }
+      input.addEventListener('input', refresh);
+      refresh();
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          const btns = document.querySelectorAll('#modalActions button');
+          if (btns.length) btns[btns.length - 1].click();   // 마지막 버튼 = 저장
+        }
+      });
+    }
+  }
+
   saveJson() {
-    downloadText(timestampName('json'), JSON.stringify(this.state, null, 2), 'application/json');
-    this.toast('JSON 파일을 저장했습니다.');
+    this.askSaveName({
+      title: '💾 JSON 저장', def: timestampName('json'), ext: 'json', okText: '저장',
+      hint: '도면(장비·배관·메모)을 그대로 다시 열 수 있는 파일입니다.',
+      onOk: (name) => {
+        downloadText(name, JSON.stringify(this.state, null, 2), 'application/json');
+        this.toast(`JSON 파일을 저장했습니다 — ${name}`);
+      },
+    });
   }
 
   loadJson(file) {
@@ -15016,27 +15259,40 @@ class App {
 
   exportFusion() {
     const text = buildFusionScript(this.state);
-    downloadText(timestampName('py'), text, 'text/x-python;charset=utf-8');
-    this.openModal({
-      title: 'Fusion 360 스크립트 저장됨',
-      body: `
-        <p><b>${esc(this.state.name)}</b> 기준으로 Fusion 360용 Python 스크립트를 만들었습니다.<br>
-        장비 <b>${this.state.equipment.length}</b>개 · 배관 <b>${this.state.pipes.length}</b>개가 실제 3D 바디로 생성됩니다.</p>
-        <ol>
-          <li>Fusion 360 → <b>도구(Tools) → 스크립트 및 추가기능</b>을 엽니다.</li>
-          <li><b>스크립트</b> 탭 → <b>생성(Create)</b> → <b>스크립트</b> → 언어 <code>Python</code>, 이름 <code>SmilePiping3D</code>.</li>
-          <li>생성된 폴더의 <code>SmilePiping3D.py</code>를 방금 받은 파일로 덮어씁니다.</li>
-          <li>목록에서 선택하고 <b>실행(Run)</b>을 누르면 새 문서에 배관 모델이 만들어집니다.</li>
-        </ol>
-        <p class="hint">단위: 웹앱 1m = Fusion 100cm(내부 단위). Fusion 화면 단위를 mm로 두면 치수가 그대로 보입니다.</p>`,
-      actions: [{ label: '확인', cls: 'accent' }],
+    this.askSaveName({
+      title: '💾 Fusion 360 스크립트 저장', def: timestampName('py'), ext: 'py', okText: '저장',
+      hint: 'Fusion 360 → 스크립트 및 추가기능에서 실행할 Python 파일입니다.',
+      onOk: (name) => {
+        downloadText(name, text, 'text/x-python;charset=utf-8');
+        this.openModal({
+          title: 'Fusion 360 스크립트 저장됨',
+          body: `
+            <p><b>${esc(this.state.name)}</b> 기준으로 Fusion 360용 Python 스크립트를 만들었습니다.<br>
+            장비 <b>${this.state.equipment.length}</b>개 · 배관 <b>${this.state.pipes.length}</b>개가 실제 3D 바디로 생성됩니다.</p>
+            <p class="hint">저장한 파일: <b>${esc(name)}</b></p>
+            <ol>
+              <li>Fusion 360 → <b>도구(Tools) → 스크립트 및 추가기능</b>을 엽니다.</li>
+              <li><b>스크립트</b> 탭 → <b>생성(Create)</b> → <b>스크립트</b> → 언어 <code>Python</code>, 이름 <code>SmilePiping3D</code>.</li>
+              <li>생성된 폴더의 <code>SmilePiping3D.py</code>를 방금 받은 파일로 덮어씁니다.</li>
+              <li>목록에서 선택하고 <b>실행(Run)</b>을 누르면 새 문서에 배관 모델이 만들어집니다.</li>
+            </ol>
+            <p class="hint">단위: 웹앱 1m = Fusion 100cm(내부 단위). Fusion 화면 단위를 mm로 두면 치수가 그대로 보입니다.</p>`,
+          actions: [{ label: '확인', cls: 'accent' }],
+        });
+      },
     });
   }
 
   exportObj() {
-    const res = buildOBJ(this.root, this.state.name);
-    downloadText(timestampName('obj'), res.text, 'text/plain;charset=utf-8');
-    this.toast(`OBJ 저장 완료 · 메쉬 ${res.meshCount}개 / 삼각형 ${res.triCount}개`);
+    this.askSaveName({
+      title: '💾 3D 모델(.obj) 저장', def: timestampName('obj'), ext: 'obj', okText: '저장',
+      hint: '3D 모델을 다른 프로그램에서 열 수 있는 OBJ 파일입니다.',
+      onOk: (name) => {
+        const res = buildOBJ(this.root, this.state.name);
+        downloadText(name, res.text, 'text/plain;charset=utf-8');
+        this.toast(`OBJ 저장 완료 — ${name} · 메쉬 ${res.meshCount}개 / 삼각형 ${res.triCount}개`);
+      },
+    });
   }
 
   // ── 도면 이미지 ─────────────────────────────────────────
