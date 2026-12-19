@@ -21,11 +21,11 @@
   - `tick3d()` 가 카메라가 움직인 프레임(`camMoved`)마다 `_activeUntil = max(_activeUntil, now + IDLE_GRACE_MS)` 연장 → 관성이 끝까지 부드럽게 감속한 뒤 `sleep3d()`.
   - OrbitControls `change` 는 팬 잔여 `panOffset` 이 target 을 미세하게 계속 옮겨 매 update 불리므로 **실제 1mm 이상 움직였을 때만**(`overlayCamMoved()`) `markDirty()` 하도록 수정 — 팬 뒤에도 정지하면 잠든다(v142 까지는 팬 후 계속 깨어 있었다).
   - 검증: 드래그를 놓은 뒤 관성 8프레임 더 이동하며 루프 유지 → 완전히 멈추면 sleep(`_loopOn=false`, 64프레임) → 잠든 뒤 1.2초 render·updateDims·updateMemos **0회**. 캔버스 툴이 아닌 일반 깨우기 후 400ms 유예 뒤에도 잠든다.
-- **검증 — `tools/verify-v143.py` PASS** (파일 + 실브라우저 29 · 1024×640 · DPR2 480×320) · 회귀 `tools/verify-v142.py --browser-only` 26/27 (v142 HEAD 사본도 같은 1항목 — '첫 로드 0.5초 안정화 render≥2·loop on' 환경 타이밍, 회귀 아님) · `tools/verify-download.py`
+- **검증 — `tools/verify-v143.py` 48/48 PASS** (파일 19 + 실브라우저 29 · 1024×640 · DPR2 480×320) · 회귀 `tools/verify-v142.py --browser-only` 26/27 (v142 HEAD 사본도 같은 1항목 — '첫 로드 0.5초 안정화 render≥2·loop on' 환경 타이밍, 회귀 아님) · `tools/verify-download.py` 로컬 112/112(라이브는 배포 뒤 114/114)
 - **스크린샷**: `preview-v143-big-near.png` · `preview-v143-big-far.png` · `preview-v143-example-near.png` · `preview-v143-2d-plan.png` · `preview-v143-dpr-before.png` · `preview-v143-dpr-during.png` · `preview-v143-dpr-after.png`
 - **APK/AAB**: `downloads/easypipe-v1.0.54.apk` 9,680,147 B · MD5 `882ecb10d364d5a8cb9fbc998e957e83` · `easypipe-v1.0.54.aab` 7,120,268 B · versionCode 56 · versionName 1.0.54
-- **라이브 검증**: (배포 후 기록)
-- **커밋**: (기록 예정)
+- **라이브 검증 (2026-12-19)** — GitHub Pages built(`8625a50`) · 라이브 index `?v=143` 2곳(`?v=142` 0) · `#appVer` v143(`웹 v143 · 앱 v1.0.54`) · 라이브 main.js `?v=143` (`shadowMap.autoUpdate=false`·`raycastNearest`·`ACTIVE_PIXEL_RATIO`·`ANCHOR_MIN_MS` 반영) · `version.json` 1.0.54/56/v143 · `download.html` v1.0.54 · Pages APK = Release APK = `downloads/easypipe.apk` 9,680,147 B MD5 `882ecb10d364d5a8cb9fbc998e957e83` · Pages AAB = Release AAB 7,120,268 B MD5 `7fcfd182e679cce1b5120a44736e47e9` · `tools/verify-download.py` **114/114 PASS** · 라이브 실브라우저 `tools/verify-v143-live.py` **8/8 PASS** (`#appVer` v143 · 그림자 패스 0회 · raycastVisible 0회·raycastNearest ≤ surfaceAhead×5 · 정지 render 0) · 콘솔/페이지 에러 0 · **GitHub Release v1.0.54** https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.54 (APK 9,680,147 B · AAB 7,120,268 B)
+- **커밋**: `8625a50` (기능·버전) → 라이브 검증 docs 커밋 · 태그 `v1.0.54`
 
 ## 완료 — v142 (2026-12-19) · v1.0.53 — **🫧 3D 말풍선 축소·자동 숨김 · 멀리서 확대 속도 · 🔋 On-Demand 3D 렌더링(정지 화면 배터리 절전)**
 
