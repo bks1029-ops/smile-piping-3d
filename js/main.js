@@ -21,19 +21,19 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=142';
-import { buildScene, setCadDetail } from './builders.js?v=142';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=142';
-import { buildOBJ } from './obj.js?v=142';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=142';
-import { parseCommand, CMD_HELP } from './cmd.js?v=142';
-import { buildDimItems } from './dims.js?v=142';
-import { buildAiImageParts } from './zoom.js?v=142';
-import { TwoD } from './twod.js?v=142';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=142';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=142';
+} from './store.js?v=143';
+import { buildScene, setCadDetail } from './builders.js?v=143';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=143';
+import { buildOBJ } from './obj.js?v=143';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=143';
+import { parseCommand, CMD_HELP } from './cmd.js?v=143';
+import { buildDimItems } from './dims.js?v=143';
+import { buildAiImageParts } from './zoom.js?v=143';
+import { TwoD } from './twod.js?v=143';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=143';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=143';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=142';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=143';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -727,9 +727,15 @@ class App {
     // (preserveDrawingBuffer 는 켜지 않는다 — 저사양 폰·소프트웨어 렌더링에서 WebGL 프로그램/메모리가
     //  모자라 렌더가 깨지는 사례가 있어, 기본값으로 두고 한 프레임을 그린 즉시 읽는 방식만 쓴다.)
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this._pixelRatio = Math.min(2, window.devicePixelRatio || 1);
+    this.renderer.setPixelRatio(this._pixelRatio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // v143 — 그림자 맵을 매 프레임 다시 그리지 않는다: 4096·2048 그림자 패스가 카메라를 돌릴 때마다
+    //  씬 전체를 한 번 더 그려 프레임을 잡아먹었다. 씬 구조·장비·배관·바닥·조명이 실제로 바뀔 때
+    //  (refreshScene · applyFocusView → markShadowDirty)만 needsUpdate 로 한 번 그린다.
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -800,7 +806,9 @@ class App {
     this.controls.update();
     this.watchZoomIntent();       // v129 — 코앞에서 '더 확대하려는 손짓'을 따로 센다
     // v142 — On-Demand 3D 렌더링 (`#48900`) — 상태값과 깨우기 훅
-    this.controls.addEventListener('change', () => this.markDirty());
+    // v143 — OrbitControls 'change' 는 팬(panOffset) 감쇠의 아주 작은 잔여 이동에도 매 update 마다 불린다
+    //  (target 을 완전히 0 이 아니게 계속 미세 이동) → 화면이 실제로 바꿀 만큼(1mm 이상) 움직였을 때만 깨운다.
+    this.controls.addEventListener('change', () => { if (this.overlayCamMoved()) this.markDirty(); });
     this._dirty = true;
     this._loopOn = false;
     this._tick = null;
@@ -810,6 +818,16 @@ class App {
     this.IDLE_GRACE_MS = 400;      // 마지막 움직임 뒤 이만큼 조용하면 렌더 루프 정지
     this.MEMO_MIN_SCALE = 0.22;    // v142 — 말풍선 최소 배율(배관과 함께 계속 작아진다)
     this.MEMO_HIDE_DIST = 17;      // v142 — 카메라–말풍선 앵커 거리(m)가 이보다 멀면 말풍선 숨김
+    // v143 — 프레임 비용 최적화 상태값
+    //  (조작 중 동적 해상도는 실제로 드래그가 움직이기 시작할 때 켜진다 — 톡 누르기(선택)에는 안 바뀌게)
+    this.ACTIVE_PIXEL_RATIO = 1.5; // 조작 중 픽셀 비율 상한(기기 DPR 상한 2 보다 낮게)
+    this.MANIP_IDLE_MS = 160;      // 마지막 조작 입력 뒤 이만큼 조용하면 원래 해상도로 복원
+    this._manipUntil = 0;
+    this._manipActive = false;
+    this.ANCHOR_MIN_MS = 110;      // v143 — 근접 확대 앵커링 스로틀(시간)
+    this.ANCHOR_MIN_MOVE = 0.04;   // v143 — 근접 확대 앵커링 스로틀(카메라 이동 거리 m)
+    this._overlayDirty = true;     // 라벨·커서 등 화면 겹침 레이어 갱신 필요 표시
+    this._ovCam = null;            // 직전 라벨 갱신 때의 카메라 상태(위치·타겟·회전)
 
     // 환경광 (금속 재질 반사)
     try {
@@ -1463,6 +1481,7 @@ class App {
   setHandMode(on, quiet) {
     const next = !!on;
     this.handMode = next;
+    this.invalidateOverlay();   // v143 — 손 그리기 중에는 주황 커서를 숨긴다
     this.closeHandDim();
     this.handDown = null;
     this.handTap = null;
@@ -2135,6 +2154,7 @@ class App {
     const input = $('#handDimInput');
     if (!form || !input) return;
     this.handDimItem = item;
+    this.invalidateOverlay();   // v143 — 숨길 치수 라벨·치수 창 위치를 바로 다시 계산
     input.value = String(mm);
     form.hidden = false;
     this.positionHandDim();
@@ -2147,6 +2167,7 @@ class App {
 
   closeHandDim() {
     this.handDimItem = null;
+    this.invalidateOverlay();   // v143 — 숨겼던 치수 라벨을 다시 보여 준다
     const form = $('#handDim');
     if (form) form.hidden = true;
   }
@@ -2322,6 +2343,7 @@ class App {
 
   refreshDims() {
     this.markDirty();               // v142 — 치수 라벨이 바뀌면 잠든 3D 루프를 깨운다
+    this.invalidateOverlay();       // v143 — 치수 항목·문구가 바뀌었으니 라벨 겹침을 다시 계산
     const all = buildDimItems(this.state);
     const mode = this.dimMode || 'selected';
     // v121 — 집중 보기 중에는 보이는 구간의 치수만 단다 (숨긴 배관·구간의 라벨이 허공에 뜨지 않게)
@@ -2361,12 +2383,14 @@ class App {
       el.dataset.key = it.key;
       el.title = '';                       // v122 — 보기 전용(누를 수 없다)
     });
-    this.updateDims();
+    // v143 — 치수 추가·삭제·모드 변경은 겹침 캐시를 무시하고 곧바로 다시 배치한다.
+    this.updateDims(true);
   }
 
   clearDimNodes() {
     this.dimNodes.forEach((n) => n.remove());
     this.dimNodes = [];
+    this._dimPrev = null;
   }
 
   // v139 — 치수 라벨의 원근 배율: 카메라가 멀어지면 같이 작아진다.
@@ -2388,12 +2412,37 @@ class App {
     return Math.min(1.1, Math.max(this.MEMO_MIN_SCALE || 0.22, 5 / Math.max(d, 0.5)));
   }
 
-  updateDims() {
+  // v143 — 치수 라벨 갱신 최적화:
+  //  · 먼저 모든 라벨의 순수 투영 좌표를 재어 직전 갱신과 견준다(0.5px · 배율 0.01 이내면 같은 그림).
+  //  · 바뀐 것이 없으면 겹침 재탐색(±4×±3칸 후보 정렬)과 style.transform 쓰기를 통째로 건너뛴다.
+  //  · 치수 추가·삭제·모드 변경·손 치수 창 변경(force=true)은 캐시를 무시하고 즉시 다시 배치한다.
+  updateDims(force) {
     if (!this.dimNodes.length || !this.dimLayer) return;
     const w = this.dimLayer.clientWidth || 1;
     const h = this.dimLayer.clientHeight || 1;
     const v = this.dimV;
-    // 겹치면 읽기 어려우니 긴 구간부터 자리를 잡고, 이미 잡힌 라벨과 겹치는 것은 숨긴다.
+    const nItems = this.dimItems.length;
+    const prev = this._dimPrev || (this._dimPrev = { items: [], count: -1, w: 0, h: 0, hd: '' });
+    const hdKey = this.handDimItem ? `${this.handDimItem.pipeId}:${this.handDimItem.index}` : '';
+    let changed = !!force || prev.count !== nItems || prev.w !== w || prev.h !== h || prev.hd !== hdKey;
+    if (!changed) {
+      for (let i = 0; i < nItems; i += 1) {
+        const it = this.dimItems[i];
+        const p = prev.items[i];
+        v.set(it.x, it.y, it.z).project(this.camera);
+        const behind = v.z > 1;
+        if (!p || p.behind !== behind) { changed = true; break; }
+        const sx = ((v.x + 1) / 2) * w;
+        const sy = ((1 - v.y) / 2) * h;
+        const sc = this.labelScaleAt(it.x, it.y, it.z);
+        if (Math.abs(sx - p.sx) > 0.5 || Math.abs(sy - p.sy) > 0.5 || Math.abs(sc - p.sc) > 0.01) {
+          changed = true; break;
+        }
+      }
+    }
+    if (!changed) return;
+    prev.count = nItems; prev.w = w; prev.h = h; prev.hd = hdKey;
+    // 겹치면 읽기 어려우니 긴 구간부터 자리를 잡고, 이미 잡힌 라벨과 겹치는 것은 가까운 빈 자리로 비켜 놓는다.
     const cells = new Set();
     const cw = 34;
     const chh = 17;
@@ -2408,20 +2457,24 @@ class App {
       const i = order[n];
       const it = this.dimItems[i];
       const el = this.dimNodes[i];
+      v.set(it.x, it.y, it.z).project(this.camera);
+      const behind = v.z > 1;
+      const sx = ((v.x + 1) / 2) * w;
+      const sy = ((1 - v.y) / 2) * h;
+      const sc = this.labelScaleAt(it.x, it.y, it.z);   // v139 — 줌아웃하면 치수 라벨도 같이 작아진다
+      let p = prev.items[i];
+      if (!p) p = prev.items[i] = { sx: 0, sy: 0, sc: 0, behind: false };
+      p.sx = sx; p.sy = sy; p.sc = sc; p.behind = behind;
       // 방금 그은 구간의 치수 창이 떠 있으면 그 라벨은 숨긴다 — 같은 자리에 겹친다.
       const hd = this.handDimItem;
       if (hd && hd.pipeId === it.pipeId && hd.index === it.index) {
         if (el.style.display !== 'none') el.style.display = 'none';
         continue;
       }
-      v.set(it.x, it.y, it.z).project(this.camera);
-      const behind = v.z > 1;
       if (behind || v.x < -1.2 || v.x > 1.2 || v.y < -1.2 || v.y > 1.2) {
         if (el.style.display !== 'none') el.style.display = 'none';
         continue;
       }
-      const sx = ((v.x + 1) / 2) * w;
-      const sy = ((1 - v.y) / 2) * h;
       const bw = Math.max(40, el.textContent.length * perChar + 12);
       const bh = 16;
       // v141 — 자리가 겹치면 곧바로 숨기지 않고 가까운 빈 자리로 살짝 비켜 놓는다.
@@ -2469,8 +2522,8 @@ class App {
         for (let ry = box.r0; ry <= box.r1; ry += 1) cells.add(cx + ':' + ry);
       }
       if (el.style.display === 'none') el.style.display = '';
-      const sc = this.labelScaleAt(it.x, it.y, it.z);   // v139 — 줌아웃하면 치수 라벨도 같이 작아진다
-      el.style.transform = `translate(-50%, -50%) translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) scale(${sc.toFixed(2)})`;
+      const tr = `translate(-50%, -50%) translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) scale(${sc.toFixed(2)})`;
+      if (el.style.transform !== tr) el.style.transform = tr;   // v143 — 같은 문자열이면 style 쓰기 생략
     }
   }
 
@@ -2621,6 +2674,8 @@ class App {
       });
     }
     this._pickBoxes = null;      // v115 — 회전 중심 붙임용 경계 상자 캐시 무효
+    this.markShadowDirty();      // v143 — 배관·장비·바닥 구조가 바뀌었으니 그림자 맵도 한 번 다시 그린다
+    this.invalidateOverlay();    // v143 — 씬이 바뀌면 라벨·커서 겹침 레이어를 다시 계산
     this.applyFocusView();       // v121 — 집중 보기(숨김) 상태를 새 장면에 반영
     this.applyPlan();
     this.refreshHighlight();
@@ -2679,6 +2734,7 @@ class App {
 
   refreshHighlight() {
     this.markDirty();               // v142 — 선택 강조 상자 변경 → 잠든 3D 루프를 깨운다
+    this.invalidateOverlay();       // v143 — 선택·집중 보기가 바뀌면 라벨 표시도 다시 계산
     // 고른 것마다 주황 상자 하나 — 여러 개를 골랐으면 모두 표시된다(v73).
     const vp = $('#viewport');
     if (vp) vp.classList.toggle('multi-select', !!this.multiMode);
@@ -3110,6 +3166,8 @@ class App {
   //  · 없어진 단위는 거른다  · 새로 생긴 배관·장비·구간은 보이게 더한다(수정 중 갑자기 사라지지 않게)
   applyFocusView() {
     this.markDirty();               // v142 — 집중 보기로 보임/숨김 변경 → 잠든 3D 루프를 깨운다
+    this.markShadowDirty();         // v143 — 숨긴 배관·장비는 그림자 맵에서도 빠져야 한다
+    this.invalidateOverlay();
     const root = this.root;
     if (!root) return;
     const f = this.focusView;
@@ -4357,6 +4415,7 @@ class App {
       el.textContent = `정렬 · ${this.alignAxesText(probe.hits)}`;
       el.hidden = false;
       this.alignBadgeAt = { x: probe.p.x, y: probe.p.y, z: probe.p.z };
+      this.invalidateOverlay();   // v143 — 정렬 배지 자리 갱신
       this.placeAlignBadge();
     }
   }
@@ -7397,8 +7456,37 @@ class App {
     };
     const kids = this.root.children;
     for (let i = 0; i < kids.length; i += 1) walk(kids[i]);
-    out.sort((a, b) => a.distance - b.distance);
+    if (out.length > 1) out.sort((a, b) => a.distance - b.distance);
     return out;
+  }
+
+  // v143 — 가장 가까운 히트 하나만 필요한 경로(근접 확대 표면 찾기)용 레이캐스트.
+  //  raycastVisible 처럼 모든 히트를 모아 정렬하지 않고, 최소 거리 하나만 추적한다.
+  raycastNearest(rc) {
+    const scratch = this._rcScratch || (this._rcScratch = []);
+    const best = this._rcBest || (this._rcBest = { distance: Infinity, point: new THREE.Vector3(), object: null });
+    best.distance = Infinity; best.object = null;
+    if (!this.root) return null;
+    const walk = (o) => {
+      if (!o || o.visible === false) return;
+      if (o.layers.test(rc.layers)) {
+        scratch.length = 0;
+        o.raycast(rc, scratch);
+        for (let i = 0; i < scratch.length; i += 1) {
+          const h = scratch[i];
+          if (h.distance < best.distance) {
+            best.distance = h.distance;
+            best.point.copy(h.point);
+            best.object = o;
+          }
+        }
+      }
+      const ch = o.children;
+      for (let i = 0; i < ch.length; i += 1) walk(ch[i]);
+    };
+    const kids = this.root.children;
+    for (let i = 0; i < kids.length; i += 1) walk(kids[i]);
+    return best.distance < Infinity ? best : null;
   }
 
   // 광선이 실제로 맞은 것 중 가장 가까운 선택 대상(장비·배관).
@@ -8923,6 +9011,7 @@ class App {
 
   refreshMemos() {
     this.markDirty();               // v142 — 말풍선이 바뀌면 잠든 3D 루프를 깨운다
+    this.invalidateOverlay();       // v143 — 말풍선 내용·위치가 바뀌면 다시 계산
     if (!this.memoLayer) return;
     const want = new Map();
     this.state.equipment.forEach((e) => {
@@ -8968,25 +9057,30 @@ class App {
     const w = this.memoLayer.clientWidth || 1;
     const h = this.memoLayer.clientHeight || 1;
     const v = this.memoV;
+    // v143 — 직전과 같은 자리·표시 상태(반올림 1px 이내)면 style.transform 쓰기를 건너뛴다.
+    const hideMemo = (el) => {
+      if (!el.hidden) el.hidden = true;
+      el._memoTr = '';
+    };
     this.memoNodes.forEach((el, key) => {
       const [kind, id] = key.split(':');
       const spec = kind === 'note'
         ? (this.state.notes || []).find((n) => n.id === id)
         : (kind === 'pipe' ? this.state.pipes.find((p) => p.id === id) : this.state.equipment.find((e) => e.id === id));
-      if (!spec) { el.hidden = true; return; }
+      if (!spec) { hideMemo(el); return; }
       // v121 — 집중 보기로 숨긴 배관·장비의 메모 라벨은 함께 숨긴다
-      if (this.focusView && kind !== 'note' && !this.focusSpecVisible(kind, id)) { el.hidden = true; return; }
+      if (this.focusView && kind !== 'note' && !this.focusSpecVisible(kind, id)) { hideMemo(el); return; }
       const a = this.memoAnchorOf(kind, spec);
       // v142 — 카메라–앵커 거리가 일정 이상 멀면 말풍선을 숨긴다 (`#48854`)
       //  멀리서 전체를 조망할 때 말풍선이 도면을 가리지 않고, 그 부분을 확대해 들어오면 다시 나타난다.
       const cd = Math.hypot(a.x - this.camera.position.x, a.y - this.camera.position.y, a.z - this.camera.position.z);
-      if (cd > (this.MEMO_HIDE_DIST || 17)) { el.hidden = true; return; }
+      if (cd > (this.MEMO_HIDE_DIST || 17)) { hideMemo(el); return; }
       v.set(a.x, a.y, a.z).project(this.camera);
       if (v.z > 1 || v.x < -1.15 || v.x > 1.15 || v.y < -1.15 || v.y > 1.15) {
-        el.hidden = true;
+        hideMemo(el);
         return;
       }
-      el.hidden = false;
+      if (el.hidden) el.hidden = false;
       const sx = ((v.x + 1) / 2) * w;
       const sy = ((1 - v.y) / 2) * h;
       // v139 — 3안 · 도면 지시선 태그: 기준점(왼쪽 아래 모서리 = 빨간 점)이 투영 좌표에 꽂히고,
@@ -8994,7 +9088,8 @@ class App {
       //  줌아웃으로 scale이 줄어도 빨간 점은 이 3D 좌표 그대로 남는다(카메라 거리 비툀 · `#48069`).
       // v142 — 말풍선은 치수 라벨보다 더 과감하게 줄어든다(memoScaleAt · 최소 0.22).
       const sc = this.memoScaleAt(a.x, a.y, a.z);
-      el.style.transform = `translate(0, -100%) translate(${Math.round(sx)}px, ${Math.round(sy)}px) scale(${sc.toFixed(2)})`;
+      const tr = `translate(0, -100%) translate(${Math.round(sx)}px, ${Math.round(sy)}px) scale(${sc.toFixed(2)})`;
+      if (el._memoTr !== tr) { el._memoTr = tr; el.style.transform = tr; }
     });
   }
 
@@ -10667,6 +10762,7 @@ class App {
       z: Math.round(Number(p.z) * 1000) / 1000,
     };
     if (mark) this.cmdMarked = true;
+    this.invalidateOverlay();   // v143 — 명령 커서가 바뀌면 다음 프레임에 라벨과 함께 다시 계산
     this.updateCmdMarker();
     this.updatePadInfo();
   }
@@ -12894,17 +12990,23 @@ class App {
     };
     el.addEventListener('wheel', (e) => {
       this.markDirty();
+      this.noteManip();   // v143 — 휠 확대 중에는 낮은 해상도로
       if (e.deltaY) { this._zoomIntent = e.deltaY < 0 ? 1 : -1; this._zoomSrc = 'wheel'; }
     }, { passive: true });
     el.addEventListener('pointerdown', (e) => {
       this.markDirty();
-      this._ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this._ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false });
       this._pinch0 = this._ptr.size === 2 ? span() : 0;
+      if (this._ptr.size === 2) this.noteManip();   // v143 — 두 손가락 핀치 시작 → 조작 중 동적 해상도
     }, { passive: true });
     el.addEventListener('pointermove', (e) => {
       this.markDirty();
-      if (!this._ptr.has(e.pointerId)) return;
-      this._ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const pt = this._ptr.get(e.pointerId);
+      if (!pt) return;
+      pt.x = e.clientX; pt.y = e.clientY;
+      // v143 — 8px 넘게 실제로 끌기 시작했을 때만 낮은 해상도로 전환(톡 누르기·잔떨림은 그대로)
+      if (!pt.moved && Math.hypot(e.clientX - pt.x0, e.clientY - pt.y0) > 8) { pt.moved = true; this.noteManip(); }
+      else if (pt.moved) this._manipUntil = performance.now() + (this.MANIP_IDLE_MS || 160);
       if (this._ptr.size !== 2) return;
       const s = span();
       if (!this._pinch0) { this._pinch0 = s; return; }
@@ -12935,9 +13037,9 @@ class App {
     rc.set(cam.position, dir);
     rc.near = 0;
     rc.far = this.orbitSettleDist || 0.8;
-    const hits = this.raycastVisible(rc);
-    if (hits.length && hits[0].distance > (this.orbitMinD || 0.08)) {
-      c.target.copy(hits[0].point);
+    const hit = this.raycastNearest(rc);   // v143 — 가장 가까운 히트 하나만(정렬 없이)
+    if (hit && hit.distance > (this.orbitMinD || 0.08)) {
+      c.target.copy(hit.point);
     } else {
       c.target.copy(cam.position).addScaledVector(dir, this.nearTargetDist || 0.55);
     }
@@ -12948,16 +13050,27 @@ class App {
   //  · 표면이 멀면 중심은 계속 카메라 앞 0.55m에 머물며 **파고들기**가 이어진다(빈 하늘·먼 배관).
   //  · 표면이 가까워지면 중심이 표면에 앉고, 그때부터는 카메라만 표면 코앞(8cm)까지 다가간다.
   //  · 표면을 이미 지나쳤으면(배관을 뚫고 들어갈 자리) 그 표면으로 당긴다.
-  anchorOrbitTarget() {
+  anchorOrbitTarget(force) {
     const c = this.controls;
     const cam = this.camera;
     if (!c || !cam || !this.root) return;
     const near = this.nearTargetDist || 0.55;
     const d = cam.position.distanceTo(c.target);
     if (d >= near) return;
+    // v143 — 확대 조작 중 레이캐스트 비용 절감: 직전 앵커링에서 카메라가 4cm 안쪽으로만 움직였고
+    //  110ms 도 안 지났으면 이번 프레임은 건너뛴다(예전엔 프레임마다 9발 레이스트를 쐈다).
+    const now = performance.now();
+    if (!force && this._anchorAt) {
+      const movedSq = this._anchorCam ? cam.position.distanceToSquared(this._anchorCam) : Infinity;
+      const minMove = this.ANCHOR_MIN_MOVE || 0.04;
+      if (now - this._anchorAt < (this.ANCHOR_MIN_MS || 110) && movedSq < minMove * minMove) return;
+    }
+    this._anchorAt = now;
+    if (!this._anchorCam) this._anchorCam = new THREE.Vector3();
+    this._anchorCam.copy(cam.position);
     const dir = this.orbitDir || (this.orbitDir = new THREE.Vector3());
     dir.subVectors(c.target, cam.position).normalize();
-    const hit = this.surfaceAhead(dir);
+    const hit = this.surfaceAhead(dir, !force);   // v143 — 중심 1발 우선(맞으면 끝) + 빗나갔을 때만 보조 4발
     let p = null;
     // ① 시선 앞 표면이 코앞(0.55m 안)이면 그 표면에 앉힌다.
     if (hit && hit.dist <= near) p = hit.point;
@@ -13014,7 +13127,7 @@ class App {
   // 화면 가운데(+미세 8방향)에서 가장 가까운 배관·부속 표면 — { point, dist } 또는 null.
   //  화면 가운데 한 줄로만 찾으면 중심점이 배관에서 조금 벗어나 있을 때 아무것도 못 찾아
   //  허공으로 계속 날아간다. 아주 좁은 원(0.8°·2°)으로 주변까지 훑어 가는 관도 놓치지 않는다.
-  surfaceAhead(dirCenter) {
+  surfaceAhead(dirCenter, quick) {
     const cam = this.camera;
     const rc = this.orbitRay || (this.orbitRay = new THREE.Raycaster());
     if (rc.camera !== cam) rc.camera = cam;
@@ -13027,11 +13140,14 @@ class App {
     const tanHalf = Math.tan((cam.fov * Math.PI / 180) / 2);
     // 가는 배관(반지름 3cm)은 조금만 벗어나도 광선이 빗나간다 — 화면 중심 둘레의
     //  아주 작은 원(약 0.8°·2°)으로 8방향까지 훑어 눈앞의 관을 놓치지 않는다.
-    const ring = [
-      [0, 0],
-      [0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02],
-      [0.05, 0], [-0.05, 0], [0, 0.05], [0, -0.05],
-    ];
+    // v143 — 확대 조작 중(quick)에는 중심 1발을 먼저 쏘고, 맞으면 거기서 끝낸다(빗나갔을 때만 보조 4발).
+    const ring = quick
+      ? [[0, 0], [0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02]]
+      : [
+        [0, 0],
+        [0.02, 0], [-0.02, 0], [0, 0.02], [0, -0.02],
+        [0.05, 0], [-0.05, 0], [0, 0.05], [0, -0.05],
+      ];
     let best = null;
     rc.near = 0;
     rc.far = 60;
@@ -13040,13 +13156,14 @@ class App {
       const b = ring[i][1] * tanHalf;
       d2.copy(dirCenter).addScaledVector(right, a).addScaledVector(up, b).normalize();
       rc.set(cam.position, d2);
-      const hits = this.raycastVisible(rc);
-      if (!hits.length) continue;
-      if (!best || hits[0].distance < best.dist) {
+      const h = this.raycastNearest(rc);   // v143 — 정렬 없는 최소 히트 하나
+      if (!h) continue;
+      if (!best || h.distance < best.dist) {
         best = found;
-        best.dist = hits[0].distance;
-        best.point.copy(hits[0].point);
+        best.dist = h.distance;
+        best.point.copy(h.point);
       }
+      if (quick && i === 0) break;          // 중심 광선이 맞았으면 보조 광선은 보지 않는다
     }
     return best;
   }
@@ -13483,12 +13600,16 @@ class App {
     const el = $('#viewport');
     const w = el.clientWidth || 1;
     const h = el.clientHeight || 1;
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    // v143 — 조작 중 동적 해상도 상태를 지키며 크기 변경
+    const pr = this._manipActive ? this.activePixelRatio() : this.basePixelRatio();
+    this._pixelRatio = pr;
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     if (this.twoD) this.twoD.resize();
     if (this.twoD) this.positionTwoPad();   // v134 — 창 크기가 바뀌면 2D 바 자리도 다시
+    this.invalidateOverlay();       // v143 — 레이어 픽셀 크기가 바뀌면 라벨 겹침을 다시 계산
     this.markDirty();               // v142 — 크기가 바뀌면 잠든 3D 루프를 깨워 바로 다시 그린다
   }
 
@@ -13527,7 +13648,67 @@ class App {
     this._loopOn = true;
     this._activeUntil = performance.now() + (this.IDLE_GRACE_MS || 400);
     this._stableUntil = performance.now() + 1000;   // 첫 로드 후 안정화 구간(약 1초)
+    this._overlayDirty = true;
+    this._ovCam = null;
     this.renderer.setAnimationLoop(this._tick);
+  }
+
+  // ── v143 — 프레임 비용 최적화 훅 ──────────────────────────────────────────
+  //  · 그림자 맵: 씬이 바뀔 때만 한 번(refreshScene · applyFocusView → markShadowDirty)
+  //  · 레이캐스트: raycastNearest(정렬 없음) · surfaceAhead(중심 1발) · anchorOrbitTarget 스로틀
+  //  · 라벨 갱신: 카메라·내용이 바뀐 프레임에만(tick3d) + 좌표가 같으면 style 쓰기 생략
+  //  · 동적 해상도: 드래그·휠 중에는 ACTIVE_PIXEL_RATIO(1.5) 이하, 멈추면 기기 DPR(최대 2)로 복원
+  markShadowDirty() {
+    if (this.renderer && this.renderer.shadowMap) this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  invalidateOverlay() {
+    this._overlayDirty = true;
+  }
+
+  basePixelRatio() {
+    return Math.min(2, window.devicePixelRatio || 1);
+  }
+
+  activePixelRatio() {
+    return Math.min(this.basePixelRatio(), this.ACTIVE_PIXEL_RATIO || 1.5);
+  }
+
+  setRenderPixelRatio(pr) {
+    if (!this.renderer) return false;
+    if (pr === this._pixelRatio) return false;
+    this._pixelRatio = pr;
+    // setPixelRatio 는 캔버스 버퍼 크기만 다시 잡는다(CSS 크기는 그대로) — 같은 틱에서 바로 다시 그린다.
+    this.renderer.setPixelRatio(pr);
+    return true;
+  }
+
+  // 드래그·휠·핀치가 들어오면 조작 중 표시 + 낮은 픽셀 비율로 전환
+  noteManip() {
+    this._manipUntil = performance.now() + (this.MANIP_IDLE_MS || 160);
+    this._manipActive = true;
+    const lo = this.activePixelRatio();
+    if (this._pixelRatio !== lo) this.setRenderPixelRatio(lo);
+  }
+
+  // v143 — 직전 라벨 갱신 때와 카메라(위치·타겟·회전)가 달라졌는가
+  //  OrbitControls 감쇠가 스스로 멈추는 기준(약 1mm)과 맞춘다 — 관성이 끝나면 바로 잠들고 해상도도 복원된다.
+  overlayCamMoved() {
+    const cam = this.camera;
+    const c = this.controls;
+    if (!cam || !c || !this._ovCam) return true;
+    const s = this._ovCam;
+    return s.p.distanceToSquared(cam.position) > 1e-6
+      || s.t.distanceToSquared(c.target) > 1e-6
+      || (1 - Math.abs(s.q.dot(cam.quaternion))) > 1.25e-7
+      || Math.abs((s.zoom || 1) - (cam.zoom || 1)) > 1e-6;
+  }
+
+  syncOverlayCam() {
+    const cam = this.camera;
+    const c = this.controls;
+    const s = this._ovCam || (this._ovCam = { p: new THREE.Vector3(), t: new THREE.Vector3(), q: new THREE.Quaternion(), zoom: 1 });
+    s.p.copy(cam.position); s.t.copy(c.target); s.q.copy(cam.quaternion); s.zoom = cam.zoom || 1;
   }
 
   tick3d() {
@@ -13556,14 +13737,33 @@ class App {
     }
     // v129 — 이 프레임 끝의 카메라 자리를 남긴다(다음 프레임에서 '확대·축소로 움직였는지' 판단).
     if (this.orbitPPrev) { this.orbitPPrev.copy(this.camera.position); this._orbitHasP = true; }
-    this.updateCmdMarker();   // 커서 위치·크기·링 방향·표시 규칙을 매 프레임 화면 기준으로 유지
-    this.updateAxisLabelScale();
-    this.updateDims();
-    this.updateMemos();
-    // 정렬 배지는 카메라를 돌려도 그 3D 자리를 따라간다(v76).
-    if (this.alignBadgeAt) this.placeAlignBadge();
-    // 방금 그은 구간의 치수 창은 배관을 따라간다 — 화면을 돌려도 자리를 잃지 않는다.
-    if (this.handDimItem) this.positionHandDim();
+    // v143 — 카메라가 실제로 바뀐 프레임, 또는 씬·치수·메모·선택·명령 커서가 바뀐 프레임에만
+    //  라벨·커서 레이어를 갱신한다(가만히 있는 프레임에서 헛되게 DOM·겹침 계산을 돌리지 않는다).
+    const camMoved = this.overlayCamMoved();
+    if (camMoved || this._overlayDirty) {
+      this._overlayDirty = false;
+      this.syncOverlayCam();
+      this.updateCmdMarker();   // 커서 위치·크기·링 방향·표시 규칙
+      this.updateAxisLabelScale();
+      this.updateDims();
+      this.updateMemos();
+      // 정렬 배지는 카메라를 돌려도 그 3D 자리를 따라간다(v76).
+      if (this.alignBadgeAt) this.placeAlignBadge();
+      // 방금 그은 구간의 치수 창은 배관을 따라간다 — 화면을 돌려도 자리를 잃지 않는다.
+      if (this.handDimItem) this.positionHandDim();
+    }
+    // v143 — 감쇠 관성(damping 0.075)으로 카메라가 아직 움직이는 중이면 잠들지 않고 계속 그린다.
+    //  완전히 멈추면 이 갱신이 멈추고, 유예 시간이 지난 뒤 sleep3d() 로 절전에 들어간다.
+    if (camMoved) this._activeUntil = Math.max(this._activeUntil || 0, now + (this.IDLE_GRACE_MS || 400));
+    // v143 — 조작 중 동적 해상도: 손을 떼고 관성까지 멈추면 기기 픽셀 비율(최대 2)로 복원한다.
+    if (this._pixelRatio !== this.basePixelRatio()) {
+      const pointerDown = !!(this._ptr && this._ptr.size);
+      const busy = pointerDown || !!this.camAnim || now < (this._manipUntil || 0) || camMoved;
+      if (!busy) {
+        this._manipActive = false;
+        this.setRenderPixelRatio(this.basePixelRatio());
+      }
+    }
     // 2D 모드에서는 3D를 다시 그리지 않는다 — 2D 캔버스가 위를 덮고 있어 보이지도 않는다.
     // (저사양 폰에서 배터리·발열을 아끼고, 모드 전환 때 한 번만 새로 그린다)
     if (this.mode !== '3d') return;

@@ -1,3 +1,32 @@
+## 완료 — v143 (2026-12-19) · v1.0.54 — **⚡ 3D 드래그·확대 성능 최적화 (그림자 맵 정지 · 근접 레이캐스트 절감 · 라벨 갱신 게이트 · 동적 해상도 · 감쇠 경계)**
+
+사용자 제보 `v142` "확대하고 움직이는게 갑자기 너무 느려지는데" — 뮤즈가 웹 v142 를 재현해 짚은 5가지 병목(그림자 맵 매 프레임 · 근접 `surfaceAhead` 9발 레이캐스트 · `tick3d` 매 프레임 DOM · 고정 해상도 · On-Demand 감쇠 경계) 반영.
+
+- **① 그림자 맵 매 프레임 재계산 차단 — `js/main.js` `setupRenderer` · `markShadowDirty` · `refreshScene` · `applyFocusView`**
+  - `renderer.shadowMap.autoUpdate = false` + 첫 프레임 `needsUpdate = true`. 씬 구조·장비·배관·바닥·조명이 실제로 바뀔 때(`refreshScene` · 집중 보기 `applyFocusView` → `markShadowDirty()`)만 `needsUpdate = true` 로 한 번 그린다.
+  - 검증: 예시 도면 로드 후 `needsUpdate=false` · 근접(0.30m) 드래그 회전 13프레임·연속 휠 확대 12프레임 **그림자 패스 0회** · `rebuild()`(refreshScene) → `needsUpdate=true` → 그림자 패스 **정확히 1회** → 다시 false · 집중 보기 변경도 표시.
+- **② 근접 확대(`d < 0.55m`) 레이캐스트 비용 절감 — `main.js` `raycastNearest` · `surfaceAhead(dirCenter, quick)` · `anchorOrbitTarget` 스로틀 · `settleOrbitTarget`**
+  - `raycastNearest(rc)` 신설: `raycastVisible` 처럼 히트를 모아 정렬하지 않고 최소 거리 하나만 추적(공유 스크래치). `settleOrbitTarget()` 도 이 경로로.
+  - `surfaceAhead(dirCenter, quick)`: 확대 중에는 **중심 1발**을 먼저 쏘고 맞으면 끝(빗나갔을 때만 보조 4발). `anchorOrbitTarget()` 은 직전 앵커링 뒤 카메라 이동 4cm·110ms 안쪽이면 건너뜀(`ANCHOR_MIN_MOVE 0.04` · `ANCHOR_MIN_MS 110`).
+  - 검증(big 54구간 도면 근접 연속 휠 24프레임): `surfaceAhead` 18~20회 · `raycastNearest` 18~20회(회당 1발) · **`raycastVisible` 0회** — v142 같은 조건 135~171회(회당 9발). 코앞 한계 0.08m · 중심 앵커링(중심→물체 표면 거리 0.000) · 멀리서 확대 속도(30m 휠 한 칸 2.51m = 8.4%) 그대로.
+  - 실측 프레임(소프트웨어 렌더 헤드리스 1024×640 · rAF 간격, 54구간 49배관): 근접 회전 avg 235~243ms / max 400~1117ms · 이동 avg 326~412ms / max 467~1017ms · 연속 휠 avg 462~476ms / max 933~1100ms · 예시 도면 회전 avg 122~164ms / max 183~333ms · 이동 avg 164~191 / max 317~583 · 휠 avg 149~165 / max 300. 같은 하네스 640×400 v142 → v143: 예시 회전 84.2→69.4ms · 이동 87.7→74.1 · 휠 74.1→58.6(최대 150→133) · big 회전 165.8→132.9 · 이동 179.6→157.4 · 휠 127.8→100.0(최대 267→134). (이 환경은 GPU 가 SwiftShader 라 절대값은 렌더링 비용이 지배 — 레이캐스트·그림자·DOM 횟수의 감소가 핵심)
+- **③ `tick3d()` 라벨·DOM 갱신 최소화 — `main.js` `overlayCamMoved` · `syncOverlayCam` · `_overlayDirty` · `updateDims` · `updateMemos`**
+  - `tick3d()` 가 카메라(위치·타겟 1mm · 회전 EPS)나 내용(`_overlayDirty` — refreshScene·refreshDims·refreshMemos·refreshHighlight·applyFocusView·setCmdCursor·setHandMode·손 치수 창·정렬 배지·resize)이 바뀐 프레임에만 `updateCmdMarker`·`updateAxisLabelScale`·`updateDims`·`updateMemos` 실행.
+  - `updateDims(force)`: 먼저 모든 라벨의 투영 좌표를 직전과 비교해 0.5px·배율 0.01 이내면 겹침 재탐색(±4×±3칸 후보 정렬)과 `style.transform` 쓰기를 통째로 생략. `refreshDims()`(치수 추가·삭제·모드 변경·선택)는 `updateDims(true)` 즉시 반영. `updateMemos()` 는 같은 자리(반올림 1px)·표시 상태면 `style.transform` 쓰기 생략(`el._memoTr`).
+  - 검증: 카메라·내용 변화 없는 깨우기 프레임 — render 2회 · `updateDims/Memos/CmdMarker/AxisLabelScale` 모두 **0회** / 카메라 변경 프레임 — 4개 모두 갱신. dims 전체 54라벨: 그대로·0.5px 미만 이동 → style 변이 **0회**, 크게 회전 → 변이 50회. `selected`(0개)→선택(3개 표시)→`all`(42개 표시) 즉시 반영. 말풍선: 같은 자리 0회 변이 · 카메라 이동 1회.
+- **④ 조작 중 동적 해상도(PixelRatio) — `main.js` `noteManip` · `setRenderPixelRatio` · `activePixelRatio` · `basePixelRatio` · `tick3d` · `resize`**
+  - `ACTIVE_PIXEL_RATIO = 1.5` · `MANIP_IDLE_MS = 160`. 캔버스에서 손가락/마우스가 **8px 넘게 실제로 끌기 시작**하면(톡 누르기·선택·호버는 그대로) 픽셀 비율을 `min(기기 DPR, 1.5)` 로 낮추고, 손을 떼고 감쇠 관성까지 멈추면 기기 DPR 상한(최대 2)으로 복원. 휠·두 손가락 핀치도 동일. `resize()` 도 이 상태를 지킨다.
+  - 검증(DPR 2 · 480×320 컨텍스트): 초기 PR 2(960px) → 톡 누르기 PR 2 유지 → 드래그 중 PR 1.5(720px) → 멈추면 PR 2(960px) 복원(소프트웨어 렌더라 관성 64프레임 ≈ 2.0~2.6초) · 유휴 시 `setRenderPixelRatio` 비용 1~2ms · 전환 중·후 스크린샷 대비(표준편차) 44.6 / 45.8 / 45.0 으로 빈 화면(깜박임) 없음 · 같은 근접 뷰 드래그 프레임 PR 2 고정 avg 88.5ms vs 동적(1.5) avg 16.7ms(이 환경 기준).
+- **⑤ On-Demand 루프 · `damping(0.075)` 경계 — `main.js` `tick3d` · `controls change` 리스너**
+  - `tick3d()` 가 카메라가 움직인 프레임(`camMoved`)마다 `_activeUntil = max(_activeUntil, now + IDLE_GRACE_MS)` 연장 → 관성이 끝까지 부드럽게 감속한 뒤 `sleep3d()`.
+  - OrbitControls `change` 는 팬 잔여 `panOffset` 이 target 을 미세하게 계속 옮겨 매 update 불리므로 **실제 1mm 이상 움직였을 때만**(`overlayCamMoved()`) `markDirty()` 하도록 수정 — 팬 뒤에도 정지하면 잠든다(v142 까지는 팬 후 계속 깨어 있었다).
+  - 검증: 드래그를 놓은 뒤 관성 8프레임 더 이동하며 루프 유지 → 완전히 멈추면 sleep(`_loopOn=false`, 64프레임) → 잠든 뒤 1.2초 render·updateDims·updateMemos **0회**. 캔버스 툴이 아닌 일반 깨우기 후 400ms 유예 뒤에도 잠든다.
+- **검증 — `tools/verify-v143.py` PASS** (파일 + 실브라우저 29 · 1024×640 · DPR2 480×320) · 회귀 `tools/verify-v142.py --browser-only` 26/27 (v142 HEAD 사본도 같은 1항목 — '첫 로드 0.5초 안정화 render≥2·loop on' 환경 타이밍, 회귀 아님) · `tools/verify-download.py`
+- **스크린샷**: `preview-v143-big-near.png` · `preview-v143-big-far.png` · `preview-v143-example-near.png` · `preview-v143-2d-plan.png` · `preview-v143-dpr-before.png` · `preview-v143-dpr-during.png` · `preview-v143-dpr-after.png`
+- **APK/AAB**: `downloads/easypipe-v1.0.54.apk` 9,680,147 B · MD5 `882ecb10d364d5a8cb9fbc998e957e83` · `easypipe-v1.0.54.aab` 7,120,268 B · versionCode 56 · versionName 1.0.54
+- **라이브 검증**: (배포 후 기록)
+- **커밋**: (기록 예정)
+
 ## 완료 — v142 (2026-12-19) · v1.0.53 — **🫧 3D 말풍선 축소·자동 숨김 · 멀리서 확대 속도 · 🔋 On-Demand 3D 렌더링(정지 화면 배터리 절전)**
 
 사용자 제보 3건(`#48854` 말풍선 축소 시 도면 가림 · `#48865` 멀리서 다시 확대할 때 느림 · `#48900` 정지 화면 배터리 소모).

@@ -9,7 +9,7 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody,
-} from './store.js?v=142';
+} from './store.js?v=143';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
