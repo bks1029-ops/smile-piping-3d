@@ -16,6 +16,8 @@
 - **검증 — `tools/verify-v144.py` 42/42 PASS** (파일 17 + 실브라우저 25 · 390×844 · DPR 2 모바일) — 멀리 맞춤에서 DIM 원시도형 0 · 그린 치수 글자 0 · 치수 색(`#7f8fa0`) 캔버스 그리기 4회(장비 기준선·`FL 0`)로 차 0 · 확대 단계별 증가 · OBB 겹침 0 · 선택 배관 치수 항상 표시 · 인쇄/컷 유지 · 콘솔 에러 0.
 - **스크린샷**: `preview-v144-2d-far.png` · `preview-v144-2d-mid.png` · `preview-v144-2d-near.png` · `preview-v144-pid-far.png` · `preview-v144-pid-near.png` · `preview-v144-2d-far-sel.png` · `preview-v144-example-2d-front.png`
 - **APK/AAB**: `downloads/easypipe-v1.0.55.apk` 9,683,219 B · MD5 `07466b42551870d2c65b793ecc1d4bec` · `easypipe-v1.0.55.aab` 7,121,386 B · versionCode 57 · versionName 1.0.55
+- **라이브 검증 (2026-12-20)** — GitHub Pages built(`b0e7368`) · 라이브 index `?v=144` 2곳(`?v=143` 0) · `#appVer` v144(`웹 v144 · 앱 v1.0.55`) · 라이브 twod.js `DIM_SCALE_ON 30`·`DIM_SPAN_MIN_PX 58`·`zoomDim`, dxf.js `nextDimMeta`·`dimLen`, main.js `?v=144` 12곳 · `version.json` 1.0.55/57/v144 · `download.html` v1.0.55 · **`tools/verify-v144-live.py` 12/12 PASS** (라이브 2D 정면·P&ID 정면 멀리 일반 치수 0 · x5 등장 · 선택 배관 치수 · 인쇄 캡처 68개 · 콘솔 에러 0) · `tools/verify-download.py` 114/114 PASS · GitHub Release `v1.0.55` (APK 9,683,219 B · AAB 7,121,386 B)
+- **커밋**: `b0e7368` (기능·버전) → 라이브 검증 docs 커밋 · 태그 `v1.0.55`
 
 ## 완료 — v143 (2026-12-19) · v1.0.54 — **⚡ 3D 드래그·확대 성능 최적화 (그림자 맵 정지 · 근접 레이캐스트 절감 · 라벨 갱신 게이트 · 동적 해상도 · 감쇠 경계)**
 
