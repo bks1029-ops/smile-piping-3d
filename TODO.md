@@ -1,3 +1,22 @@
+## 완료 — v144 (2026-12-20) · v1.0.55 — **📐 2D·P&ID 치수 줌 연동 · 겹침 정리**
+
+사용자 제보 `v143` — 2D 정면·P&ID 정면 캡처와 함께 `"2d, p&id 치수때문에 라인이 안보여 / 확대를 하면 치수가 나타나던지 이건 다 가려져서 아닌거같아"`, 제안 수정안 `"응"` 승인.
+
+- **① 줌(확대) 연동 치수 표시 — `js/twod.js` `DIM_SCALE_ON` · `DIM_SPAN_MIN_PX` · `zoomDim` · `paintPrim(…, zoomDim)`**
+  - 원인: `twod.js` 치수 숫자 글자 크기가 최소 `8px` 로 고정(모델 0.09m×18px/m=1.6px)이라 50구간 도면 정면/P&ID 축소 화면에서 68개 치수 숫자·166개 보조선·98개 화살촉이 배관 라인을 통째로 덮었다.
+  - 화면 렌더(`!!o.ui && !o.print && !o.cam`)에서만: 배율 S(px/m) < 30 이면 선택 배관(`p.sel`) 치수만 남기고 일반 `LAYERS.DIM` 원시도형(치수선·보조선·화살촉·숫자, 접힘 `Z` 라벨 포함)은 그리지 않는다.
+  - S≥30 에서도 치수선 화면 길이 `dimLen`×S < 58px 인 짧은 치수는 더 확대해야 등장 — 긴 치수부터 차례로 나타난다(2D 정면 50구간: 맞춤 S=18.3 → 0개, ×3 S=54.9 → `12,000`·`1,200`, ×5 S=91.5 → 19개, ×8 S=146 → 68개 모두).
+- **② 치수 겹침 생략 — `twod.js` `paintPrim`**
+  - 치수 숫자 무조건 그리기 예외(`if (!found && p.layer !== LAYERS.DIM) return;`) 제거 — 선택 배관이 아니면 다른 글자·치수(OBB)와 겹칠 때 생략한다. 화면의 일반 치수 숫자는 제자리([0,0])만 보고, 자리가 막혀 있으면 비켜 쓰지 않고 생략(억지로 배관 위에 얹지 않음). 인쇄·캡처는 예전처럼 겹쳐도 모두 그린다.
+  - P&ID 장비 태그는 기존 `used` OBB 검사 그대로 — 멀리서도 태그 7개(`RT-101`…)만 겹침 0으로 표시되고 `Z`·치수는 숨는다.
+- **③ DIM 한 벌 메타 — `js/dxf.js` `nextDimMeta` · `dimId` · `dimLen` · `dimArrow(…, meta)` · `collapsedPipeDim`**
+  - `dimLine`·`collapsedPipeDim` 이 만드는 보조선·치수선·화살촉·숫자에 같은 `dimId` 와 화면 길이(m)를 붙인다.
+- **④ 인쇄·컷 유지**: `print`·`capture`(흰 배경 인쇄 PNG 2,128×904 · 어두운 컷 · 썸네일)는 화면 배율과 무관하게 모든 치수 숫자 68개를 그대로 그린다.
+- **⑤ 버전**: `index.html` `?v=144` · `#appVer` v144(`웹 v144 · 앱 v1.0.55`) · js 6파일 `?v=144` · `version.json` 1.0.55/57/v144 · `download.html` v1.0.55 · `build.gradle.kts` 57/1.0.55.
+- **검증 — `tools/verify-v144.py` 42/42 PASS** (파일 17 + 실브라우저 25 · 390×844 · DPR 2 모바일) — 멀리 맞춤에서 DIM 원시도형 0 · 그린 치수 글자 0 · 치수 색(`#7f8fa0`) 캔버스 그리기 4회(장비 기준선·`FL 0`)로 차 0 · 확대 단계별 증가 · OBB 겹침 0 · 선택 배관 치수 항상 표시 · 인쇄/컷 유지 · 콘솔 에러 0.
+- **스크린샷**: `preview-v144-2d-far.png` · `preview-v144-2d-mid.png` · `preview-v144-2d-near.png` · `preview-v144-pid-far.png` · `preview-v144-pid-near.png` · `preview-v144-2d-far-sel.png` · `preview-v144-example-2d-front.png`
+- **APK/AAB**: `downloads/easypipe-v1.0.55.apk` 9,683,219 B · MD5 `07466b42551870d2c65b793ecc1d4bec` · `easypipe-v1.0.55.aab` 7,121,386 B · versionCode 57 · versionName 1.0.55
+
 ## 완료 — v143 (2026-12-19) · v1.0.54 — **⚡ 3D 드래그·확대 성능 최적화 (그림자 맵 정지 · 근접 레이캐스트 절감 · 라벨 갱신 게이트 · 동적 해상도 · 감쇠 경계)**
 
 사용자 제보 `v142` "확대하고 움직이는게 갑자기 너무 느려지는데" — 뮤즈가 웹 v142 를 재현해 짚은 5가지 병목(그림자 맵 매 프레임 · 근접 `surfaceAhead` 9발 레이캐스트 · `tick3d` 매 프레임 DOM · 고정 해상도 · On-Demand 감쇠 경계) 반영.

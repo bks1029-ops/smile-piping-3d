@@ -9,7 +9,7 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody,
-} from './store.js?v=143';
+} from './store.js?v=144';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -429,13 +429,20 @@ function dimPlace(a, b, others) {
   return { n: best.n, off: best.off };
 }
 
+/** v144 — 치수 한 벌(치수선·보조선·화살촉·숫자)에 같은 dimId 와 화면 길이(dimLen, m)를 붙인다.
+ *  twod.js 화면 렌더가 배율(px/m)과 dimLen 으로 "긴 치수부터 확대할수록 나타나게" 거르는 데 쓴다. */
+function nextDimMeta(sh, lenM) {
+  sh.dimSeq = (sh.dimSeq || 0) + 1;
+  return { dimId: sh.dimSeq, dimLen: lenM };
+}
+
 /** 채운 화살촉 — tip 에서 dir(안쪽) 방향으로 size 만큼 */
-function dimArrow(sh, tip, dir, size, sel) {
+function dimArrow(sh, tip, dir, size, sel, meta) {
   const L = Math.hypot(dir[0], dir[1]) || 1;
   const ux = dir[0] / L, uy = dir[1] / L;
   const bx = tip[0] + ux * size, by = tip[1] + uy * size;
   const hw = size * 0.3;
-  sh.f(LAYERS.DIM, [tip, [bx - uy * hw, by + ux * hw], [bx + uy * hw, by - ux * hw]], { sel });
+  sh.f(LAYERS.DIM, [tip, [bx - uy * hw, by + ux * hw], [bx + uy * hw, by - ux * hw]], { sel, ...(meta || {}) });
 }
 
 /**
@@ -456,12 +463,13 @@ function dimLine(sh, occ, a, b, opt) {
   const a2 = [a[0] + n[0] * off, a[1] + n[1] * off];
   const b2 = [b[0] + n[0] * off, b[1] + n[1] * off];
   const ext = 0.032;
-  sh.l(LAYERS.DIM, a1, [a2[0] + n[0] * ext, a2[1] + n[1] * ext], { thin: true, sel: o.sel });
-  sh.l(LAYERS.DIM, b1, [b2[0] + n[0] * ext, b2[1] + n[1] * ext], { thin: true, sel: o.sel });
-  sh.l(LAYERS.DIM, a2, b2, { sel: o.sel });
+  const dg = nextDimMeta(sh, L);              // v144 — 줌 연동 표시용 메타(치수 한 벌 공통)
+  sh.l(LAYERS.DIM, a1, [a2[0] + n[0] * ext, a2[1] + n[1] * ext], { thin: true, sel: o.sel, ...dg });
+  sh.l(LAYERS.DIM, b1, [b2[0] + n[0] * ext, b2[1] + n[1] * ext], { thin: true, sel: o.sel, ...dg });
+  sh.l(LAYERS.DIM, a2, b2, { sel: o.sel, ...dg });
   const as = Math.min(0.045, L * 0.16);
-  dimArrow(sh, a2, [ux, uy], as, o.sel);
-  dimArrow(sh, b2, [-ux, -uy], as, o.sel);
+  dimArrow(sh, a2, [ux, uy], as, o.sel, dg);
+  dimArrow(sh, b2, [-ux, -uy], as, o.sel, dg);
   const txt = String(o.text == null ? fmtInt(L * 1000) : o.text);
   const h = o.h || T_DIM;
   if (!txt) return;
@@ -484,7 +492,7 @@ function dimLine(sh, occ, a, b, opt) {
   //  조금씩 비켜 보고, 그래도 자리가 없으면 원래 자리에 그대로 쓴다(치수선만 남고 숫자가
   //  빠지는 일이 없게 — 사용자 `34126`).
   const wrote = putText(sh, occ, LAYERS.DIM, p, txt, h, {
-    al: 'c', rot, sel: o.sel,
+    al: 'c', rot, sel: o.sel, ...dg,
     cands: [
       [0, 0],
       [n[0] * h * 1.1, n[1] * h * 1.1], [-n[0] * h * 1.1, -n[1] * h * 1.1],
@@ -492,7 +500,7 @@ function dimLine(sh, occ, a, b, opt) {
       [ux * tw * 0.6, uy * tw * 0.6], [-ux * tw * 0.6, -uy * tw * 0.6],
     ],
   });
-  if (!wrote) sh.t(LAYERS.DIM, p, txt, h, { al: 'c', rot, sel: o.sel });
+  if (!wrote) sh.t(LAYERS.DIM, p, txt, h, { al: 'c', rot, sel: o.sel, ...dg });
   // 치수선 자리도 글자 금지 구역으로 — 다른 라벨이 치수선을 가로지르지 않게
   //  · v1.0.21 — 대각(좌·우대각) 뷰의 치수선은 축 정렬 사각형(AABB)이 화면을 넓게 덮어
   //    뒤에 그리는 다른 치수의 숫자가 통째로 생략됐다(사용자 `34126`).
@@ -617,23 +625,24 @@ function collapsedPipeDim(sh, occ, c, a3, b3, sel, opt) {
     [1.2, 0.3], [-1.2, 0.3], [1.2, -0.3], [-1.2, -0.3],
   ];
   const floorView = (v === 'front' || v === 'side');   // 바닥선(v=0)이 있는 입면 보기
+  const dg = nextDimMeta(sh, bw);            // v144 — 접힘 치수 막대 한 벌(줌 연동: 막대 화면 길이 = bw×배율)
   const drawAt = (cx, cy) => {
     const half = bw / 2;
     // ① 치수선(가로 막대) + 양 끝 화살촉 + 보조 틱 — 다른 치수선(dimLine)과 같은 모양
-    sh.l(LAYERS.DIM, [cx - half, cy], [cx + half, cy], { sel });
-    dimArrow(sh, [cx - half, cy], [1, 0], as, sel);
-    dimArrow(sh, [cx + half, cy], [-1, 0], as, sel);
-    sh.l(LAYERS.DIM, [cx - half, cy - 0.042], [cx - half, cy + 0.042], { thin: true, sel });
-    sh.l(LAYERS.DIM, [cx + half, cy - 0.042], [cx + half, cy + 0.042], { thin: true, sel });
+    sh.l(LAYERS.DIM, [cx - half, cy], [cx + half, cy], { sel, ...dg });
+    dimArrow(sh, [cx - half, cy], [1, 0], as, sel, dg);
+    dimArrow(sh, [cx + half, cy], [-1, 0], as, sel, dg);
+    sh.l(LAYERS.DIM, [cx - half, cy - 0.042], [cx - half, cy + 0.042], { thin: true, sel, ...dg });
+    sh.l(LAYERS.DIM, [cx + half, cy - 0.042], [cx + half, cy + 0.042], { thin: true, sel, ...dg });
     // ② 끊김 표시 → 막대(가까운 자리) 지시선 + 기준점 동그라미 (v140 — 점선 지시선: 보기 밖 깊이 치수임을 표시)
     const ex = Math.max(cx - half, Math.min(cx + half, c[0]));
     const near = [ex, cy];
-    sh.l(LAYERS.DIM, [c[0], c[1]], near, { thin: true, sel, dash: [0.035, 0.03] });
-    sh.c(LAYERS.DIM, [c[0], c[1]], 0.013, { thin: true, sel });
+    sh.l(LAYERS.DIM, [c[0], c[1]], near, { thin: true, sel, dash: [0.035, 0.03], ...dg });
+    sh.c(LAYERS.DIM, [c[0], c[1]], 0.013, { thin: true, sel, ...dg });
     // ③ 축 글자 + 숫자 — v140: `Z 500` · `X 1,000` 처럼 축을 먼저 적어 가로 길이 치수와 헷갈리지 않게
     const x0 = cx - labelW / 2;
-    sh.t(LAYERS.DIM, [x0, cy - 0.035], axTxt, axH, { al: 'l', sel });
-    sh.t(LAYERS.DIM, [x0 + aw + 0.035, cy - 0.035], txt, h, { al: 'l', sel });
+    sh.t(LAYERS.DIM, [x0, cy - 0.035], axTxt, axH, { al: 'l', sel, ...dg });
+    sh.t(LAYERS.DIM, [x0 + aw + 0.035, cy - 0.035], txt, h, { al: 'l', sel, ...dg });
   };
   const boxAt = (cx, cy) => ({
     x0: cx - bw / 2 - 0.02, x1: cx + bw / 2 + 0.02,

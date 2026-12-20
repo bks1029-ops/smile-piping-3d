@@ -5,12 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=143';
-import { parseCommand } from './cmd.js?v=143';
+import { makePipe } from './store.js?v=144';
+import { parseCommand } from './cmd.js?v=144';
 import {
   buildPlan, buildPid, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
   PLAN_VIEWS, projectPoint, normView, isIsoView, textBox,
-} from './dxf.js?v=143';
+} from './dxf.js?v=144';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -43,6 +43,18 @@ const THEME = {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hyp = (dx, dy) => Math.hypot(dx, dy);
+
+// ── v144 — 화면 줌 연동 치수 표시 ────────────────────────────────────────────
+//  사용자 제보(2026-12-20): "2d, p&id 치수때문에 라인이 안보여 / 확대를 하면 치수가
+//  나타나던지 이건 다 가려져서 아닌거같아" — 축소 화면에서 글자 크기가 최소 8px로
+//  고정돼(모델 0.09m×18px/m=1.6px) 치수 숫자가 배관 라인을 통째로 덮었다.
+//   · 화면 렌더(!print · 캡처 아님)에서만: 배율 S(px/m)가 DIM_SCALE_ON 미만이면
+//     선택한 배관(p.sel) 치수만 남기고 일반 치수(LAYERS.DIM 선·화살촉·숫자)는 숨긴다.
+//   · 그 위에서도 치수선의 화면 길이(dimLen×S)가 DIM_SPAN_MIN_PX 미만인 짧은 치수는
+//     더 확대해야 나타난다 — 긴 치수부터 차례로 보이고, 충분히 확대하면 거의 모두 보인다.
+//   · 인쇄·흰 배경 컷·썸네일(o.print · o.cam)에서는 예전처럼 모든 치수를 그린다.
+const DIM_SCALE_ON = 30;        // px/m — 이 배율 이상에서 일반 치수 등장
+const DIM_SPAN_MIN_PX = 58;     // 치수선 화면 길이(px) 하한 — 짧은 치수는 더 확대해야
 
 // ── 글자 상자(OBB) — 회전한 세로 글자까지 실제 모양대로 잰다 (v102) ──────────────
 /** 화면 좌표 글자 상자 — 정렬·회전을 반영한 네 꼭짓점의 OBB */
@@ -353,7 +365,9 @@ export class TwoD {
 
     // ── 원시 도형 ──
     const used = [];
-    sheet.prims.forEach((p) => this.paintPrim(ctx, p, T, PT, S, used, !!o.print, lwMul));
+    // v144 — 화면에서만 줌 연동 치수 표시(인쇄·컷·썸네일은 예전 그대로 전부 그린다)
+    const zoomDim = !!o.ui && !o.print && !o.cam;
+    sheet.prims.forEach((p) => this.paintPrim(ctx, p, T, PT, S, used, !!o.print, lwMul, zoomDim));
 
     // ── 화면 전용 표시(스냅·미리보기·기준선) ──
     if (o.ui) {
@@ -434,7 +448,12 @@ export class TwoD {
     ctx.restore();
   }
 
-  paintPrim(ctx, p, T, PT, S, used, print, lwMul) {
+  paintPrim(ctx, p, T, PT, S, used, print, lwMul, zoomDim) {
+    // v144 — 화면 줌 연동 치수: 멀리선 선택 배관(p.sel) 치수만, 확대할수록 긴 치수부터 나타난다.
+    if (zoomDim && p.layer === LAYERS.DIM && !p.sel) {
+      if (S < DIM_SCALE_ON) return;
+      if (p.dimLen != null && p.dimLen * S < DIM_SPAN_MIN_PX) return;
+    }
     const byLayer = {
       [LAYERS.MASK]: T.bg,                           // v136 — 단면 기호 펼침 뒤 가리기 판(배경색)
       [LAYERS.PIPE]: T.pipe,
@@ -510,7 +529,10 @@ export class TwoD {
         let box = textObb(q0, wpx, px, p.al, ang);
         if (!p.sel && !p.ref) {
           const step = px + 3;
-          const cands = [[0, 0], [0, -step], [0, step], [0, -step * 2], [0, step * 2],
+          // v144 — 화면의 일반 치수 숫자는 제자리([0,0])만 본다: 비켜 놓으면 치수선에서
+          //  떨어져 다른 배관 위에 얹히기 쉽다. 자리가 막혀 있으면 과감히 생략한다.
+          const onlyHere = zoomDim && p.layer === LAYERS.DIM;
+          const cands = onlyHere ? [[0, 0]] : [[0, 0], [0, -step], [0, step], [0, -step * 2], [0, step * 2],
             [wpx * 0.5 + 8, 0], [-wpx * 0.5 - 8, 0], [0, -step * 3], [0, step * 3],
             [0, -step * 4], [0, step * 4], [wpx + 10, -step], [-wpx - 10, -step]];
           let found = false;
@@ -519,7 +541,12 @@ export class TwoD {
             const bb = textObb(qq, wpx, px, p.al, ang);
             if (!used.some((u) => obbHit(bb, u))) { box = bb; q = qq; found = true; break; }
           }
-          if (!found && p.layer !== LAYERS.DIM) return; // 치수 숫자는 겹쳐도 반드시 그린다
+          // v144 — 배관이 많이 겹치는 축소 화면에서 치수 숫자가 라인을 덮지 않도록:
+          //  선택한 배관(p.sel)이 아니면 일반 치수 숫자도 겹칠 때 생략한다(인쇄는 예전처럼 모두).
+          if (!found) {
+            if (p.layer !== LAYERS.DIM) return;
+            if (zoomDim && !p.sel) return;
+          }
         }
         used.push(box);
         // 검증용 — 화면에 실제로 그린 글자 상자를 남긴다(겹침 자동 검사)

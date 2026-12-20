@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `56` · versionName `1.0.54`** (2026-12-19 · ⚡ 3D 드래그·확대 성능 최적화 — 그림자 맵 정지 · 근접 레이캐스트 절감 · 라벨 갱신 게이트 · 동적 해상도 · 감쇠 경계) |
+| 최신 버전 | **versionCode `57` · versionName `1.0.55`** (2026-12-20 · 📐 2D·P&ID 치수 줌 연동 · 겹침 정리 — 축소 시 선택 배관 치수만, 확대할수록 긴 치수부터) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.54.apk` · `downloads/easypipe-v1.0.54.aab` |
+| 결과물 | `downloads/easypipe-v1.0.55.apk` · `downloads/easypipe-v1.0.55.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -81,6 +81,7 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.55** | **57** | 2026-12-20 | 9,683,219 B | **📐 2D·P&ID 치수 줌 연동 · 겹침 정리** (웹 v144) — ① `twod.js` 화면 렌더에서 배율 S(px/m) < `DIM_SCALE_ON`(30) 이면 선택 배관(`p.sel`) 치수만 남기고 일반 치수(`LAYERS.DIM` 선·화살촉·숫자, 접힘 `Z` 라벨) 숨김 · S≥30 에서도 치수선 화면 길이(`dimLen`×S) < `DIM_SPAN_MIN_PX`(58px) 인 짧은 치수는 더 확대해야 등장 — 긴 치수부터 차례로 ② 치수 숫자 무조건 그리기 예외 제거 — 선택 배관이 아니면 다른 글자·치수와 겹칠 때 생략, 일반 치수 숫자는 제자리만 ③ `dxf.js` `nextDimMeta`(`dimId`·`dimLen`) ④ 인쇄·`capture`(흰 배경·어두운 컷·썸네일)는 모든 치수 유지 |
 | **1.0.54** | **56** | 2026-12-19 | 9,680,147 B | **⚡ 3D 드래그·확대 성능 최적화** (웹 v143) — ① `renderer.shadowMap.autoUpdate=false` + 씬 변경(`refreshScene`·`applyFocusView`)에서만 `markShadowDirty()` — 카메라 회전·줌 중 그림자 패스 0회 ② `raycastNearest`(정렬 없음) · `surfaceAhead(dir, quick)` 중심 1발 우선 · `anchorOrbitTarget` 스로틀(110ms/4cm) · `settleOrbitTarget` 도 최소 히트 ③ `tick3d` 는 카메라·내용이 바뀐 프레임에만 `updateCmdMarker`·`updateAxisLabelScale`·`updateDims`·`updateMemos` · `updateDims`/`updateMemos` 는 좌표가 같으면(0.5px) 겹침 재탐색·transform 쓰기 생략(모드·선택 변경은 `force` 즉시) ④ 조작 중 동적 해상도 — 드래그 8px 이상 움직일 때 `setPixelRatio` 1.5 → 멈추면 2 복원(톡 누르기는 그대로) ⑤ `camMoved` 프레임마다 `_activeUntil` 연장 — `damping 0.075` 관성 끝까지 감속 후 `sleep3d()` · OrbitControls `change` 는 1mm 이상 실제 이동에만 깨움(팬 후에도 정지 시 render 0) |
 | **1.0.53** | **55** | 2026-12-19 | 9,667,859 B | **🫧 3D 말풍선 축소·자동 숨김 · 멀리서 확대 속도 · 🔋 On-Demand 3D 렌더링(정지 화면 배터리 절전)** (웹 v142) — ① 말풍선 `memoScaleAt` = `clamp(5/d, 0.22, 1.1)` 로 치수 라벨(최소 0.42)과 분리 — 배관과 함께 더 작아지고 거리 `>17m` 면 숨김 · 확대하면 다시 표시 ② `stepOrbit` 확대 상한 `0.6m` → `min(3.5, max(0.6, prev×0.25))` — 30m 휠 한 칸 0.6m → 2.5m · 코앞 정밀도 유지 ③ On-Demand 렌더 — `markDirty()` 로 깨고 `IDLE_GRACE_MS=400ms` 조용하면 `sleep3d()` 가 rAF 루프를 끔(정지 시 render·updateDims·updateMemos 0) · OrbitControls change·휠·포인터·UI·장면 수정·resize·모드 전환에서 즉시 재개 · captureView 는 직접 render |
 | **1.0.52** | **54** | 2026-12-19 | 9,661,683 B | **🔓 숨김 개발자 모드(광고 면제) · A4 인쇄 복귀 강화 · 3D 치수 등각 500 라벨 · 2D/P&ID 우대각 상단 배너 여백 · 흰 배경 컷 상하 중앙 · 💾 저장 파일 이름 변경** (웹 v141) — ① `#appVer` 2.5초 안 5연속 탭 = 개발자 모드 토글(`localStorage easypipe_dev_ad_free_v1`) · `monetize.js hasAccess()` 광고 면제 · 토스트만 표시 ② `recoverAfterPrint` 호출 경로 다각화(afterprint · beforeprint · 반환 직후 · 폴링 · focus · visibilitychange · pointerdown/keydown · 120초) · Android `PrintDocumentAdapter.onFinish`/`onResume` → `recoverAfterPrint('native')` ③ 3D 치수 `전체` 등각에서 겹친 라벨 가까운 빈 자리로 비켜 `1,000`·`500` 모두 표시 ④ `twoD.usable()` 토스트 진입 중 opacity 필터 제거 + 상단 배너 자리 46px 상시 확보 ⑤ `twoD.capture()` 흰 배경 컷 도면 프레임 안 상하 가운데 정렬 ⑥ `askSaveName()` — JSON·Fusion(.py)·OBJ·DXF·DWG·PNG·컷 PNG·담은 컷 모두 저장 직전 파일 이름 모달(기본 이름 미리 채움·확장자 자동 보충·취소 시 저장 안 함)·컷 모두 저장 `#ppSaveAll`(`이름-1.png`…) |
