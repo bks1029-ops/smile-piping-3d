@@ -1,3 +1,27 @@
+## 완료 — v145 (2026-12-20) · v1.0.56 — **🔧 스팀트랩 · MOV 밸브 · 니플/소켓 끼워넣기**
+
+사용자 요청(사진 34801 삼양 스팀트랩 YAF-14F · 34803 파란 다이어프램 MOV 밸브) — `"배관 중간에 끼워넣기에 니플이나 소켓도 있어야겠다"` · `"그리고 트랩도 추가해줘 많이 사용하니까 사진같은 스타일 트램을 많이 사용해 플렌지타입 나사타입이 있어"` · `"mov밸브도 추가 해줘"` · `"응 최대한 비슷하게 딱봐도 알수있게 잘 만들어줘"`.
+
+- **① 끼워넣기 확장 — `js/main.js` `INSERT_GROUPS` · `INLINE_TYPES` · `VALVE_TYPES`**
+  - 피팅 그룹: `nipple` **니쁠 (장니플)**(100mm) · `union` **유니온 (소켓)**(206mm) 추가.
+  - 밸브 그룹: `steam_trap` **스팀트랩** · `mov` **MOV 밸브** 추가.
+  - `trim`(배관 둘레 유지·끼운 자리만큼 직관을 줄여 대체)과 `push`(뒤 배관을 부품 길이만큼 밀기) 양쪽 모두 양쪽 접합면·배관 끝 틈 **0.000m** — 100A 4m 배관 기준: trap trim 직관 3.594m/둘레 4.000m, push 직관 4.000m/둘레 4.406m, MOV trim 3.708m, push 4.292m, 니쁠 3.900m, 유니온 3.794m.
+- **② 스팀트랩 — `js/store.js` `STEAM_TRAP_LEN`·`steamTrapLen`·`steamTrapDims`·`applySteamTrapSize`, `js/builders.js` `buildSteamTrap`**
+  - 삼양 YAF-14F/S 볼플로트식 실물 형상: 진한 흑철/주철(`#2b3036`) 원통 몸통 + 양단 KS 10K 플랜지(`conn: 'flange'` 기본) 또는 나사·단조 소켓 보스(`conn: 'forged'`) + 몸통 위 2단 **볼트 체결 덮개**(가스켓 홈 + 육각 볼트 6개) + 덮개 뒤쪽 **둥근 플로트 챔버**(주물 공) + 파란 명판.
+  - 면간거리(삼양 표): 15A/20A 170 · 25A 200 · 32A 210 · 40A 270 · 50A 300 · 65A 339 · 80A 358 · 100A 406 · 125A 484 · 150A 542 · 200A 639 · 300A 861 · 600A 1500mm. h = 1.88×F · d = 2.05×F(플랜지 외경 비례).
+  - `g.userData.steamTrap = { bore, w, conn, flangeOd, bolts: 6, chamber: 'ball', nameplate: true }`.
+- **③ MOV 밸브 — `MOV_LEN`·`movLen`·`movDims`·`applyMovSize`·`MOV_STYLES`·`MOV_ACT_COLORS`, `buildMovValve`**
+  - 스텐 글로브 밸브 바디(둥근 보울 + 볼트 체결 본넷 플랜지 6 + 명판) + 파란 U자 요크·은색 스템·육각 커플링.
+  - `movStyle: 'diaphragm'`(기본) = 보내준 메인 사진의 파란 다이어프램 챔버(아래 셸 + 테두리 플랜지 + 테두리 볼트·너트 링 10 + 위 돔) / `movStyle: 'motor'` = 전동 액추에이터(기어박스·모터·단자함·수동 핸드휠·상단 표시기).
+  - `actColor` 구동기 색: 파랑 `#1f5fd0`(기본) / 적색 `#c0392b`. `conn` 플랜지 ↔ 나사(단조).
+  - 면간거리(KS 10K 글로브): 15A 108 · 20A 117 · 25A 127 · 32A 140 · 40A 165 · 50A 203 · 65A 216 · 80A 241 · 100A 292 · 125A 356 · 150A 406 · 200A 495 · 300A 698 · 600A 1295mm. h = 3.46×F · d = 2.08×F.
+  - `g.userData.mov = { bore, w, conn, movStyle, actColor, yoke: true, bonnetBolts: 6, rimBolts: 10|0 }`.
+- **④ 연동**: 속성 패널(`movFields` 구동 방식·구동기 색 + `connField` 접합 방식) · `normalizeState` 저장 복원 · 2D 평면(보우타이 + 플로트 챔버 원 / 구동기 원) · P&ID(스템+원, MOV 아치) · DXF(`VALVE_FAM`·`TYPE_TAG` `ST`/`MOV`) · BOM 물량표 · `ai.js`(타입 28종) · `cmd.js` 별칭(스팀트랩·트랩 / MOV·전동밸브·다이어프램밸브) · `fusion.js`(`build_steam_trap`·`build_mov_valve`).
+- **⑤ 버전**: `index.html` `?v=145` · `#appVer` v145(`웹 v145 · 앱 v1.0.56`) · js 6파일 `?v=145` · `version.json` 1.0.56/58/v145 · `download.html` v1.0.56(9.7MB) · `build.gradle.kts` 58/1.0.56.
+- **검증 — `tools/verify-v145.py` 55/55 PASS** (파일 19 + 실브라우저 36 · 900×700 DPR 2) — 끼워넣기 칩 4종 · trim/push 접합면 틈 0.000m · 스팀트랩 플랜지/단조(보스 2·플랜지 0·외곽 ±203mm) · MOV 다이어프램/전동·적색(#c0392b)·단조 · 관경별 표준 치수 · 2D/P&ID 기호(원·아치)·DXF·BOM · 저장 복원 · 콘솔 에러 0.
+- **스크린샷**: `preview-v145-steam-trap-flange.png` · `preview-v145-steam-trap-forged.png` · `preview-v145-mov-diaphragm.png` · `preview-v145-mov-motor.png` · `preview-v145-insert-3d.png` · `preview-v145-insert-close-trap.png` · `preview-v145-insert-close-mov.png` · `preview-v145-insert-2d.png` · `preview-v145-insert-pid.png`
+- **APK/AAB**: `downloads/easypipe-v1.0.56.apk` 9,713,479 B · MD5 `5917a11156027a26bdd3d0f5b8d0be8d` · `easypipe-v1.0.56.aab` 7,130,024 B · versionCode 58 · versionName 1.0.56 · 서명 SHA-256 `89:51:9B:CA:…:0F:86` 유지 · Play Console 제출 안 함(지원 티켓 `2-4942000042708` 회신 대기).
+
 ## 완료 — v144 (2026-12-20) · v1.0.55 — **📐 2D·P&ID 치수 줌 연동 · 겹침 정리**
 
 사용자 제보 `v143` — 2D 정면·P&ID 정면 캡처와 함께 `"2d, p&id 치수때문에 라인이 안보여 / 확대를 하면 치수가 나타나던지 이건 다 가려져서 아닌거같아"`, 제안 수정안 `"응"` 승인.

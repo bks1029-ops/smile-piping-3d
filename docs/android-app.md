@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `57` · versionName `1.0.55`** (2026-12-20 · 📐 2D·P&ID 치수 줌 연동 · 겹침 정리 — 축소 시 선택 배관 치수만, 확대할수록 긴 치수부터) |
+| 최신 버전 | **versionCode `58` · versionName `1.0.56`** (2026-12-20 · 🔧 스팀트랩·MOV 밸브·니플/소켓 끼워넣기 — 니쁠·유니온 중간 끼워넣기, 삼양 YAF-14F/S 스타일 스팀트랩(플랜지/나사), 다이어프램·전동 MOV 밸브) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.55.apk` · `downloads/easypipe-v1.0.55.aab` |
+| 결과물 | `downloads/easypipe-v1.0.56.apk` · `downloads/easypipe-v1.0.56.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -81,6 +81,7 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.56** | **58** | 2026-12-20 | 9,713,479 B | **🔧 스팀트랩·MOV 밸브 · 니플/소켓 끼워넣기** (웹 v145) — 사용자 요청 "배관 중간에 끼워넣기에 니플이나 소켓도 있어야겠다" · "트랩도 추가해줘 … 사진같은 스타일 … 플렌지타입 나사타입이 있어" · "mov밸브도 추가 해줘" · "최대한 비슷하게 딱봐도 알수있게". ① **끼워넣기(`INSERT_GROUPS`) 확장** — 피팅에 `nipple`(니쁠 100mm) · `union`(유니온 206mm), 밸브에 `steam_trap` · `mov` 추가(trim·push 양쪽 접합면 틈 0.000m). ② **스팀트랩(`steam_trap`, `buildSteamTrap`)** — 삼양 YAF-14F/S 볼플로트식: 흑철 몸통 + 양단 KS 10K 플랜지(또는 나사·단조 소켓 보스) + 육각 볼트 6개 체결 덮개 + 뒤쪽 둥근 플로트 챔버 + 파란 명판. 면간거리 관경별 표(15A/20A 170 · 25A 200 · 32A 210 · 40A 270 · 50A 300 · 100A 406 · 600A 1500mm). 속성 `conn` 플랜지 ↔ 나사(단조). ③ **MOV 밸브(`mov`, `buildMovValve`)** — 스텐 글로브 바디(볼트 보닛 6 + 명판) + 파란 U자 요크·스템·커플링 + 파란 다이어프램 구동기(테두리 볼트·너트 링 10 + 돔) / `movStyle: motor`는 전동 액추에이터(기어박스·모터·단자함·핸드휠·상단 표시기). 면간거리 KS 10K 글로브 표(15A 108 · 40A 165 · 50A 203 · 100A 292 · 200A 495 · 600A 1295mm). 속성 구동 방식(다이어프램/전동) · 구동기 색(파랑 `#1f5fd0` / 적색 `#c0392b`) · 접합(플랜지/나사·단조). ④ 속성 패널·`normalizeState` 저장 복원·2D 평면(보우타이+챔버/구동기 원)·P&ID(`twod.js`·`dxf.js`)·BOM·DXF·Fusion(`build_steam_trap`·`build_mov_valve`)·`ai.js` 분석·`cmd.js` 별칭 연동. |
 | **1.0.55** | **57** | 2026-12-20 | 9,683,219 B | **📐 2D·P&ID 치수 줌 연동 · 겹침 정리** (웹 v144) — ① `twod.js` 화면 렌더에서 배율 S(px/m) < `DIM_SCALE_ON`(30) 이면 선택 배관(`p.sel`) 치수만 남기고 일반 치수(`LAYERS.DIM` 선·화살촉·숫자, 접힘 `Z` 라벨) 숨김 · S≥30 에서도 치수선 화면 길이(`dimLen`×S) < `DIM_SPAN_MIN_PX`(58px) 인 짧은 치수는 더 확대해야 등장 — 긴 치수부터 차례로 ② 치수 숫자 무조건 그리기 예외 제거 — 선택 배관이 아니면 다른 글자·치수와 겹칠 때 생략, 일반 치수 숫자는 제자리만 ③ `dxf.js` `nextDimMeta`(`dimId`·`dimLen`) ④ 인쇄·`capture`(흰 배경·어두운 컷·썸네일)는 모든 치수 유지 |
 | **1.0.54** | **56** | 2026-12-19 | 9,680,147 B | **⚡ 3D 드래그·확대 성능 최적화** (웹 v143) — ① `renderer.shadowMap.autoUpdate=false` + 씬 변경(`refreshScene`·`applyFocusView`)에서만 `markShadowDirty()` — 카메라 회전·줌 중 그림자 패스 0회 ② `raycastNearest`(정렬 없음) · `surfaceAhead(dir, quick)` 중심 1발 우선 · `anchorOrbitTarget` 스로틀(110ms/4cm) · `settleOrbitTarget` 도 최소 히트 ③ `tick3d` 는 카메라·내용이 바뀐 프레임에만 `updateCmdMarker`·`updateAxisLabelScale`·`updateDims`·`updateMemos` · `updateDims`/`updateMemos` 는 좌표가 같으면(0.5px) 겹침 재탐색·transform 쓰기 생략(모드·선택 변경은 `force` 즉시) ④ 조작 중 동적 해상도 — 드래그 8px 이상 움직일 때 `setPixelRatio` 1.5 → 멈추면 2 복원(톡 누르기는 그대로) ⑤ `camMoved` 프레임마다 `_activeUntil` 연장 — `damping 0.075` 관성 끝까지 감속 후 `sleep3d()` · OrbitControls `change` 는 1mm 이상 실제 이동에만 깨움(팬 후에도 정지 시 render 0) |
 | **1.0.53** | **55** | 2026-12-19 | 9,667,859 B | **🫧 3D 말풍선 축소·자동 숨김 · 멀리서 확대 속도 · 🔋 On-Demand 3D 렌더링(정지 화면 배터리 절전)** (웹 v142) — ① 말풍선 `memoScaleAt` = `clamp(5/d, 0.22, 1.1)` 로 치수 라벨(최소 0.42)과 분리 — 배관과 함께 더 작아지고 거리 `>17m` 면 숨김 · 확대하면 다시 표시 ② `stepOrbit` 확대 상한 `0.6m` → `min(3.5, max(0.6, prev×0.25))` — 30m 휠 한 칸 0.6m → 2.5m · 코앞 정밀도 유지 ③ On-Demand 렌더 — `markDirty()` 로 깨고 `IDLE_GRACE_MS=400ms` 조용하면 `sleep3d()` 가 rAF 루프를 끔(정지 시 render·updateDims·updateMemos 0) · OrbitControls change·휠·포인터·UI·장면 수정·resize·모드 전환에서 즉시 재개 · captureView 는 직접 render |
@@ -150,6 +151,7 @@ cd projects/smile-piping-3d/android-app
 
 | 스크립트 | 내용 |
 | --- | --- |
+| `../tools/verify-v145.py` | 웹 v145: 니쁠·유니온·스팀트랩·MOV 밸브 — 끼워넣기 chips·trim/push 접합면 틈 0.000m·플랜지/나사(단조)·다이어프램/전동·구동기 색·관경별 표준 치수·2D/P&ID 기호·DXF·BOM·프리뷰(36항목) |
 | `../tools/verify-v109-cam.py` | 웹 v110: 6m 배관 끝점 탭 — 카메라가 배관 가운데로 가지 않음 · 이미 보이면 이동 0px · 시트 위로 올림 (10항목) |
 | `../tools/verify-v109-elbow.py` | 웹 v110: 엘보 아래·위 출구에 레듀샤·볼밸브·티·니쁠 방향(12항목) |
 | `../tools/verify-v109-cut.py` | 웹 v110: 직관 절단 길이 직접 수정 — 물린 쪽 고정·안 물린 쪽으로(10항목) |

@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen, pumpTypeOf } from './store.js?v=144';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen, pumpTypeOf } from './store.js?v=145';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -79,6 +79,13 @@ export function buildFusionScript(state) {
       if (e.type === 'bellows') {
         item.bore = e.bore || '100A';
         item.flexLen = flexibleLen(e.bore);
+      }
+      // 스팀트랩·MOV 밸브(v145) — 구동부 스타일·구동기 색을 .py에도 넘긴다
+      if (e.type === 'steam_trap') item.bore = e.bore || '100A';
+      if (e.type === 'mov') {
+        item.bore = e.bore || '100A';
+        item.movStyle = e.movStyle === 'motor' ? 'motor' : 'diaphragm';
+        item.actColor = e.actColor || '#1f5fd0';
       }
       // 노즐 — 웹앱과 **같은 끝점 좌표**를 넘겨 Fusion에도 같은 자리에 목·플랜지가 생긴다.
       // 노즐을 쓰는 장비는 빈 목록이라도 넣어, 각 타입 빌더의 고정 노즐은 그리지 않게 한다.
@@ -930,6 +937,93 @@ def build_check(comp, e, tag):
     return made
 
 
+def build_steam_trap(comp, e, tag):
+    """스팀트랩(v145) — 흑철 몸통 + 양단 플랜지/단조 보스 + 볼트 덮개 + 뒤쪽 둥근 플로트 챔버."""
+    made = 0
+    w = max(0.05, float(e.get('w') or 0.406))
+    F = float(e.get('fod') or 0.21)
+    T = float(e.get('ft') or 0.016)
+    half = w / 2.0
+    rb = 0.30 * F
+    Rf = F / 2.0
+    rm = e.get('rmat')
+
+    def C(lx, ly, lz):
+        return local_to_world(e, (lx, ly, lz))
+
+    def B(lx, ly, lz, sx, sy, sz, name):
+        p = C(lx, ly, lz)
+        return 1 if add_box(comp, p[0], p[1], p[2], sx, sy, sz, 0, name, rm) else 0
+
+    if add_cylinder(comp, C(-(half - T), 0, 0), C(half - T, 0, 0), rb, tag + '_Body'):
+        made += 1
+    for d in (-1, 1):
+        if forged(e):
+            made += socket_boss(comp, e, tag, (d * half, 0, 0), (d, 0, 0), rb * 0.82)
+        elif add_cylinder(comp, C(d * (half - T), 0, 0), C(d * half, 0, 0), Rf, tag + '_Flange'):
+            made += 1
+    yPlate = rb * 0.82 + 0.34 * F
+    ct = 0.16 * F
+    cw = min(1.18 * F, (half - T) * 1.55)
+    made += B(0, yPlate + ct / 2.0, 0, cw, ct, 1.42 * F, tag + '_Cover')
+    made += B(0, yPlate + ct + 0.06 * F, 0, cw * 0.94, ct * 0.72, 1.42 * F * 0.94, tag + '_CoverLid')
+    # 플로트 챔버(둥근 공) — 원통 2개로 근사
+    bc = (-0.06 * F, rb + 0.55 * F, -1.02 * F)
+    if add_cylinder(comp, C(bc[0], bc[1] - 0.66 * F, bc[2]), C(bc[0], bc[1] + 0.66 * F, bc[2]), 0.66 * F, tag + '_Chamber'):
+        made += 1
+    if add_cylinder(comp, C(0, rb + 0.24 * F, -0.20 * F), C(0, rb + 0.24 * F, -0.92 * F), 0.40 * F, tag + '_ChamberNeck'):
+        made += 1
+    return made
+
+
+def build_mov_valve(comp, e, tag):
+    """MOV 밸브(v145) — 스텐 글로브 바디 + 본넷 볼트 + 파란 요크·다이어프램 구동기(또는 전동 모터)."""
+    made = 0
+    w = max(0.05, float(e.get('w') or 0.292))
+    F = float(e.get('fod') or 0.21)
+    T = float(e.get('ft') or 0.016)
+    half = w / 2.0
+    Rf = F / 2.0
+    rm = e.get('rmat')
+    motor = (e.get('movStyle') == 'motor')
+
+    def C(lx, ly, lz):
+        return local_to_world(e, (lx, ly, lz))
+
+    def B(lx, ly, lz, sx, sy, sz, name):
+        p = C(lx, ly, lz)
+        return 1 if add_box(comp, p[0], p[1], p[2], sx, sy, sz, 0, name, rm) else 0
+
+    for d in (-1, 1):
+        if forged(e):
+            made += socket_boss(comp, e, tag, (d * half, 0, 0), (d, 0, 0), 0.30 * F)
+        elif add_cylinder(comp, C(d * (half - T), 0, 0), C(d * half, 0, 0), Rf, tag + '_Flange'):
+            made += 1
+    if add_cylinder(comp, C(-(half - T), 0, 0), C(half - T, 0, 0), 0.30 * F, tag + '_Body'):
+        made += 1
+    if add_cylinder(comp, C(0, -0.45 * F, 0), C(0, 0.40 * F, 0), 0.44 * F, tag + '_Bowl'):
+        made += 1
+    if add_cylinder(comp, C(0, 0.40 * F, 0), C(0, 0.62 * F, 0), 0.45 * F, tag + '_Bonnet'):
+        made += 1
+    # 요크 기둥 + 스템
+    for d in (-1, 1):
+        made += B(d * 0.30 * F, (0.62 + (0.31 if motor else 0.56)) * F, 0, 0.115 * F, 0.62 * F if motor else 1.12 * F, 0.22 * F, tag + '_Yoke')
+    made += B(0, 0.68 * F, 0, 0.76 * F, 0.12 * F, 0.25 * F, tag + '_YokeBase')
+    y_act = (0.62 + (0.62 if motor else 1.12)) * F
+    if add_cylinder(comp, C(0, 0.62 * F, 0), C(0, y_act, 0), 0.052 * F, tag + '_Stem'):
+        made += 1
+    if add_cylinder(comp, C(0, y_act + 0.10 * F, 0), C(0, y_act + 0.30 * F, 0), 0.97 * F, tag + '_Actuator'):
+        made += 1
+    if add_cylinder(comp, C(0, y_act + 0.22 * F, 0), C(0, y_act + 0.30 * F, 0), 1.04 * F, tag + '_ActuatorRim'):
+        made += 1
+    if motor:
+        if add_cylinder(comp, C(0.50 * F, y_act + 0.23 * F, 0), C(1.15 * F, y_act + 0.23 * F, 0), 0.32 * F, tag + '_Motor'):
+            made += 1
+        if add_cylinder(comp, C(-0.85 * F, y_act + 0.21 * F, 0), C(-0.50 * F, y_act + 0.21 * F, 0), 0.40 * F, tag + '_Handwheel'):
+            made += 1
+    return made
+
+
 def build_bellows(comp, e, tag):
     """플렉시블 조인트 — 양단 KS 10K 플랜지 + 짧은 목/칼라 + 금속 벨로우즈(주름) 몸통.
     v97: 타이로드·너트를 없애고(기본형), flexibleLen·flangeOd·flangeTh 기준 m 실치수로 그린다."""
@@ -1525,6 +1619,8 @@ def build(comp, scene, report):
         'yvalve': build_yvalve,
         'ball': build_ball,
         'check': build_check,
+        'steam_trap': build_steam_trap,
+        'mov': build_mov_valve,
         'safety_valve': build_safety_valve,
         'bellows': build_bellows,
         'elbow': build_elbow,

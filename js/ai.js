@@ -133,7 +133,7 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
 - 밸브·피팅·계기의 y는 그 물체의 중심 높이다 (배관에 달면 배관 중심 높이와 같다).
 
 [장비·부속 equipment 필드]
-- type: 아래 26종 중 하나를 정확히 골라 쓸 것
+- type: 아래 28종 중 하나를 정확히 골라 쓸 것
   · "header" 스팀/배관 헤더 — 가로로 누운 원통형 배관 분배기. 위/아래로 여러 수직 배관이 꽂히는 설비.
   · "hx" 열교환기(쉘앤튜브)
   · "pump" 원심펌프(모양은 pumpType: horizontal 횡형 엔드석션 / vertical 입형 다단 / side 측면 모터)
@@ -149,6 +149,8 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
   · "ball" 볼밸브(레버 핸들)
   · "check" 체크밸브(웨이퍼·스윙)
   · "safety_valve" 안전밸브·감압밸브(세로 몸체 + 상부 스프링 보닛 + 측면 토출구)
+  · "steam_trap" 스팀트랩(삼양 YAF-14F/S 볼플로트식 — 흑철 몸통 + 볼트 덮개 + 덮개 뒤쪽 둥근 플로트 챔버 · conn으로 플랜지형/나사·단조형 선택)
+  · "mov" MOV 밸브(전동·다이어프램 컨트롤밸브 — 스텐 글로브 바디 + 파란 다이어프램 구동기, movStyle: diaphragm(기본) | motor(전동 모터+핸드휠), actColor 파랑/적색, conn으로 플랜지형/나사·단조형 선택)
   · "bellows" 플렉시블 조인트(신축이음관 — 양단 플렌지 + 짧은 목 + 가운데 금속 벨로우즈, 타이로드 없음)
   · "elbow" 90° 엘보
   · "elbow45" 45° 엘보
@@ -181,7 +183,7 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
   mpump 0.62×1.15×0.52 ·
   tank 0.6×0.9×0.6 · stank 2.0×3.0×2.0 · rtank 2.4×1.8×1.8 · panel 1.2×2.0×0.7 ·
   valve 0.34×0.58×0.3 · bfly 0.34×0.46×0.32 · yvalve 0.36×0.5×0.34 · ball 0.26×0.34×0.24 · check 0.24×0.26×0.22 ·
-  safety_valve 0.22×0.52×0.22 · bellows 0.23×0.21×0.21(100A) · elbow 0.3×0.3×0.22 · elbow45 0.14×0.16×0.11 ·
+  safety_valve 0.22×0.52×0.22 · steam_trap 0.30×0.29×0.32(50A) · mov 0.292×0.727×0.437(100A) · bellows 0.23×0.21×0.21(100A) · elbow 0.3×0.3×0.22 · elbow45 0.14×0.16×0.11 ·
   tee 0.34×0.26×0.22 · reducer 0.32×0.22×0.22 · nipple 0.146×0.1×0.1 · cap 0.148×0.11×0.11 · union 0.206×0.1×0.1 ·
   flange 0.06×0.26×0.26 · support 0.5×0.85×0.4 · rack 2.4×1.6×0.9 · gauge 0.2×0.34×0.16 · thermometer 0.16×0.3×0.14 · flow 0.24×0.44×0.24
 - tee·reducer는 관경을 알면 bore1(주배관·1차) / bore2(분기·2차)에 "100A" 형식으로 넣어라 (예: 레듀샤 100A→50A). 모르면 빼도 된다.
@@ -475,7 +477,8 @@ const COMMAND_PROMPT = `너는 배관 3D 앱의 명령 변환기다.
 
 [type 값]
 header(스팀·배관 헤더·매니폴드), hx, pump(펌프 — pumpType으로 모양 선택), vpump, mpump(입형 다단 부스터), tank, stank, rtank, panel, valve(게이트밸브), bfly(버터플라이),
-yvalve(경사형·스트레이너), ball(볼밸브), check(체크밸브), safety_valve(안전·감압밸브), bellows(플렉시블 조인트·신축관),
+yvalve(경사형·스트레이너), ball(볼밸브), check(체크밸브), safety_valve(안전·감압밸브),
+steam_trap(스팀트랩·트랩), mov(MOV 밸브·전동밸브·다이어프램밸브), bellows(플렉시블 조인트·신축관),
 elbow(90도 엘보), elbow45(45도 엘보), tee(티), reducer(레듀샤), nipple(니쁠), cap(캡·마개), union(유니온·소켓),
 flange(플랜지), support(서포트), rack(H볌 파이프 랙·가대), gauge(압력계), thermometer(온도계), flow(유량계)
 

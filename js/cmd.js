@@ -1,6 +1,6 @@
 // 이지배관 — mm 단위 한 줄 배관 명령 파서
 // 외부 API 없이 브라우저에서 바로 해석한다. 길이 단위는 기본 mm, `1.5m`처럼 m를 붙이면 미터.
-import { BORES, MATERIALS } from './store.js?v=144';
+import { BORES, MATERIALS } from './store.js?v=145';
 
 // ── 음성·구어체 보조 정규화 ─────────────────────────────────────────────
 // 현장에서 말로 하면 "50에이", "오십에이", "천", "천오백", "1,000" 처럼 들어온다.
@@ -110,6 +110,12 @@ const EQUIP_ALIASES = [
   ['감압밸브', 'safety_valve'], ['감압벨브', 'safety_valve'], ['감압변', 'safety_valve'],
   ['릴리프밸브', 'safety_valve'], ['릴리프', 'safety_valve'], ['safetyvalve', 'safety_valve'],
   ['safety_valve', 'safety_valve'],
+  // v145 — 스팀트랩 · MOV 밸브
+  ['스팀트랩', 'steam_trap'], ['스팀트램', 'steam_trap'], ['스팀트랩밸브', 'steam_trap'],
+  ['steamtrap', 'steam_trap'], ['steam_trap', 'steam_trap'], ['트랩', 'steam_trap'],
+  ['mov밸브', 'mov'], ['mov벨브', 'mov'], ['mov', 'mov'],
+  ['전동밸브', 'mov'], ['전동벨브', 'mov'], ['모터밸브', 'mov'], ['다이어프램밸브', 'mov'],
+  ['다이아프램밸브', 'mov'], ['컨트롤밸브', 'mov'], ['제어밸브', 'mov'],
   ['벨로우즈신축관', 'bellows'], ['벨로우즈', 'bellows'], ['신축관', 'bellows'], ['신축이음관', 'bellows'], ['신축이음', 'bellows'],
   ['플렉시블조인트', 'bellows'], ['플렉시블', 'bellows'], ['플렉서블', 'bellows'], ['후렉시블', 'bellows'],
   ['휴렉시블', 'bellows'], ['플랙시블', 'bellows'], ['조인트', 'bellows'], ['bellows', 'bellows'],

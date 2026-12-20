@@ -111,6 +111,7 @@ export const CONN_MODES = {
 export const CONN_TYPES = new Set([
   'valve', 'bfly', 'yvalve', 'ball', 'check', 'bellows', 'elbow', 'elbow45',
   'tee', 'reducer', 'nipple', 'cap', 'union', 'flow', 'flange',
+  'steam_trap', 'mov',
 ]);
 
 export function connOf(item) {
@@ -137,7 +138,7 @@ export const SIZE_REF_BORE = '100A';
 // 관경을 따라 크기가 바뀌는 부속 — 밸브류 + 배관에 인라인으로 물리는 피팅·계기
 export const BORE_SIZED_TYPES = new Set([
   'valve', 'bfly', 'yvalve', 'ball', 'check',        // 밸브
-  'safety_valve',                                    // 안전·감압밸브
+  'safety_valve', 'steam_trap', 'mov',               // 안전·감압밸브 · 스팀트랩 · MOV 밸브 (v145)
   'bellows', 'nipple', 'cap', 'union', 'flange',     // 피팅
   'flow',                                            // 유량계
 ]);
@@ -269,6 +270,103 @@ export function applyNippleSize(spec) {
   return spec;
 }
 
+// ── 스팀트랩(steam_trap) · MOV 밸브(mov) 표준 면간거리 (v145) ──────────────────
+// 2026-12-20 사용자 요청: "배관 중간에 끼워넣기에 니플이나 소켓도 있어야겠다",
+//  "트랩도 추가해줘 많이 사용하니까 사진같은 스타일 트랩을 많이 사용해 플렌지타입 나사타입이 있어",
+//  "mov밸브도 추가 해줘".
+// ① 스팀트랩 — 삼양밸브 YAF-14F/S(레버·볼플로트식, KS 10K RF 플랜지) 공식 치수표의 면간거리 L.
+//    공식 표: 15A 122(170) · 20A 122(170) · 25A 122(200) · 32A 160(210) · 40A 270 · 50A 300mm
+//    — 괄호 안이 KS 10K 플랜지형의 실치수라 그 값을 쓰고, 65A 이상(제품 범위 밖)은 50A(300mm)에서
+//    플랜지 외경 비례로 늘린다. conn(플랜지형/나사·단조형)과 무관하게 같은 면간거리를 쓴다.
+export const STEAM_TRAP_LEN = {
+  '15A': 0.170, '20A': 0.170, '25A': 0.200, '32A': 0.210, '40A': 0.270, '50A': 0.300,
+  '65A': 0.339, '80A': 0.358, '100A': 0.406, '125A': 0.484, '150A': 0.542,
+  '200A': 0.639, '250A': 0.774, '300A': 0.861, '350A': 0.977, '400A': 1.094,
+  '450A': 1.190, '500A': 1.297, '550A': 1.394, '600A': 1.500,
+};
+
+export function steamTrapLen(bore) {
+  const b = BORES[bore] ? bore : SIZE_REF_BORE;
+  if (STEAM_TRAP_LEN[b]) return STEAM_TRAP_LEN[b];
+  return round3(0.300 * (flangeOd(b) / flangeOd('50A')));
+}
+
+// ② MOV 밸브 — KS 10K 플랜지 글로브 밸브(주강·주철) / JIS B2002·ASME B16.10 면간거리 L.
+//    (주강 글로브밸브 표: 50A 203 · 65A 216 · 80A 241 · 100A 292 · 125A 356 · 150A 406 ·
+//     200A 495 · 250A 622 · 300A 698mm · 15~40A는 JIS B2002 글로브 108·117·127·140·165mm)
+export const MOV_LEN = {
+  '15A': 0.108, '20A': 0.117, '25A': 0.127, '32A': 0.140, '40A': 0.165, '50A': 0.203,
+  '65A': 0.216, '80A': 0.241, '100A': 0.292, '125A': 0.356, '150A': 0.406,
+  '200A': 0.495, '250A': 0.622, '300A': 0.698, '350A': 0.787, '400A': 0.914,
+  '450A': 0.978, '500A': 1.016, '550A': 1.150, '600A': 1.295,
+};
+
+export function movLen(bore) {
+  const b = BORES[bore] ? bore : SIZE_REF_BORE;
+  if (MOV_LEN[b]) return MOV_LEN[b];
+  return round3(0.292 * (flangeOd(b) / flangeOd('100A')));
+}
+
+// 구동부 스타일 — diaphragm: 보내준 메인 사진의 파란 다이어프램(공압) 구동기(기본)
+//                      motor: 하단 썸네일의 전동 액추에이터 + 핸드휠
+export const MOV_STYLES = ['diaphragm', 'motor'];
+export const MOV_STYLE_LABELS = {
+  diaphragm: '다이어프램형 (파란 공압 구동기)',
+  motor: '전동(모터)형 (핸드휠 포함)',
+};
+export const MOV_STYLE_DEFAULT = 'diaphragm';
+export const MOV_ACT_DEFAULT = '#1f5fd0';
+export const MOV_ACT_COLORS = [
+  { value: '#1f5fd0', label: '파랑' },
+  { value: '#c0392b', label: '적색' },
+];
+
+export function movStyleOf(spec) {
+  return spec && spec.movStyle === 'motor' ? 'motor' : 'diaphragm';
+}
+
+export function movActColorOf(spec) {
+  const c = String((spec && spec.actColor) || '').toLowerCase();
+  return /^#[0-9a-f]{6}$/.test(c) ? c : MOV_ACT_DEFAULT;
+}
+
+// 스팀트랩 치수 — 플랜지 외경(F) 기준 실물 비율. w는 면간거리 표 그대로,
+// h(둥근 플로트 챔버 꼭대기까지) · d(챔버·덮개 폭)는 F에 비례한다.
+export function steamTrapDims(bore) {
+  const b = BORES[bore] ? bore : SIZE_REF_BORE;
+  const F = flangeOd(b);
+  return { bore: b, w: steamTrapLen(b), h: round3(1.88 * F), d: round3(2.05 * F) };
+}
+
+// 스팀트랩 치수를 정본으로 다시 잡는다 — makeEquipment·applyBoreSize·normalizeState 공통.
+export function applySteamTrapSize(spec) {
+  if (!spec) return spec;
+  const dims = steamTrapDims(spec.bore);
+  spec.bore = dims.bore;
+  spec.w = dims.w;
+  spec.h = dims.h;
+  spec.d = dims.d;
+  return spec;
+}
+
+// MOV 밸브 치수 — w는 글로브밸브 면간거리 표, h(다이어프램 꼭대기까지)·d(구동기 지름)는
+// 플랜지 외경 F에 비례한다(100A 구동기 Ø437mm · 15A Ø198mm).
+export function movDims(bore) {
+  const b = BORES[bore] ? bore : SIZE_REF_BORE;
+  const F = flangeOd(b);
+  return { bore: b, w: movLen(b), h: round3(3.46 * F), d: round3(2.08 * F) };
+}
+
+export function applyMovSize(spec) {
+  if (!spec) return spec;
+  const dims = movDims(spec.bore);
+  spec.bore = dims.bore;
+  spec.w = dims.w;
+  spec.h = dims.h;
+  spec.d = dims.d;
+  return spec;
+}
+
 // 관경 → 크기 배율
 export function boreScale(bore) {
   const r = boreOd(bore) / boreOd(SIZE_REF_BORE);
@@ -298,6 +396,10 @@ export function applyBoreSize(spec) {
   }
   // 니쁠 — 길이는 100mm 고정, 굵기(h·d)만 관경 외경 비례 (v96)
   if (spec.type === 'nipple') return applyNippleSize(spec);
+  // 스팀트랩 — 관경별 면간거리 + 플랜지 비례 챔버 (v145)
+  if (spec.type === 'steam_trap') return applySteamTrapSize(spec);
+  // MOV 밸브 — 관경별 글로브밸브 면간거리 + 구동기 비례 높이 (v145)
+  if (spec.type === 'mov') return applyMovSize(spec);
   // 플렉시블 조인트 — 관경별 표준 면간거리 + KS 10K 플랜지 크기 (v97)
   if (spec.type === 'bellows') return applyFlexibleSize(spec);
   // 캡 — 관경별 외경·표준 길이 E (v99)
@@ -643,6 +745,21 @@ export const EQUIP_TYPES = {
     cat: 'valve', label: '안전·감압밸브', short: 'SV', vertical: true,
     defaults: { w: 0.22, h: 0.52, d: 0.22 }, color: '#b9bfc6',
   },
+  // 스팀트랩 (v145) — 삼양 YAF-14F/S 볼플로트식 스팀트랩(흑철·주철 몸통 + 볼트 덮개 + 둥근 플로트 챔버).
+  //  · 관경별 표준 면간거리(steamTrapLen) · 플랜지형(flange)/나사·단조형(forged) 선택
+  //  · defaults는 100A 기준(w 0.406m · h 0.395m · d 0.431m) — 실제 값은 applySteamTrapSize
+  steam_trap: {
+    cat: 'valve', label: '스팀트랩', short: 'ST',
+    defaults: { w: 0.406, h: 0.395, d: 0.431 }, color: '#2b3036',
+  },
+  // MOV 밸브 (v145) — 파란 다이어프램 구동기 + 스텐 글로브 밸브 바디(DN40 플랜지형 실물 사진 기준).
+  //  · movStyle: 'diaphragm'(파란 다이어프램형·기본) | 'motor'(전동 모터 + 핸드휠)
+  //  · actColor: 구동기 색(기본 파랑 #1f5fd0 · 적색 #c0392b)
+  //  · 관경별 글로브밸브 면간거리(movLen) · conn: 플랜지/나사(단조)
+  mov: {
+    cat: 'valve', label: 'MOV 밸브 (전동·다이어프램)', short: 'MOV',
+    defaults: { w: 0.292, h: 0.727, d: 0.437 }, color: '#c8ced4',
+  },
 
   // ── 피팅 · 서포트 ──
   // 플렉시블 조인트(신축이음관) — v97에서 기본형(타이로드 없음)으로 다시 그린다.
@@ -818,7 +935,7 @@ export function isVerticalCapable(type) {
 // (엘보·티·레듀샤는 두 다리 방향이 곧 자세라 돌릴 손잡이가 없다)
 //  · yvalve(Y자 스트레이너)는 손잡이가 없는 부속이라 뺐다(v69 `31601`) — 불필요한
 //    '핸들 방향' 안내가 뜨지 않는다.
-export const HANDLE_TYPES = new Set(['valve', 'bfly', 'ball', 'check', 'flow']);
+export const HANDLE_TYPES = new Set(['valve', 'bfly', 'ball', 'check', 'flow', 'steam_trap', 'mov']);
 
 // 핸들 방향(도) — 배관(유로)은 그대로 두고 스템·핸드휠·레버·Y자 넷만 관 축 둘레로 돈 각도.
 export function handleRotOf(spec) {
@@ -1169,6 +1286,14 @@ export function makeEquipment(type, opts) {
   if (type === 'bellows') applyFlexibleSize(spec);
   // 캡 — 관경별 외경·표준 전체 길이 E로 다시 잡는다 (v99)
   if (type === 'cap') applyCapSize(spec);
+  // 스팀트랩 — 면간거리 표 + 플랜지 비례 크기 (v145)
+  if (type === 'steam_trap') applySteamTrapSize(spec);
+  // MOV 밸브 — 글로브밸브 면간거리 + 구동기 스타일·색 (v145)
+  if (type === 'mov') {
+    applyMovSize(spec);
+    spec.movStyle = MOV_STYLES.includes(o.movStyle) ? o.movStyle : MOV_STYLE_DEFAULT;
+    spec.actColor = /^#[0-9a-f]{6}$/i.test(String(o.actColor || '')) ? String(o.actColor).toLowerCase() : MOV_ACT_DEFAULT;
+  }
   return spec;
 }
 
@@ -2400,7 +2525,7 @@ export function capPorts(spec) {
 
 // 플랜지로 체결하는 부속 — 배관이 이 접합면에 맞물림 플랜지로 붙는다.
 // (엘보·티·레듀샤는 용접, 장비는 제 노즐 플랜지가 있다)
-export const FLANGE_MATE_TYPES = new Set(['valve', 'bfly', 'yvalve', 'ball', 'check', 'bellows', 'flow']);
+export const FLANGE_MATE_TYPES = new Set(['valve', 'bfly', 'yvalve', 'ball', 'check', 'bellows', 'flow', 'steam_trap', 'mov']);
 
 // 부속의 플랜지 접합면 두 곳 — 손 그리기·잇기가 이 자리에 배관을 붙이고,
 // 그 자리에 90°로 들어가면 엘보가 서고 맞물림 플랜지가 붙는다 (2026-11-25 `31578`).
@@ -3417,6 +3542,13 @@ export function normalizeState(raw) {
       // 캡 — 예전 저장 도면의 고정 크기(0.148×0.11×0.11)도 관경 표준값으로 바로잡는다 (v99).
       // (관경을 모르는 아주 옛 도면은 아래 '붙어 있는 배관 관경' 정리에서 표준값으로 맞춘다)
       if (type === 'cap' && BORES[item.bore]) applyCapSize(item);
+      // 스팀트랩·MOV 밸브 — 면간거리 표·구동기 스타일·색을 그대로 살린다 (v145)
+      if (type === 'steam_trap') applySteamTrapSize(item);
+      if (type === 'mov') {
+        applyMovSize(item);
+        item.movStyle = e.movStyle === 'motor' ? 'motor' : 'diaphragm';
+        item.actColor = /^#[0-9a-f]{6}$/i.test(String(e.actColor || '')) ? String(e.actColor).toLowerCase() : MOV_ACT_DEFAULT;
+      }
       // Y자 스트레이너 방향 반전(v92) — 다시 열어도 Y가지 방향을 유지한다.
       if (type === 'yvalve' && (e.yflip === 1 || e.yflip === true)) item.yflip = 1;
       if (type === 'reducer' || type === 'tee') {

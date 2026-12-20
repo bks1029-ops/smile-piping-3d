@@ -21,19 +21,21 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
-} from './store.js?v=144';
-import { buildScene, setCadDetail } from './builders.js?v=144';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=144';
-import { buildOBJ } from './obj.js?v=144';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=144';
-import { parseCommand, CMD_HELP } from './cmd.js?v=144';
-import { buildDimItems } from './dims.js?v=144';
-import { buildAiImageParts } from './zoom.js?v=144';
-import { TwoD } from './twod.js?v=144';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=144';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=144';
+  MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
+  steamTrapLen, movLen,
+} from './store.js?v=145';
+import { buildScene, setCadDetail } from './builders.js?v=145';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=145';
+import { buildOBJ } from './obj.js?v=145';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=145';
+import { parseCommand, CMD_HELP } from './cmd.js?v=145';
+import { buildDimItems } from './dims.js?v=145';
+import { buildAiImageParts } from './zoom.js?v=145';
+import { TwoD } from './twod.js?v=145';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=145';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=145';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=144';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=145';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -131,7 +133,7 @@ const TANK_NOZ_MERGE = 0.35;            // 같은 벽면의 기존 노즐을 옮
 // 배관을 끊고 그 자리에 앉는 부속(인라인) — 실제 길이(spec.w)만큼 커서가 전진한다.
 const INLINE_TYPES = new Set([
   'valve', 'bfly', 'yvalve', 'ball', 'check', 'bellows', 'tee', 'reducer', 'flange',
-  'nipple', 'elbow45', 'cap', 'union', 'flow',
+  'nipple', 'elbow45', 'cap', 'union', 'flow', 'steam_trap', 'mov',
 ]);
 // v128 — 앞 배관의 도장 색을 그대로 이어받는 부속. 피팅(엘보·티·레듀샤·플랜지·캡·니쁠·유니온…)과
 // 일반 밸브(게이트·볼·체크·안전)는 배관과 같은 라인 색으로 칠해 준다.
@@ -161,6 +163,9 @@ const INSERT_GROUPS = [
       { type: 'check', label: '체크밸브' },
       { type: 'yvalve', label: 'Y스트레이너' },
       { type: 'safety_valve', label: '안전·감압밸브' },
+      // v145 — 스팀트랩(삼양 YAF-14F/S 스타일) · MOV 밸브(다이어프램/전동)
+      { type: 'steam_trap', label: '스팀트랩', hint: '흑철 몸통 + 볼트 덮개 + 둥근 플로트 챔버 — 속성에서 플랜지/나사(단조)를 바꿉니다' },
+      { type: 'mov', label: 'MOV 밸브', hint: '파란 다이어프램 구동기 + 스텐 글로브 바디 — 속성에서 다이어프램/전동(모터)을 바꿉니다' },
     ],
   },
   {
@@ -169,6 +174,9 @@ const INSERT_GROUPS = [
       { type: 'flange', label: '플랜지' },
       { type: 'reducer', label: '레듀샤', hint: '본관에서 한 단계 작은 관경으로 줄입니다' },
       { type: 'bellows', label: '플렉시블 조인트' },
+      // v145 — 사용자 요청: "배관 중간에 끼워넣기에 니플이나 소켓도 있어야겠다"
+      { type: 'nipple', label: '니쁠 (장니플)', hint: '100mm 장니플 — 양나사(기본)/편나사는 속성에서' },
+      { type: 'union', label: '유니온 (소켓)', hint: '육각 조임 너트 3단 소켓 유니온' },
     ],
   },
   {
@@ -3660,7 +3668,7 @@ class App {
   // 연결 명령("벨브에 붙여줘", "오른쪽 배관이랑 이어줘")이 붙을 대상 찾기
   resolveConnect(op, cursor) {
     const wantPipe = op.target === 'pipe';
-    const VALVE_TYPES = new Set(['valve', 'bfly', 'yvalve', 'ball', 'check']);
+    const VALVE_TYPES = new Set(['valve', 'bfly', 'yvalve', 'ball', 'check', 'steam_trap', 'mov']);
     const dirOk = (dx, dy, dz) => {
       if (!op.axis) return true;
       const v = op.axis === 'x' ? dx : op.axis === 'y' ? dy : dz;
@@ -7759,6 +7767,7 @@ class App {
         ${this.rot3Field(spec)}
         ${this.gaugeHeadFields(spec)}
         ${this.nippleThreadFields(spec)}
+        ${this.movFields(spec)}
         ${this.boreFields(spec)}
         ${this.connField(spec)}
         ${this.axisField(spec)}
@@ -9248,6 +9257,21 @@ class App {
         mv(ax, Number(sg) || 1);
       }));
     }
+  }
+
+  // ── MOV 밸브 구동부·색 (v145) ──────────────────────────────────────────────
+  // 다이어프램형(파란 공압 구동기·기본) ↔ 전동(모터)형(핸드휠 포함), 구동기 하우징 색(파랑/적색).
+  movFields(spec) {
+    if (!spec || spec.type !== 'mov') return '';
+    const style = movStyleOf(spec);
+    const col = movActColorOf(spec);
+    const styleOpts = MOV_STYLES.map((k) => `<option value="${k}"${style === k ? ' selected' : ''}>${MOV_STYLE_LABELS[k]}</option>`).join('');
+    const colOpts = MOV_ACT_COLORS.map((c) => `<option value="${c.value}"${c.value === col ? ' selected' : ''}>${c.label}</option>`).join('');
+    return `
+        <div class="prop-section">MOV 구동부</div>
+        <label class="field">구동 방식<select data-f="movStyle">${styleOpts}</select></label>
+        <label class="field">구동기 색<select data-f="actColor">${colOpts}</select></label>
+        <p class="hint">지금 — <b>${MOV_STYLE_LABELS[style]}</b> · 스텐 글로브 밸브 바디 + ${style === 'motor' ? '전동 액추에이터·수동 핸드휠' : '파란 U자 요크·다이어프램 챔버·볼트 링'} · 접합 방식은 아래 <b>연결 방식</b>에서 플랜지/나사(단조)를 고릅니다.</p>`;
   }
 
   // 연결 방식 선택 — 배관은 선택안함(기본)·플랜지·단조 3단계, 부속은 플랜지 ↔ 단조.  // 몸통이 플랜지로 그려지는 부속과 배관에서만 보여 준다 (플랜지 부속 자체는 항상 플랜지).
@@ -16178,7 +16202,7 @@ class App {
       header: '▬', hx: '▭', pump: '◉', vpump: '⊕', tank: '▮', stank: '▯', rtank: '▣', panel: '▤',
       valve: '✳', bfly: '⊗', yvalve: '⊘', ball: '⊙', check: '◑', safety_valve: '⌂',
       bellows: '≡', elbow: '⌐', tee: '┳', reducer: '◁', flange: '◎', support: '⊥', rack: '⌸', gauge: '◐', thermometer: '🌡',
-      nipple: '⬡', elbow45: '◜', cap: '◕', union: '⋈', flow: '⏲',
+      nipple: '⬡', elbow45: '◜', cap: '◕', union: '⋈', flow: '⏲', steam_trap: '♨', mov: 'Ⓜ',
     };
     EQUIP_CATEGORIES.forEach((cat) => {
       const types = typesByCategory(cat.id);
@@ -16421,6 +16445,26 @@ class App {
       if (t.dataset.f) {
         let v = t.type === 'number' ? parseFloat(t.value) : t.value;
         if (t.type === 'number' && !Number.isFinite(v)) return;
+        // MOV 밸브 구동부 스타일·구동기 색 (v145)
+        if (t.dataset.f === 'movStyle') {
+          const next = MOV_STYLES.includes(v) ? v : 'diaphragm';
+          if (movStyleOf(spec) === next) return;
+          this.pushUndo('MOV 구동부');
+          spec.movStyle = next;
+          this.refreshScene();
+          this.renderProps();
+          this.toast(`MOV 구동부 — ${MOV_STYLE_LABELS[next]}`);
+          return;
+        }
+        if (t.dataset.f === 'actColor') {
+          const next = /^#[0-9a-f]{6}$/i.test(String(v)) ? String(v).toLowerCase() : MOV_ACT_DEFAULT;
+          if (movActColorOf(spec) === next) return;
+          this.pushUndo('MOV 구동기 색');
+          spec.actColor = next;
+          this.refreshScene();
+          this.renderProps();
+          return;
+        }
         if (t.dataset.f === 'name') v = String(v);
         // 엘보 회전값을 직접 바꾸면 자동 방향(inDir/outDir)을 풀고 도면 축 기준으로 놓는다.
         if (t.dataset.f === 'rot' && (spec.type === 'elbow' || spec.type === 'elbow45')) {

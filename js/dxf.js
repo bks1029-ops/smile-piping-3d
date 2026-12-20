@@ -9,7 +9,7 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody,
-} from './store.js?v=144';
+} from './store.js?v=145';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -35,7 +35,7 @@ const PAPER_LAYER_COLOR = {
 };
 
 // 종류별 묶음 — 2D 심볼·P&ID 배치를 정할 때 쓴다.
-const VALVE_FAM = new Set(['valve', 'bfly', 'ball', 'check', 'yvalve', 'safety_valve']);
+const VALVE_FAM = new Set(['valve', 'bfly', 'ball', 'check', 'yvalve', 'safety_valve', 'steam_trap', 'mov']);
 const INLINE_FAM = new Set(['bellows', 'flange', 'nipple', 'union', 'cap', 'reducer', 'tee', 'elbow', 'elbow45']);
 const INSTR_FAM = new Set(['gauge', 'thermometer', 'flow']);
 const BODY_FAM = new Set(['header', 'hx', 'tank', 'stank', 'rtank', 'pump', 'vpump', 'mpump', 'panel', 'support', 'rack']);
@@ -86,6 +86,7 @@ const EQUIP_TAG_RE = /^([A-Za-z]{1,6}[-_ ]?\d{1,4}[A-Za-z]?)(?![0-9])/;
 const TYPE_TAG = {
   header: 'HDR', hx: 'E', pump: 'P', vpump: 'P', mpump: 'P', tank: 'T', stank: 'TK', rtank: 'T',
   panel: 'MCC', valve: 'GV', bfly: 'BF', ball: 'BV', check: 'CV', yvalve: 'YV', safety_valve: 'PSV',
+  steam_trap: 'ST', mov: 'MOV',
   bellows: 'FJ', reducer: 'RD', tee: 'TE', flange: 'FL', elbow: 'EL', elbow45: 'E45', nipple: 'NI',
   cap: 'CAP', union: 'UN', flow: 'FI', gauge: 'PI', thermometer: 'TI', support: 'SUP', rack: 'RK',
 };
@@ -1915,6 +1916,16 @@ function drawSectionFitting(sh, e, c, rr, sel, opt) {
     for (let i = 0; i <= 5; i += 1) zig.push([c[0] + (i % 2 ? 1 : -1) * r * 0.42, top - r * 0.3 - i * r * 0.3]);
     sh.p(lay, zig, { sel, thin: true });
     L([c[0], top - r * 0.3 - 5 * r * 0.3], [c[0], top - r * 2.1], { thin: true });
+  } else if (t === 'steam_trap') {
+    // 스팀트랩 — 위로 목 + 둥근 플로트 챔버(공), 덮개 볼트 판 두 줄
+    L([c[0], c[1] - r], [c[0], c[1] - r * 1.5], { thin: true });
+    sh.c(lay, [c[0], c[1] - r * 2.15], r * 0.72, { sel, thin: true });
+    L([c[0] - r * 0.95, c[1] - r * 0.55], [c[0] + r * 0.95, c[1] - r * 0.55], { thin: true });
+  } else if (t === 'mov') {
+    // MOV 밸브 — 긴 스템 + 위 다이어프램 구동기(둥근 돔 + 테두리 볼트 판)
+    L([c[0], c[1] - r], [c[0], c[1] - r * 2.0], { thin: true });
+    sh.c(lay, [c[0], c[1] - r * 2.75], r * 1.05, { sel, thin: true });
+    L([c[0] - r * 1.05, c[1] - r * 2.15], [c[0] + r * 1.05, c[1] - r * 2.15], { thin: true });
   } else if (t === 'flange' || t === 'nipple' || t === 'union') {
     // 플랜지·니쁠·유니온 — 판 바깥 링을 조금 큰 원으로(배관 외경 원보다 플랜지 외경이 크다)
     sh.c(lay, c, r * 1.16, { sel, thin: true });
@@ -2309,6 +2320,17 @@ function planFitting(sh, occ, e, sel, view, segs2d, opt) {
           sh.l(lay, [q[0] + ax[0] * W * 0.35, q[1] + ax[1] * W * 0.35],
             [q[0] - ax[0] * W * 0.35, q[1] - ax[1] * W * 0.35], { thin: true, sel });
         }
+      }
+      // v145 — 스팀트랩: 보우타이 + 위쪽 둥근 플로트 챔버 · MOV: 보우타이 + 긴 스템 + 넓은 구동기 원
+      if (t === 'steam_trap') {
+        sh.l(lay, at(0, 0), at(0, W * 1.5), { sel });
+        sh.c(lay, at(0, W * 2.25), W * 0.72, { sel });
+        sh.l(lay, at(-W * 0.95, W * 0.55), at(W * 0.95, W * 0.55), { thin: true, sel });
+      }
+      if (t === 'mov') {
+        sh.l(lay, at(0, 0), at(0, W * 1.8), { sel });
+        sh.c(lay, at(0, W * 2.65), W * 1.05, { sel });
+        sh.l(lay, at(-W * 1.05, W * 1.95), at(W * 1.05, W * 1.95), { thin: true, sel });
       }
     }
   } else if (t === 'reducer') {
@@ -3370,6 +3392,29 @@ function pidFittingStd(sh, e, sel, view, segs2d, pipeEnds, secOff) {
           [q[0] - A[0] * W * 0.38, q[1] - A[1] * W * 0.38], { thin: true });
       }
     }
+    return;
+  }
+
+  // ── 스팀트랩 — 보우타이 + 위쪽 둥근 플로트 챔버(공) (v145) ──────────────
+  if (t === 'steam_trap') {
+    bridge(L);
+    fitP([at(-L, -W), at(-L, W), at(0, 0)]);
+    fitP([at(L, -W), at(L, W), at(0, 0)]);
+    fitL(at(0, 0), at(0, W * 1.45));
+    sh.c(LAYERS.FITTING, at(0, W * 2.15), W * 0.68, { sel });
+    return;
+  }
+
+  // ── MOV 밸브 — 보우타이 + 긴 스템 + 다이어프램 구동기(원 + 테두리 판) (v145) ──
+  if (t === 'mov') {
+    bridge(L);
+    fitP([at(-L, -W), at(-L, W), at(0, 0)]);
+    fitP([at(L, -W), at(L, W), at(0, 0)]);
+    fitL(at(0, 0), at(0, W * 1.70));
+    sh.c(LAYERS.FITTING, at(0, W * 2.55), W * 1.0, { sel });
+    fitL(at(-W * 1.0, W * 1.55), at(W * 1.0, W * 1.55));
+    // 다이어프램 상·하 셸 구분 아치
+    sh.a(LAYERS.FITTING, at(0, W * 2.55), W * 0.55, 180, 360, { thin: true, sel });
     return;
   }
 

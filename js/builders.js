@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf } from './store.js?v=144';
+import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf, movStyleOf, movActColorOf } from './store.js?v=145';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -1425,6 +1425,229 @@ function buildCheck(spec) {
   return g;
 }
 
+// ── 스팀트랩 (v145) — 삼양 YAF-14F/S 볼플로트식 실물 형상 ──────────────────────
+// 사용자 제안 사진(2026-12-20, 삼양 YAF-14F 플랜지 후렌지타입 15A) 그대로:
+//  · 진한 흑철/주철(GCD450) 원통 몸통이 배관 축(X)을 따라 앉고 양 끝은 KS 10K 플랜지
+//    (또는 나사·단조 소켓 보스)
+//  · 몸통 위에는 둥근 모서리의 **볼트 체결 덮개**(아래 판 + 가스켓 홈 + 윗 뚜껑 + 육각 볼트 6개)
+//  · 덮개 뒤쪽(-Z) 위로 **큰 둥근 플로트 챔버**(주물 공 모양)가 목으로 이어져 솟는다
+//  · 몸통 앞면(+Z)에 작은 파란 명판
+//  · 치수는 전부 플랜지 외경 F = flangeOd(bore) 배수 — 15A~600A 모두 실물 비율 유지.
+//  · 양 끝 접합면은 정확히 ±w/2 (플랜지 판 바깥면 / 단조 보스 끝면).
+function buildSteamTrap(spec) {
+  const g = new THREE.Group();
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const od = boreOd(bore);
+  const F = flangeOd(bore);
+  const Rf = F / 2;
+  const T = flangeTh(bore);
+  const w = Math.max(0.05, Number(spec.w) || 0.406);
+  const half = w / 2;
+  const forged = isForged(spec);
+  const bodyMat = fittingMat(spec, 0.55, 0.62);
+  const darkMat = MAT(shade(spec.color || '#2b3036', 0.72), 0.62, 0.5);
+  const steel = MAT('#9aa3ab', 0.35, 0.85);
+  const boltMat = MAT('#3a4048', 0.45, 0.85);
+  const gasket = MAT('#20252b', 0.85, 0.15);
+  const nameMat = MAT('#1d4f9c', 0.45, 0.35);
+  const RX = Math.PI / 2;                    // 원통 축을 X로 눕힌다
+  const rb = 0.30 * F;                       // 몸통 반지름 (배관보다 살짝 굵은 주물)
+
+  // ① 양 끝 접합 — KS 10K 플랜지 판(바깥면 = ±half) 또는 나사·단조 소켓 보스
+  [-1, 1].forEach((sx) => {
+    if (forged) {
+      forgedBoss(g, sx, half, rb * 0.82, bodyMat, darkMat);
+      return;
+    }
+    flangeMesh(g, new THREE.Vector3(sx * (half - T / 2), 0, 0), new THREE.Vector3(sx, 0, 0),
+      Rf, (od / 2) * 1.03, T, bodyMat, bore);
+  });
+  // ② 몸통 — 가운데 원통 + 양쪽 가는 목(플랜지 안쪽 면까지) + 목 경계선
+  const nL = Math.max(0.012, Math.min(0.34 * F, half - T - rb * 1.1));
+  const bEnd = Math.max(rb * 0.9, half - T - nL);
+  add(g, cyl(rb, bEnd * 2, 28), bodyMat, 0, 0, 0, 0, 0, RX);
+  [-1, 1].forEach((sx) => {
+    add(g, cyl(rb * 0.72, nL + 0.006, 24), bodyMat, sx * (bEnd + nL / 2 - 0.003), 0, 0, 0, 0, RX);
+    add(g, cyl(rb * 0.76, Math.max(0.004, 0.035 * F), 24), darkMat, sx * (bEnd + Math.min(0.035 * F, nL * 0.5)), 0, 0, 0, 0, RX);
+  });
+
+  // ③ 볼트 체결 덮개 — 받침 목 → 아래 판 → 가스켓 홈 → 윗 뚜껑 → 육각 볼트 6개
+  const y0 = rb * 0.82;
+  const neckH = 0.34 * F;
+  add(g, cyl(rb * 0.80, neckH + rb * 0.2, 24), bodyMat, 0, y0 + neckH / 2, 0);
+  const yPlate = y0 + neckH;                 // 아래 판 밑면
+  const cw = Math.min(bEnd * 1.55, 1.18 * F);   // 덮개 X 길이
+  const cd = 1.42 * F;                          // 덮개 Z 폭
+  const ct = 0.16 * F;                          // 판 두께
+  add(g, box(cw, ct, cd), bodyMat, 0, yPlate + ct / 2, 0);
+  add(g, box(cw * 0.90, 0.035 * F, cd * 0.90), gasket, 0, yPlate + ct + 0.012 * F, 0);   // 가스켓 홈
+  add(g, box(cw * 0.94, ct * 0.72, cd * 0.94), bodyMat, 0, yPlate + ct + 0.024 * F + ct * 0.36, 0);
+  const yLidTop = yPlate + ct + 0.024 * F + ct * 0.72;
+  const boltR = 0.060 * F;
+  const boltH = 0.16 * F;
+  const boltSpots = [
+    [-0.38 * cw, -0.36 * cd], [0.38 * cw, -0.36 * cd],
+    [-0.38 * cw, 0.36 * cd], [0.38 * cw, 0.36 * cd],
+    [0, -0.46 * cd], [0, 0.46 * cd],
+  ];
+  boltSpots.forEach(([bx, bz]) => {
+    add(g, cyl(boltR * 1.45, boltH * 0.30, 18), bodyMat, bx, yLidTop + boltH * 0.15, bz);      // 볼트 자리 보스
+    add(g, cyl(boltR * 1.35, boltH * 0.12, 18), steel, bx, yLidTop + boltH * 0.33, bz);      // 와셔
+    add(g, cyl(boltR, boltH * 0.72, 6), boltMat, bx, yLidTop + boltH * 0.72, bz);             // 육각 볼트 머리
+  });
+
+  // ④ 둥근 플로트 챔버 — 덮개 뒤쪽(-Z) 위로 솟은 큰 주물 공 + 목 + 이음선
+  const ballR = 0.66 * F;
+  const ballC = new THREE.Vector3(-0.06 * F, rb + 0.55 * F, -1.02 * F);
+  const ball = add(g, sphere(ballR, 28), bodyMat, ballC.x, ballC.y, ballC.z);
+  ball.scale.set(1.14, 1.04, 1.0);
+  add(g, cyl(0.40 * F, 0.72 * F, 24), bodyMat, 0, rb + 0.24 * F, -0.56 * F, RX, 0, 0);      // 몸통 ↔ 챔버 목 (Z축)
+  const seam = add(g, torus(ballR * 1.005, 0.022 * F), darkMat, ballC.x, ballC.y, ballC.z);
+  seam.scale.set(1.14, 1.04, 1.0);
+  add(g, cyl(0.10 * F, 0.08 * F, 12), darkMat, ballC.x, ballC.y + ballR * 1.04 - 0.01 * F, ballC.z);  // 꼭대기 플러그
+
+  // ⑤ 명판 — 몸통 앞면(+Z)의 작은 파란 명판
+  add(g, box(0.40 * F, 0.20 * F, 0.02 * F), nameMat, 0.20 * F, 0.02 * F, rb * 0.98);
+  add(g, box(0.30 * F, 0.11 * F, 0.012 * F), MAT('#c9d3de', 0.4, 0.45), 0.20 * F, 0.02 * F, rb * 0.98 + 0.011 * F);
+
+  g.userData.steamTrap = {
+    bore, w, conn: forged ? 'forged' : 'flange', flangeOd: F, bolts: boltSpots.length,
+    chamber: 'ball', nameplate: true, metres: true,
+  };
+  return g;
+}
+
+// ── MOV 밸브 (v145) — 파란 다이어프램 구동기 + 스텐 글로브 밸브 바디 ─────────────
+// 보내준 메인 사진(DN40 플랜지형 컨트롤밸브) 그대로:
+//  · 아래쪽 은회색 스텐 글로브 밸브 바디 — 둥글게 부푼 보울 + 양쪽 숄더 + KS 10K 플랜지
+//  · 상단 볼트 체결 본넷 플랜지(가스켓 홈 + 육각 볼트 6개) + 검은 명판
+//  · 파란 U자 요크 프레임 기둥 2개 · 가운데 은색 스템과 육각 커플링
+//  · 맨 위 파란 다이어프램 구동기 — 아래 셸 + 테두리 플랜지 + 테두리 볼트·너트 링(10) + 위 돔 셸
+//  · movStyle: 'diaphragm'(기본) / 'motor' — 전동 액추에이터 + 옆면 수동 핸드휠 + 상단 표시기
+//  · actColor: 구동기 하우징 색(기본 파랑 #1f5fd0 · 적색 #c0392b)
+//  · 양 끝 접합면은 정확히 ±w/2 (플랜지 판 바깥면 / 단조 보스 끝면).
+function buildMovValve(spec) {
+  const g = new THREE.Group();
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const od = boreOd(bore);
+  const F = flangeOd(bore);
+  const Rf = F / 2;
+  const T = flangeTh(bore);
+  const w = Math.max(0.05, Number(spec.w) || 0.292);
+  const half = w / 2;
+  const forged = isForged(spec);
+  const style = movStyleOf(spec);
+  const actColor = movActColorOf(spec);
+  const bodyMat = fittingMat(spec, 0.32, 0.86);
+  const steel = MAT('#aab2ba', 0.28, 0.92);
+  const dark = MAT('#2c3238', 0.6, 0.5);
+  const blue = MAT(actColor, 0.42, 0.42);
+  const blueDark = MAT(shade(actColor, 0.72), 0.5, 0.4);
+  const gasket = MAT('#20252b', 0.85, 0.15);
+  const plateMat = MAT('#22272d', 0.55, 0.45);
+  const RX = Math.PI / 2;
+
+  // ① 양 끝 접합 — 플랜지(바깥면 ±half) 또는 나사·단조 소켓 보스
+  [-1, 1].forEach((sx) => {
+    if (forged) {
+      forgedBoss(g, sx, half, 0.30 * F, bodyMat, dark);
+      return;
+    }
+    flangeMesh(g, new THREE.Vector3(sx * (half - T / 2), 0, 0), new THREE.Vector3(sx, 0, 0),
+      Rf, (od / 2) * 1.03, T, bodyMat, bore);
+  });
+  // ② 스텐 글로브 밸브 바디 — 좌우 숄더 + 둥글게 부푼 보울 + 본넷 목
+  [-1, 1].forEach((sx) => {
+    add(g, cyl(0.295 * F, Math.max(0.02, half - T), 28), bodyMat, sx * ((half - T) / 2), 0, 0, 0, 0, RX);
+  });
+  const bowl = add(g, sphere(0.46 * F, 28), bodyMat, 0, -0.04 * F, 0);
+  bowl.scale.set(1.06, 1.0, 0.95);
+  add(g, cyl(0.30 * F, 0.44 * F, 26), bodyMat, 0, 0.28 * F, 0);
+
+  // ③ 본넷 플랜지 쌍 + 가스켓 홈 + 육각 볼트 6개 + 명판
+  const yB1 = 0.52 * F;
+  const bt = 0.085 * F;
+  add(g, cyl(0.46 * F, bt, 30), bodyMat, 0, yB1, 0);
+  add(g, cyl(0.47 * F, 0.018 * F, 30), gasket, 0, yB1 + bt * 0.62, 0);
+  const yB2 = yB1 + bt + 0.02 * F;
+  add(g, cyl(0.45 * F, bt, 30), bodyMat, 0, yB2, 0);
+  const yBonTop = yB2 + bt / 2;
+  const bn = 6;
+  for (let i = 0; i < bn; i += 1) {
+    const a = (Math.PI * 2 * i) / bn + Math.PI / 6;
+    const bx = Math.cos(a) * 0.36 * F;
+    const bz = Math.sin(a) * 0.36 * F;
+    add(g, cyl(0.052 * F, 0.16 * F, 6), steel, bx, yB2 + 0.02 * F, bz);
+    add(g, cyl(0.062 * F, 0.05 * F, 6), dark, bx, yB2 + bt / 2 + 0.035 * F, bz);
+  }
+  add(g, box(0.42 * F, 0.15 * F, 0.02 * F), plateMat, 0, yB2, 0.44 * F);
+  add(g, box(0.30 * F, 0.045 * F, 0.01 * F), MAT('#b9c2cc', 0.4, 0.6), 0, yB2, 0.452 * F);
+
+  // ④ 요크(U자 프레임) · 스템 · 커플링
+  const yokeH = style === 'motor' ? 0.62 * F : 1.12 * F;
+  const yAct0 = yBonTop + yokeH;
+  const postX = 0.30 * F;
+  [-1, 1].forEach((sx) => add(g, box(0.115 * F, yokeH, 0.22 * F), blue, sx * postX, yBonTop + yokeH / 2, 0));
+  add(g, box(0.76 * F, 0.12 * F, 0.25 * F), blue, 0, yBonTop + 0.06 * F, 0);
+  add(g, box(0.76 * F, 0.10 * F, 0.25 * F), blue, 0, yAct0 - 0.05 * F, 0);
+  [-1, 1].forEach((sx) => add(g, box(0.06 * F, yokeH * 0.36, 0.235 * F), blueDark, sx * postX, yBonTop + yokeH * 0.52, 0));
+  add(g, cyl(0.052 * F, yokeH + 0.10 * F, 16), steel, 0, yBonTop + yokeH / 2, 0);
+  const yCoup = yBonTop + yokeH * 0.52;
+  add(g, cyl(0.115 * F, 0.23 * F, 6), steel, 0, yCoup, 0);
+  add(g, cyl(0.118 * F, 0.035 * F, 20), dark, 0, yCoup - 0.085 * F, 0);
+  add(g, cyl(0.118 * F, 0.035 * F, 20), dark, 0, yCoup + 0.085 * F, 0);
+  add(g, cyl(0.085 * F, 0.10 * F, 18), steel, 0, yAct0 - 0.05 * F, 0);
+
+  let rimBolts = 0;
+  if (style === 'motor') {
+    // ⑤ 전동(모터)형 — 기어박스 + 모터 원통 + 단자함 + 수동 핸드휠 + 상단 표시기
+    add(g, box(0.98 * F, 0.42 * F, 0.80 * F), blue, 0, yAct0 + 0.21 * F, 0);
+    add(g, box(1.04 * F, 0.06 * F, 0.86 * F), blueDark, 0, yAct0 + 0.45 * F, 0);
+    add(g, cyl(0.32 * F, 0.66 * F, 24), blue, 0.82 * F, yAct0 + 0.23 * F, 0, 0, 0, RX);
+    [0.56, 0.74, 0.92, 1.08].forEach((x) => add(g, cyl(0.345 * F, 0.035 * F, 24), blueDark, x * F, yAct0 + 0.23 * F, 0, 0, 0, RX));
+    add(g, cyl(0.20 * F, 0.08 * F, 18), blueDark, 1.18 * F, yAct0 + 0.23 * F, 0, 0, 0, RX);
+    add(g, box(0.34 * F, 0.24 * F, 0.36 * F), blueDark, -0.18 * F, yAct0 + 0.60 * F, 0);
+    // 수동 핸드휠 — 기어박스 앞면(+Z)에 축을 Z로 세워 단다(앞에서 보면 동그란 핸드휠이 보인다)
+    const hwZ = 0.62 * F;
+    const hwY = yAct0 + 0.21 * F;
+    add(g, cyl(0.055 * F, 0.26 * F, 12), steel, 0, hwY, 0.50 * F, RX, 0, 0);
+    add(g, torus(0.40 * F, 0.048 * F), dark, 0, hwY, hwZ);
+    [0, 60, 120].forEach((deg) => add(g, box(0.78 * F, 0.045 * F, 0.035 * F), dark, 0, hwY, hwZ, 0, 0, (deg * Math.PI) / 180));
+    add(g, cyl(0.085 * F, 0.09 * F, 16), dark, 0, hwY, hwZ, RX, 0, 0);
+    add(g, cyl(0.105 * F, 0.10 * F, 18), steel, -0.18 * F, yAct0 + 0.77 * F, 0);
+    add(g, cyl2(0.08 * F, 0.10 * F, 0.07 * F, 18), MAT('#d23b2f', 0.4, 0.25), -0.18 * F, yAct0 + 0.855 * F, 0);
+  } else {
+    // ⑤ 다이어프램형(기본) — 파란 원형 챔버: 아래 셸 → 테두리 플랜지 + 볼트 링 → 위 돔 셸
+    const caseR = 0.97 * F;
+    add(g, cyl(caseR, 0.20 * F, 36), blue, 0, yAct0 + 0.10 * F, 0);
+    add(g, cyl2(caseR * 0.80, caseR * 1.0, 0.12 * F, 36), blue, 0, yAct0 + 0.26 * F, 0);
+    const rimY = yAct0 + 0.22 * F;
+    add(g, cyl(1.035 * F, 0.065 * F, 40), blue, 0, rimY, 0);
+    add(g, cyl(1.045 * F, 0.022 * F, 40), gasket, 0, rimY + 0.045 * F, 0);
+    add(g, cyl(1.035 * F, 0.065 * F, 40), blue, 0, rimY + 0.088 * F, 0);
+    rimBolts = 10;
+    for (let i = 0; i < rimBolts; i += 1) {
+      const a = (Math.PI * 2 * i) / rimBolts + Math.PI / 10;
+      const bx = Math.cos(a) * 0.90 * F;
+      const bz = Math.sin(a) * 0.90 * F;
+      add(g, cyl(0.060 * F, 0.24 * F, 6), steel, bx, rimY + 0.05 * F, bz);
+      add(g, cyl(0.076 * F, 0.045 * F, 6), dark, bx, rimY + 0.175 * F, bz);
+      add(g, cyl(0.070 * F, 0.035 * F, 12), steel, bx, rimY - 0.075 * F, bz);
+    }
+    add(g, cyl(caseR, 0.10 * F, 36), blue, 0, rimY + 0.17 * F, 0);
+    add(g, cyl2(caseR * 0.82, caseR, 0.24 * F, 36), blue, 0, rimY + 0.34 * F, 0);
+    const dome = add(g, sphere(caseR * 0.82, 32), blue, 0, rimY + 0.46 * F, 0);
+    dome.scale.set(1, 0.50, 1);
+    add(g, cyl(0.12 * F, 0.07 * F, 16), blueDark, 0, rimY + 0.46 * F + caseR * 0.82 * 0.50, 0);
+  }
+
+  g.userData.mov = {
+    bore, w, conn: forged ? 'forged' : 'flange', movStyle: style, actColor,
+    yoke: true, bonnetBolts: bn, rimBolts, metres: true,
+  };
+  return g;
+}
+
 // ── 안전·감압밸브 (하부 입구 → 둥근 보울 + 측면 토출 → 본넷 → 스프링 커버 → 캡) ──
 // 사용자 제보(2026-12-01 `32739`): "바닥에 얇은 플랜지 원판 3개가 겹쳐 뜬 것처럼 보인다".
 // 실물 사진 그대로 다시 그린다 — 치수는 store.js safetyDims() 한 곳에서 정하고
@@ -2488,6 +2711,7 @@ function buildNozzles(spec) {
 export const PAINT_FITTING_TYPES = new Set([
   'elbow', 'elbow45', 'tee', 'reducer', 'nipple', 'cap', 'union', 'flange', 'flow',
   'valve', 'bfly', 'yvalve', 'ball', 'check', 'safety_valve', 'bellows',
+  'steam_trap', 'mov',
 ]);
 
 export function buildEquipment(spec) {
@@ -2548,6 +2772,8 @@ const EQUIP_BUILDERS = {
   yvalve: buildYValve,
   ball: buildBall,
   check: buildCheck,
+  steam_trap: buildSteamTrap,
+  mov: buildMovValve,
   safety_valve: buildSafetyValve,
   bellows: buildBellows,
   elbow: buildElbow,
