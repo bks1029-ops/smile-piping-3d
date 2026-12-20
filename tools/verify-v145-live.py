@@ -134,13 +134,18 @@ def main():
         check('라이브 유니온(소켓) 끼워넣기 — 206mm · 접합면 틈 0.000m', r.get('ok') and abs(s['eq']['w'] - 0.206) < 0.0006 and s['gap'] < 0.0006,
               f"w={s['eq']['w']} gap={s['gap']:.5f}")
 
-        # ④ 2D·BOM
+        # ④ 끼워넣기 체인(니쁠·유니온·스팀트랩·MOV) → 2D 평면 부속 기호 · BOM 4종
+        pg.evaluate("""() => { const a = window.__app; window.__live.reset(7);
+            [['nipple', 'trim'], ['union', 'push'], ['steam_trap', 'trim'], ['mov', 'push']].forEach(([t, m]) => {
+              const r = a.state.pipes[a.state.pipes.length - 1]; a.select('pipe', r.id); a.insertIntoPipe(t, null, m); }); }""")
+        pg.wait_for_timeout(300)
         two = pg.evaluate("""() => { const a = window.__app; const bom = a.buildBom(); const names = bom.parts.map((p) => p.name);
             a.setMode('plan', true); a.toast('', { timeout: 1 }); a.twoD.setView('top'); a.twoD.draw(); const t = a.twoD;
             const prims = t.sheet ? t.sheet.prims : []; a.setMode('3d', true); a.toast('', { timeout: 1 });
-            return { names, n: prims.length, fit: prims.filter((p) => p.layer === 'FITTING').length }; }""")
-        check('라이브 2D 평면 부속 기호 · BOM(유니온 행)', two['n'] > 20 and two['fit'] >= 4 and any('유니온' in x for x in two['names']),
-              f"prims={two['n']} fitting={two['fit']} parts={two['names']}")
+            return { eq: a.state.equipment.length, names, n: prims.length, fit: prims.filter((p) => p.layer === 'FITTING').length }; }""")
+        check('라이브 끼워넣기 체인 4종 → 2D 평면 부속 기호 · BOM(니쁠·유니온·스팀트랩·MOV)',
+              two['eq'] == 4 and two['n'] > 30 and two['fit'] >= 10 and all(any(k in x for x in two['names']) for k in ('니쁠', '유니온', '스팀트랩', 'MOV 밸브')),
+              f"eq={two['eq']} prims={two['n']} fitting={two['fit']} parts={two['names']}")
 
         # ⑤ 예시 도면 회귀
         pg.evaluate("() => window.__app.loadExample()")

@@ -21,6 +21,9 @@
 - **검증 — `tools/verify-v145.py` 55/55 PASS** (파일 19 + 실브라우저 36 · 900×700 DPR 2) — 끼워넣기 칩 4종 · trim/push 접합면 틈 0.000m · 스팀트랩 플랜지/단조(보스 2·플랜지 0·외곽 ±203mm) · MOV 다이어프램/전동·적색(#c0392b)·단조 · 관경별 표준 치수 · 2D/P&ID 기호(원·아치)·DXF·BOM · 저장 복원 · 콘솔 에러 0.
 - **스크린샷**: `preview-v145-steam-trap-flange.png` · `preview-v145-steam-trap-forged.png` · `preview-v145-mov-diaphragm.png` · `preview-v145-mov-motor.png` · `preview-v145-insert-3d.png` · `preview-v145-insert-close-trap.png` · `preview-v145-insert-close-mov.png` · `preview-v145-insert-2d.png` · `preview-v145-insert-pid.png`
 - **APK/AAB**: `downloads/easypipe-v1.0.56.apk` 9,713,479 B · MD5 `5917a11156027a26bdd3d0f5b8d0be8d` · `easypipe-v1.0.56.aab` 7,130,024 B · versionCode 58 · versionName 1.0.56 · 서명 SHA-256 `89:51:9B:CA:…:0F:86` 유지 · Play Console 제출 안 함(지원 티켓 `2-4942000042708` 회신 대기).
+- **라이브 검증 (2026-12-20)** — GitHub Pages built(`6c41dd9`) · 라이브 index `?v=145` 2곳(`?v=144` 0) · `#appVer` v145(`웹 v145 · 앱 v1.0.56`) · 라이브 main.js `?v=145` 12곳·끼워넣기 4종, store.js `STEAM_TRAP_LEN`·`MOV_LEN`·`movStyleOf`, builders.js `buildSteamTrap`·`buildMovValve`, dxf.js `steam_trap: 'ST', mov: 'MOV'` · **`tools/verify-v145-live.py` 17/17 PASS** (라이브 끼워넣기 칩 4종 · 스팀트랩 100A trim 406mm 틈 0.000m → 단조 전환 · MOV 100A push 292mm 다이어프램 → 전동·적색 전환 · 니쁠 100mm · 유니온 206mm · 체인 4종 2D/BOM · 예시 도면 회귀 · 콘솔 0) · `tools/verify-download.py` 114/114 PASS · `version.json` 1.0.56/58/v145 · `download.html` v1.0.56(9.7MB) · APK/AAB 라이브 HTTP 200(9,713,479 B / 7,130,024 B) · GitHub Release `v1.0.56` (APK 9,713,479 B · AAB 7,130,024 B · 다운로드 URL HTTP 200)
+- **회귀**: `tools/verify-v144.py` 33/42 PASS — FAIL 9건은 모두 버전 문자열 항목(`?v=144`·1.0.55·57), 기능 항목 전부 PASS
+- **커밋**: `6c41dd9` (기능·버전·APK/AAB·프리뷰·검증 스크립트) → 라이브 검증 docs 커밋 · 태그 `v1.0.56`
 
 ## 완료 — v144 (2026-12-20) · v1.0.55 — **📐 2D·P&ID 치수 줌 연동 · 겹침 정리**
 
