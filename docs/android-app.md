@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `62` · versionName `1.0.60`** (2026-12-21 · 엘보 자동조준 제거 · 🎯 이쪽 보게 돌리기(엘보) · 직선 🔗 연결 1순위 — 엘보의 예전 `🎯 자동 조준 — 상대 배관 끝 찍기`를 빼고, 엘보(elbow·elbow45)도 `🎯 이쪽 보게 돌리기`로 입구 배관 축 둘레에서 출구만 돌려 대상을 바라보게 하며(꺾임 각도 그대로 · 입구 접합면 0.000m), 방향을 맞춘 뒤 `🔗 연결`하면 높이차(경사)가 있어도 꺾임 없이 `[A, B]` 직선 1개(0엘보)로 1순위 연결) |
+| 최신 버전 | **versionCode `63` · versionName `1.0.61`** (2026-12-21 · 내 시점 기준 = 진짜 화면 방향 그리기(대각선 포함) · 임의 각도 회전 엘보 — `내 시점 기준`일 때 카메라의 실제 수평 `fwd`·`right` 벡터를 90° X/Z 축으로 스냅하지 않고 그대로 그려, 등각 시점에서 `50a 오른`이 화면의 진짜 오른쪽(대각선)으로 나간다. 방향 전환 사잇각 `bend`에 맞춰 90°±5°는 90° 엘보, 45°±5°는 45° 엘보, 그 외는 `bend`° 회전 엘보 하나로 0.000m 접합. `도면 축 기준`은 기존 X·Z 90° 고정 유지) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.60.apk` · `downloads/easypipe-v1.0.60.aab` |
+| 결과물 | `downloads/easypipe-v1.0.61.apk` · `downloads/easypipe-v1.0.61.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -157,6 +157,8 @@ cd projects/smile-piping-3d/android-app
 | --- | --- |
 | `../tools/verify-v147.py` | 웹 v147: 외벽 용접 소켓·니쁠·유니온 1:1 — 390×844 실브라우저 · 끼워넣기 목록(union 없음) · 꽂기 모달(위치·분기 관경·방향) · 미절단·외벽 0.0mm·용접 비드 3겹/HAZ 2겹·암나사 7줄 · 소켓 끝에서 25A 배관 이어그리기 · 외벽 니쁠 공전 45°·되돌리기 · 150A 유니온 endR 0.0826 · 2D/P&ID/DXF/BOM · v146 회귀 · 프리뷰 |
 | `../tools/verify-v147-live.py` | 웹 v147 라이브(GitHub Pages) 확인 — #appVer v147 · 끼워넣기 목록(union 없음) · 용접 소켓(y=0.883·미절단·비드 3/HAZ 2·접속구) · 외벽 니쁠(공전 45°·undo) · 유니온 150A endR 0.0826 · 예시 도면 · version.json/download.html/APK/AAB 200 (18항목) |
+| `../tools/verify-v150.py` | 웹 v150: 내 시점 기준 진짜 화면 방향 그리기 — 390×844 실브라우저 · 등각 시점 `50a 오른 500` = 카메라 실제 screenRight(dot ≥ 0.999·0.50m) · `앞 500` = screenFwd + 90° 엘보 1개·양끝 0.0mm · `도면 축 기준` = +X/+Z · 안내 문구 · 영상 34854 재현(45° 엘보 끝 → 90° 엘보 1개·0.0mm) · 방위 20° 임의 각도(≈70°) 회전 엘보·0.0mm · 조이스틱 tapDir/padDraw · v149 엘보 조준·직선 🔗 연결 회귀 · 사각 경로 프리뷰(`preview-v150-screen-dir.png`) · 예시 도면 · 콘솔 0 |
+| `../tools/verify-v150-live.py` | 웹 v150 라이브(GitHub Pages) 확인 — #appVer v150 · ?v=150 · viewVectors/dirToWorldVec/bendDeg 코드 · 등각 `50a 오른 500`→screenRight · `앞 500`→screenFwd+90° 엘보 0.0mm · `도면 축 기준` +X · 예시 도면 · version.json/download.html/APK/AAB 200 |
 | `../tools/verify-v149.py` | **25/25 PASS**(브라우저) + 파일 검사 — 웹 v149: 엘보 자동조준 제거 · 🎯 이쪽 보게 돌리기(엘보) · 직선 🔗 연결 1순위. 390×844 실브라우저 · 90° 엘보 속성창에 `data-act="aim"`·'자동 조준' 0 · `🎯 이쪽 보게 돌리기` 노출 · 수직 50A 배관 위 90° 엘보 → 대각선 티 분기(30cm 아래) 톡 → 꺾임 90° 그대로 · 입구 접합면 0.000m · 출구 수평 투영 내적 ≥ 0.999 · Undo 1회 복원 · 🔗 연결 1순위 [A, B] 직선(점 2개·엘보 0개·straight, cos 0.9693 완화 조건) → 확정 새 배관 1개·엘보 추가 0·양끝 0.0mm · 45° 엘보(elbow45) 조준 45° 그대로 · 티·외벽 소켓 회귀 · 예시 도면 · 콘솔 0 · `preview-v149-elbow-aim.png` |
 | `../tools/verify-v149-live.py` | **15/15 PASS** 웹 v149 라이브(GitHub Pages) 확인 — #appVer v149 · ?v=149 · turnElbowTo/straight 코드 · 엘보 조준(90° 유지·0.0mm·내적 ≥ 0.999) · 직선 🔗 연결(0엘보 0.0mm) · 티 aim 회귀 · version.json/download.html/APK/AAB 200 |
 | `../tools/verify-v148.py` | **46/46 PASS** 웹 v148: 🎯 이쪽 보게 돌리기·대각선 🔗 연결·➡️ 늘리기 길이 수정·속성창 스크롤 고정 — 390×844 실브라우저 · 대각 30° 티 roll 90(분기→엘보 내적 0.99998)·undo · 외벽 소켓 공전([0,0,1]·0.0826)·undo · 대각 직선 0엘보 연결 0.0mm · 65° 회전 엘보 연결 0.0mm · 200mm+210mm 티 push 성공·trim 거절·undo·1000mm trim 회귀 · propBody 스크롤 후 ←·→ 5회 클릭 Δ0px · v147 소켓·v146 직선 맞춤/가상 연장선·예시 도면 회귀 · 콘솔 0 · 프리뷰 2장 |

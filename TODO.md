@@ -1,3 +1,32 @@
+## 완료 — v150 (2026-12-21) · v1.0.61 — **내 시점 기준 = 진짜 화면 방향 그리기(대각선 포함) · 임의 각도 회전 엘보**
+
+사용자 영상 `34854`(등각 시점 `내 시점 기준`에서 `50a 오른 100` → 화면 오른쪽이 아니라 안쪽 대각선으로 45° 엘보 2개가 꺾임 · 토스트 `45° 엘보 · 45° 엘보 (접합면 밖)`) + 선택 `"진짜 화면 방향 그대로 그리기 (지금 보는 화면의 좌·우·앞·뒤 그대로, 대각선 허용)"`.
+
+- **① 진짜 화면 시점 벡터 (`js/main.js` `viewVectors`·`dirToWorldVec`·`viewBasis`·`dirToWorld`)**
+  - `viewVectors()`: 카메라 `getWorldDirection(f)`의 수평 정규화 `fwd = normalize(f.x, 0, f.z)` · `right = (−f.z, 0, f.x)` — 90° X/Z 축으로 **스냅하지 않는다**.
+  - `dirToWorldVec(axis, sign)`: `dirFrame === 'me'` 이면 `x` → `right`·`z` → `fwd` × sign (대각선 포함 실제 3D 수평 단위벡터) · `y` 는 높이 · `dirFrame === 'plan'` 이면 기존 도면 X·Z 90° 고정.
+  - `viewBasis()`·`dirToWorld()` 는 대표 축(가장 큰 성분)만 돌려주는 호환 함수로 남김 — 상태(`cmdAxis`·`cmdSign`·`rot`) 기억용.
+  - 연결: `padDirV()`·`padAxisPick()`·`padDirAny()`·`horizDiagVec()` · `execOps` 의 `seg`·`diag`·`offset45`·`turn`·`equip`(엘보 `faceV`·`pick`) · `addFittingAtCursor` — 모두 벡터 그대로 사용(스냅된 축 벡터를 만들지 않는다).
+  - `execOps` `seg`: `dirToWorldVec(op.axis, op.sign)` → 정규화 `v` · `axis/sign/rot` 는 지배 성분으로만 기억. `diag`: 내 시점이면 직전 실제 수평 방향(`prevDir`/`dirAtCursor`/`lastDirV`)을 그대로 이어받는다.
+- **② 비직교 방향 전환 엘보 (`cornerJoin`·`equip` 엘보·`addFittingAtCursor`·`repairJoints`)**
+  - `bend = 180° − legs`(방향 전환 사잇각): `90°±5° → elbow`(90°) · `45°±5° → elbow45` · 그 외(5°<bend<175°) → `elbow` + `bend`(`makeEquipment('elbow', { bend })`, 이름 `EL-101 70° 엘보`).
+  - 임의 각도 엘보는 출구 다리 = `next` 그대로 → `face = elbowDims(type, bore, bend).face` 로 배관 시작점을 엘보 출구 접합면에 0.000m 로 맞춘다(45° 엘보 2개로 꼬이지 않음). `repairJoints` 도 `elbowBendOf(e)` 로 face 계산.
+  - 기존 `legs 30~60 → 이을 수 없음` 차단은 임의 각도 엘보가 생겨 없앰(그 각도 bend° 회전 엘보로 잇는다).
+- **③ 안내 문구**: `setDirFrame` 토스트 — `내 시점 기준 — 지금 보는 화면의 좌·우·앞·뒤 그대로(대각선 포함)로 나갑니다.` / `도면 축 기준 — 도면 X·Z 90° 격자에 고정으로 나갑니다.` · `CMD_HELP`(cmd.js) · 사용 방법(main.js) · `#btnFrame` 제목.
+- **검증 `tools/verify-v150.py` 46/46 PASS** (파일 19 + 실브라우저 27):
+  - ① 등각 시점 + 내 시점 `50a 오른 500` → 카메라 실제 screenRight `(0.7184, −0.6957)` 와 일치 dot 1.000000 · 길이 0.5000m (스냅된 basis 는 x:+1).
+  - ② 이어서 `앞 500` → screenFwd dot 1.000000 · 90° 엘보 1개(bend 없음) · 양끝 0.00000m.
+  - ③ `도면 축 기준` 전환 `오른 500` → (+0.5, 0, 0) = +X · `앞 500` → +Z · 90° 엘보 1개.
+  - ④ 안내 문구(토스트·CMD_HELP·버튼 제목).
+  - ⑤ 영상 34854 재현 — 45° 엘보 대각선 출구에서 `50a 오른 500` → 90° 엘보 1개 · 0.5000m · dot 1.000000 · 양끝 0.00000m.
+  - ⑥ 방위 20° 시점 — X축 배관 끝에서 `오른 500` → `EL-101 70° 엘보`(bend 70) 1개 · dot 1.000000 · 양끝 0.00000m.
+  - ⑦ 조이스틱 `tapDir(→)` 두 번(1.00m) · 방향(앞)+`500`(0.50m) → 화면 실제 벡터 · 90° 엘보 1개.
+  - ⑧ v149 회귀 — 엘보 `🎯 이쪽 보게 돌리기`(90° 유지·0.00000m·내적 1.000000·undo +1) · 직선 `🔗 연결` 1순위(점 2개·엘보 0·len=dAB 1.2225m·확정 새 배관 1개·양끝 0.00000m).
+  - ⑨ 프리뷰 사각 경로(오른→앞→왼→뒤 0.8m×4 · 90° 엘보 3 · 모든 접합면 0.00000m) · `preview-v150-screen-dir.png`.
+  - ⑩ 예시 도면 회귀 · 콘솔·페이지 에러 0.
+  - 회귀: `verify-v149.py --browser-only` **25/25 PASS** · `verify-v148.py --browser-only` **26/26 PASS**.
+- **APK/AAB**: `downloads/easypipe-v1.0.61.apk` 9,803,267 B · MD5 `35dd111861144a990a739bd0778db52e` · `easypipe-v1.0.61.aab` 7,154,942 B · versionCode 63 · versionName 1.0.61 · v2 서명 유지(apksigner Verifies) · aapt2 badging 63/1.0.61 · APK assets `?v=150` · viewVectors · dirToWorldVec · bendDeg · `?v=149` 없음 · Play Console 제출 안 함.
+
 ## 완료 — v149 (2026-12-21) · v1.0.60 — **엘보 자동조준 제거 · 🎯 이쪽 보게 돌리기(엘보) · 직선 🔗 연결 1순위**
 
 사용자 지시 `"엘보 자동조준기능은 빼고 이쪽보게 돌리기를 넣어줘"` + 사진 `34851` `"각도를 맞추면 이렇게 꺽어서 연결되는게 아니라 직선으로 가서 연결되야해"`.
