@@ -17,6 +17,8 @@
 - **회귀**: `tools/verify-v145.py --browser-only` 36/36 PASS.
 - **스크린샷**: `preview-v146-guideline.png` · `preview-v146-align-after.png` · `preview-v146-pick-mode.png` · `preview-v146-2d.png` · `preview-v146-pid.png`
 - **APK/AAB**: `downloads/easypipe-v1.0.57.apk` 9,735,039 B · MD5 `4a202403f5d2c79ced38ab67f3861775` · `easypipe-v1.0.57.aab` 7,136,065 B · versionCode 59 · versionName 1.0.57 · 서명 SHA-256 `89:51:9B:CA:…:0F:86` 유지 · Play Console 제출 안 함(지원 티켓 `2-4942000042708` 회신 대기).
+- **라이브 검증 (2026-12-21)** — GitHub Pages built(`c90cd5e`) · 라이브 index `?v=146` 2곳(`?v=145` 0) · `#appVer` v146(`웹 v146 · 앱 v1.0.57`) · 라이브 main.js `?v=146` 12곳·`pickAlignMode`·`tryPickAlignAt`·`updateAxisGuides`·`GUIDE_HALF_LEN`·`GUIDE_ALIGNED_COLOR 0x4ade80` 반영, index `#pickBar`, css `.pick-bar` · **`tools/verify-v146-live.py` 14/14 PASS** (라이브 티 3포트 가상선 3줄 ±6m · branch 호박색 → 직선 맞춤 모드 → 세로 배관 탭 → 티 X 0.000m · Y/Z 유지 · branch 초록 `세로 배관 중심선` · undo 복원 · 예시 도면 회귀 · 콘솔 0) · `tools/verify-download.py` **114/114 PASS** · `version.json` 1.0.57/59/v146 · `download.html` v1.0.57 · APK/AAB 라이브 HTTP 200(9,735,039 B / 7,136,065 B) · **GitHub Release `v1.0.57`** https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.57 (APK 9,735,039 B · AAB 7,136,065 B 자산 업로드) · Play Console 업로드·제출 안 함
+- **커밋**: `c90cd5e` (기능·버전·APK/AAB·프리뷰·검증 스크립트) → 라이브 검증 docs 커밋 · 태그 `v1.0.57`
 
 ## 완료 — v145 (2026-12-20) · v1.0.56 — **🔧 스팀트랩 · MOV 밸브 · 니플/소켓 끼워넣기**
 
