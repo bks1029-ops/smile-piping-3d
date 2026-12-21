@@ -78,7 +78,7 @@ def main():
             return { m147: (m.match(/\\?v=147/g) || []).length, m146: (m.match(/\\?v=146/g) || []).length,
               main: m.includes('openWallWeldModal(') && m.includes('insertWallFittingOnPipe(') && m.includes('data-side="1"')
                 && m.includes('🔩 외벽 용접 (배관에 꽂기)') && m.includes('용접 소켓 (외벽)') && m.includes('니쁠 (외벽)'),
-              ig: (function () { const blk = m.slice(m.indexOf('const INSERT_GROUPS = ['), m.indexOf('const INSERT_MIN_SIDE')); return !blk.includes("type: 'union'") && !blk.includes('유니온'); })(),
+              ig: (function () { const blk = m.slice(m.indexOf('const INSERT_GROUPS = ['), m.indexOf('const INSERT_MIN_SIDE')); return !blk.includes("type: 'union'") && !blk.includes("label: '유니온") && !blk.includes("label: '니쁠 (장니플)"); })(),
               builders: bd.includes('function buildSocket(') && bd.includes('function buildWallNipple(') && bd.includes('function weldRingGeo(')
                 && bd.includes('const od = Math.max(0.012, boreOd(bore));'),
               store: st.includes('export function applySocketSize(') && st.includes('export function applyUnionSize(') && st.includes('export function isSideMounted('),
