@@ -156,8 +156,8 @@ cd projects/smile-piping-3d/android-app
 | --- | --- |
 | `../tools/verify-v147.py` | 웹 v147: 외벽 용접 소켓·니쁠·유니온 1:1 — 390×844 실브라우저 · 끼워넣기 목록(union 없음) · 꽂기 모달(위치·분기 관경·방향) · 미절단·외벽 0.0mm·용접 비드 3겹/HAZ 2겹·암나사 7줄 · 소켓 끝에서 25A 배관 이어그리기 · 외벽 니쁠 공전 45°·되돌리기 · 150A 유니온 endR 0.0826 · 2D/P&ID/DXF/BOM · v146 회귀 · 프리뷰 |
 | `../tools/verify-v147-live.py` | 웹 v147 라이브(GitHub Pages) 확인 — #appVer v147 · 끼워넣기 목록(union 없음) · 용접 소켓(y=0.883·미절단·비드 3/HAZ 2·접속구) · 외벽 니쁠(공전 45°·undo) · 유니온 150A endR 0.0826 · 예시 도면 · version.json/download.html/APK/AAB 200 (18항목) |
-| `../tools/verify-v148.py` | 웹 v148: 🎯 이쪽 보게 돌리기·대각선 🔗 연결·➡️ 늘리기 길이 수정·속성창 스크롤 고정 — 390×844 실브라우저 · 대각 30° 티 roll 90(분기→엘보 내적 0.99998)·undo · 외벽 소켓 공전([0,0,1]·0.0826)·undo · 대각 직선 0엘보 연결 0.0mm · 65° 회전 엘보 연결 0.0mm · 200mm+210mm 티 push 성공·trim 거절·undo·1000mm trim 회귀 · propBody 스크롤 후 ←·→ 5회 클릭 Δ0px · v147 소켓·v146 직선 맞춤/가상 연장선·예시 도면 회귀 · 콘솔 0 · 프리뷰 2장 |
-| `../tools/verify-v148-live.py` | 웹 v148 라이브(GitHub Pages) 확인 — #appVer v148 · ?v=148 · pickaim/대각 후보/keepScroll 코드 · 티 aim(roll 90) · 대각 연결 · 200mm push · 스크롤 · 예시 도면 · version.json/download.html/APK/AAB 200 |
+| `../tools/verify-v148.py` | **46/46 PASS** 웹 v148: 🎯 이쪽 보게 돌리기·대각선 🔗 연결·➡️ 늘리기 길이 수정·속성창 스크롤 고정 — 390×844 실브라우저 · 대각 30° 티 roll 90(분기→엘보 내적 0.99998)·undo · 외벽 소켓 공전([0,0,1]·0.0826)·undo · 대각 직선 0엘보 연결 0.0mm · 65° 회전 엘보 연결 0.0mm · 200mm+210mm 티 push 성공·trim 거절·undo·1000mm trim 회귀 · propBody 스크롤 후 ←·→ 5회 클릭 Δ0px · v147 소켓·v146 직선 맞춤/가상 연장선·예시 도면 회귀 · 콘솔 0 · 프리뷰 2장 |
+| `../tools/verify-v148-live.py` | **16/16 PASS** 웹 v148 라이브(GitHub Pages) 확인 — #appVer v148 · ?v=148 · pickaim/대각 후보/keepScroll 코드 · 티 aim(roll 90) · 대각 연결 · 200mm push · 스크롤 · 예시 도면 · version.json/download.html/APK/AAB 200 |
 | `../tools/verify-v146.py` | 웹 v146: 🎯 직선 맞춤·📏 가상 연장선 — 390×844 모바일 실브라우저 · 사진 시나리오(티 X 0.000m·Y/Z 유지)·가상선 ±6m/초록 강조·되돌리기·보폭/드래그 실시간·배관↔배관·부속↔부속·2D/P&ID/v145 회귀·프리뷰(41항목) |
 | `../tools/verify-v145.py` | 웹 v145: 니쁠·유니온·스팀트랩·MOV 밸브 — 끼워넣기 chips·trim/push 접합면 틈 0.000m·플랜지/나사(단조)·다이어프램/전동·구동기 색·관경별 표준 치수·2D/P&ID 기호·DXF·BOM·프리뷰(36항목) |
 | `../tools/verify-v109-cam.py` | 웹 v110: 6m 배관 끝점 탭 — 카메라가 배관 가운데로 가지 않음 · 이미 보이면 이동 0px · 시트 위로 올림 (10항목) |

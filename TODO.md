@@ -26,6 +26,7 @@
 - **검증 — `tools/verify-v148.py` (파일 + 390×844 실브라우저)** 26/26 브라우저 PASS + 파일 검사.
 - **스크린샷**: `preview-v148-aim-link.png` · `preview-v148-push-short.png`
 - **APK/AAB**: `downloads/easypipe-v1.0.59.apk` 9,794,379 B · MD5 `a594370b5692c86ff930a859f07832b7` · `easypipe-v1.0.59.aab` 7,152,348 B · versionCode 61 · versionName 1.0.59 · 서명 유지 · Play Console 제출 안 함.
+- **라이브 검증(2026-12-21)** — 웹 배포 `1da9f89` · `tools/verify-v148.py` **46/46 PASS** · `tools/verify-v148-live.py` **16/16 PASS** · `tools/verify-download.py` **114/114 PASS** · `verify-v147.py --browser-only` **36/36 PASS** · GitHub Release `v1.0.59` (easypipe-v1.0.59.apk · easypipe-v1.0.59.aab 200) — https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.59
 
 ## 완료 — v147 (2026-12-21) · v1.0.58 — **🔩 외벽 용접 소켓 · 외벽 용접 니쁠 · 유니온 외경 1:1 수정**
 
