@@ -1,3 +1,32 @@
+## 완료 — v148 (2026-12-21) · v1.0.59 — **🎯 이쪽 보게 돌리기 · 대각선 🔗 연결 · ➡️ 늘리기 길이 수정 · 속성창 스크롤 고정**
+
+사용자 승인 4건(사진 `34843` 대각선 에코라인 100A 위 TE-124 티 분기·파란 50A 엘보 끝 각도 문제 · `34839` `➡️ 부품 길이만큼 늘리기`에서 `티 분기관(면간 210mm)을 넣기에는 배관이 짧습니다` 거절 · 영상 `34838` 이동 버튼 누를 때 속성창 스크롤 밀림).
+
+- **① 🎯 이쪽 보게 돌리기 (`js/main.js` `pickAimBar`·`togglePickAim`·`cancelPickAim`·`tryPickAimAt`·`turnTeeBranchTo`·`turnSideFittingTo`)**
+  - `rot3Field`에 `data-act="pickaim"` 버튼(`🎯 이쪽 보게 돌리기`) — 대상: `tee`·`isSideMounted`(외벽 소켓·외벽 니쁠·계기·온도계).
+  - 누르면 `#pickBar` 상단 안내 바(`pickAimId = spec.id`) → 3D 탭: `connectTargetAt(ev, 44, { skipEquipId: spec.id })` → 없으면 `firstPickHit` 표면 좌표(자기 자신은 제외). 빈 곳·ESC·다시 누르기 취소(`select`·`clearSelection`·`setMode`·`tryDoubleTapCenter`에서도 해제).
+  - 티: 본관 축(`runB.axis` = `dirBasis(dir)` 1열 = `roll` 회전축)에 수직인 평면에 대상 방향을 투영 → 분기 축에서 그 방향까지 오른손 각도 `delta = atan2(u·(b×d), b·d)` → `spec.roll = cur + delta` 정규화(−180~180). 내적 0.99998(roll 90°) 확인.
+  - 외벽 소켓·니쁠·계기: `nearestPipeHit`의 배관 중심 P·축 u로 같은 각도 계산 → `orbitGaugeOnPipe(pipes, spec, delta)` 공전(normal·위치·wallAxis 재계산, 외벽 반지름 유지) — 150A 소켓 위→앞([0,0,1] · z=0.0826) 확인.
+  - `pushUndo('🎯 이쪽 보게 돌리기')` → `rebuild()` → 토스트 `🎯 … — …을(를) 바라보게 90° 돌렸습니다` + 되돌리기 1회 복원.
+- **② 비스듬한/대각선 🔗 연결 (`linkRoutes`·`pathElbows`·`commitLinkRoute`, `store.js` `makeEquipment`)**
+  - `fromDir`·`toDir`가 직교 축(m≥0.98)이 아니면 `dirUnit`·`diagFrom`·`diagTo`로 후보 추가: ㉮ 일직선 0엘보 직관(`absorb`) ㉯ 한 번 꺾임 — A+exDir·s 와 B−arDir·u 직선 교점 C(오차 < 3mm) ㉰ 스텁 2회 꺾임(엇갈리는 3D 대각용, 2가지 길이).
+  - `pathElbows(path, bore, { anyBend: true })`: 45°(30~60)·90°(80~100) 밖의 꺾임도 `type:'elbow'` + `bend`(소수 1자리) · `face = elbowDims('elbow', bore, bend).face`.
+  - `pushRoute`: `o.toDir`만 있는 대각이어도 `al = dot(dirv, toDir)` 점수(>0.999 → +5) → `ranked()`의 `hasToDir`로 정면 진입 후보 필터.
+  - `commitLinkRoute`가 `bend`를 `makeEquipment`에 넘기고 이름 `EL-n 65° 엘보` · `store.js` `makeEquipment`가 `o.bend`로 `elbowDims`·`spec.bend` 설정.
+  - 검증: 대각 30° 티 분기(roll 90) ↔ 50A 엘보 입구 — 일직선 0엘보 직관(0.46m · 시작/끝 0.0mm) · 65° 꺾임은 65° 회전 엘보 1개 + 배관 2개(모든 접합 0.0mm).
+- **③ ➡️ 부품 길이만큼 늘리기 길이 검사 수정 (`insertIntoPipe`)**
+  - `const need = push ? INSERT_MIN_SIDE * 2 : (span + INSERT_MIN_SIDE * 2);` (push 100mm · trim span+100mm).
+  - 자를 자리: push는 `[seg.acc+50mm, seg.acc+seg.L−50mm]`, trim은 기존 `half+50mm` 유지. 오류 문구도 push는 `…를 늘려 넣기에는 배관이 짧습니다`.
+  - 검증: 200mm 100A 배관 + 면간 210mm 티 — trim 거절(`310mm 이상`) · push 성공(앞 100 + 뒤 100 + 티 210 = 410mm · 틈 0.0mm · 되돌리기 1회 복원) · 1000mm 배관 trim 회귀(395+210+395 · 틈 0.0mm).
+- **④ 속성창 스크롤 밀림 수정 (`renderProps`·`style.css`)**
+  - `renderProps()`에서 `wasHidden`이 아니면 `prevScroll = body.scrollTop` 저장 → 각 분기 `body.innerHTML` 교체 직후 `keepScroll()`(즉시 + `requestAnimationFrame`에 `body.scrollTop = prevScroll`).
+  - CSS `#propBody { overflow-anchor: none; }` · `.mv-readout, .pick-align-hint, .pick-aim-hint { overflow-anchor: none; }` · 이동 버튼 클릭 시 `btn.blur()`로 포커스 점프 방지.
+  - 검증: 390×844에서 propBody를 1102px 스크롤 후 ←·→ 5회 실제 마우스 클릭 → scrollTop 1102 그대로(Δ0px) · x −0.5↔0 실제 이동.
+- **⑤ 회귀·버전**: v147 외벽 용접 소켓·끼워넣기 목록(union 없음) · v146 직선 맞춤·가상 연장선 ±6m · 예시 도면 · `verify-v147.py --browser-only` 36/36 PASS · `verify-v123.py` 기능 실패 2건은 기존(v147 코드에서도 동일). `?v=148` · versionCode 61 · versionName 1.0.59.
+- **검증 — `tools/verify-v148.py` (파일 + 390×844 실브라우저)** 26/26 브라우저 PASS + 파일 검사.
+- **스크린샷**: `preview-v148-aim-link.png` · `preview-v148-push-short.png`
+- **APK/AAB**: `downloads/easypipe-v1.0.59.apk` 9,794,379 B · MD5 `a594370b5692c86ff930a859f07832b7` · `easypipe-v1.0.59.aab` 7,152,348 B · versionCode 61 · versionName 1.0.59 · 서명 유지 · Play Console 제출 안 함.
+
 ## 완료 — v147 (2026-12-21) · v1.0.58 — **🔩 외벽 용접 소켓 · 외벽 용접 니쁠 · 유니온 외경 1:1 수정**
 
 사용자 사진 `34825`(150A 배관에 유니온을 끼웠더니 절반 굵기로 쏙 들어가 양쪽이 붕 뜸) · `34827`(150A 스팀 헤더 외벽에 수직으로 용접한 두꺼운 암나사 PT 소켓 + 주변 용접 비드) · `34831`(굵은 배관 외벽에 수직으로 용접한 바깥 수나사 니쁠 + 두툼한 용접 비드). 최종 지시 `"니쁠이나 소켓을 넣으면 사진처럼 주변에 용접한것처럼 이쁘게 붙게 만들어줘"` · 이후 `"응 유니온은 필요없어"`(끼워넣기 목록에서 유니온 제거).

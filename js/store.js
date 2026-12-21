@@ -1325,7 +1325,11 @@ export function makeEquipment(type, opts) {
   // 엘보는 관경과 두 다리 방향(inDir·outDir)을 기억한다 — 3D 회전은 이 벡터로 잡는다.
   if (type === 'elbow' || type === 'elbow45') {
     spec.bore = BORES[o.bore] ? o.bore : (BORES[o.bore1] ? o.bore1 : (t.bore || '100A'));
-    const dims = elbowDims(type, spec.bore);
+    // v148 — 임의 각도 회전 엘보(대각 연결): bend 가 오면 그 꺾임 각도로 치수·동작을 잡는다.
+    const bendV = Number(o.bend);
+    const anyBend = Number.isFinite(bendV) && bendV > 4 && bendV < 176;
+    const dims = elbowDims(type, spec.bore, anyBend ? bendV : undefined);
+    if (anyBend && Math.abs(bendV - (type === 'elbow45' ? 45 : 90)) > 0.05) spec.bend = Math.round(bendV * 10) / 10;
     spec.w = o.w == null ? dims.face : num(o.w, dims.face);
     spec.h = dims.r * 2;
     spec.d = dims.r * 2;

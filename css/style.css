@@ -710,6 +710,10 @@ input[type="color"] {
 .move-steps .noz-chip[data-act="mvdrag"] { flex: 1 1 100%; padding: 6px 6px; font-size: 11px; }
 .mv-readout { margin: -2px 0 2px; font-size: 10.5px; line-height: 1.45; }
 .mv-readout b { color: var(--accent); }
+/* v148 — 속성 창을 다시 그릴 때 스크롤이 밀리지 않게(스크롤 앵커링 끔 · 포커스 점프 방지) */
+#propBody { overflow-anchor: none; }
+.mv-readout, .pick-align-hint, .pick-aim-hint { overflow-anchor: none; }
+#propBody .noz-chip, #propBody .btn { overflow-anchor: none; }
 /* ☑️ 여러 개 선택 — 고른 것 목록 */
 .sel-tools { margin-bottom: 6px; }
 .sel-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
