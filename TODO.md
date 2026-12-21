@@ -25,6 +25,7 @@
   - ⑨ 프리뷰 사각 경로(오른→앞→왼→뒤 0.8m×4 · 90° 엘보 3 · 모든 접합면 0.00000m) · `preview-v150-screen-dir.png`.
   - ⑩ 예시 도면 회귀 · 콘솔·페이지 에러 0.
   - 회귀: `verify-v149.py --browser-only` **25/25 PASS** · `verify-v148.py --browser-only` **26/26 PASS**.
+- **라이브 검증(2026-12-21)** — 웹 배포 `c4ad95b` (`git push` → GitHub Pages built 11:57:51Z) · `tools/verify-v150.py` **46/46 PASS**(파일 19 + 실브라우저 27) · `tools/verify-v149.py --browser-only` **25/25 PASS** · `tools/verify-v148.py --browser-only` **26/26 PASS** · `tools/verify-v150-live.py` **18/18 PASS**(#appVer v150 · ?v=150 12곳/`?v=149` 0 · viewVectors/dirToWorldVec/bendDeg/안내 문구 · 등각 `50a 오른 500` screenRight dot 1.000000 · `앞 500` screenFwd+90° 엘보 0.00000m · `도면 축 기준` +X · 영상 34854 재현 90° 엘보 1개 · 방위 20° 70° 회전 엘보 · v149 엘보 조준·직선 🔗 연결 회귀 · 예시 도면 · 콘솔 0 · version.json 1.0.61/63/v150 · download.html v1.0.61 · APK/AAB/easypipe.apk 200) · `tools/verify-download.py` **114/114 PASS**. **GitHub Release `v1.0.61`**: https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.61 — 자산 `easypipe-v1.0.61.apk`(9,803,267 B) · `easypipe-v1.0.61.aab`(7,154,942 B) 업로드. **Play Console 업로드·제출 안 함**
 - **APK/AAB**: `downloads/easypipe-v1.0.61.apk` 9,803,267 B · MD5 `35dd111861144a990a739bd0778db52e` · `easypipe-v1.0.61.aab` 7,154,942 B · versionCode 63 · versionName 1.0.61 · v2 서명 유지(apksigner Verifies) · aapt2 badging 63/1.0.61 · APK assets `?v=150` · viewVectors · dirToWorldVec · bendDeg · `?v=149` 없음 · Play Console 제출 안 함.
 
 ## 완료 — v149 (2026-12-21) · v1.0.60 — **엘보 자동조준 제거 · 🎯 이쪽 보게 돌리기(엘보) · 직선 🔗 연결 1순위**
