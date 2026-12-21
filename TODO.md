@@ -16,7 +16,7 @@
 - **④ 회귀**: `verify-v148.py --browser-only` **26/26 PASS**(대각 티 aim · 외벽 소켓 aim · 대각 연결 · 65° 회전 엘보 · push · 스크롤 · v146/v147) · `verify-v149.py --browser-only` **25/25 PASS**(티·외벽 소켓 aim 회귀 · 예시 도면 · 콘솔·페이지 에러 0).
 - **스크린샷**: `preview-v149-elbow-aim.png` — 수직 50A 배관 위 파란 엘보 → 대각선 에코라인 위 티 분기로 **꺾임 없이 직선** 연결된 장면.
 - **APK/AAB**: `downloads/easypipe-v1.0.60.apk` 9,798,359 B · MD5 `78974c39843e6a011cdb4dd612d33e2d` · `easypipe-v1.0.60.aab` 7,153,472 B · versionCode 62 · versionName 1.0.60 · v2 서명 유지(apksigner Verifies) · aapt2 badging 62/1.0.60 · APK assets `?v=149` · turnElbowTo · straight · data-act="aim" 없음 · Play Console 제출 안 함.
-- **라이브 검증(배포 후 기록 예정)** — 웹 배포 커밋 · `verify-v149.py` 25/25+파일 · `verify-v149-live.py` · `verify-download.py` · Release `v1.0.60`.
+- **라이브 검증(2026-12-21)** — 웹 배포 `ca38e26` (`git push` → GitHub Pages built) · `tools/verify-v149.py` **42/42 PASS**(파일 17 + 실브라우저 25) · `tools/verify-v148.py --browser-only` **26/26 PASS** · `tools/verify-v149-live.py` **15/15 PASS**(#appVer v149 · ?v=149 · turnElbowTo/straight/aimEligible 코드 · 자동조준 0 · 엘보 aim 90° 유지·0.000m·내적 1.000000 · 🔗 연결 1순위 [A,B] 직선 0엘보 1.2225m → 확정 새 배관 1개·엘보 0·양끝 0.0mm · 티 aim 회귀 · 예시 도면 · 콘솔 0 · version.json 1.0.60/62/v149 · download.html v1.0.60 · APK/AAB/easypipe.apk 200) · `tools/verify-download.py` **114/114 PASS**. **GitHub Release `v1.0.60`**: https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.60 — 자산 `easypipe-v1.0.60.apk`(9,798,359 B) · `easypipe-v1.0.60.aab`(7,153,472 B) 업로드. **Play Console 업로드·제출 안 함**
 
 ## 완료 — v148 (2026-12-21) · v1.0.59 — **🎯 이쪽 보게 돌리기 · 대각선 🔗 연결 · ➡️ 늘리기 길이 수정 · 속성창 스크롤 고정**
 
