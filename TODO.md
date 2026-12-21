@@ -14,6 +14,7 @@
   - ⑤ v150 핵심 회귀 — 등각 `50a 오른 500`(screenRight dot 1.000000) → `앞 500`(screenFwd · 90° 엘보 1개) · 45° 엘보 대각선 출구 재현 → 90° 엘보 1개 · 양끝 0.000m.
   - ⑥ 프리뷰 `preview-v151-no-extra-elbow.png` — 엘보 출구 10° 어긋 직관(엘보 추가 0) + 이어 90° 꺾임 엘보 1개 · ⑦ 예시 도면 · 콘솔·페이지 에러 0.
   - 회귀: `verify-v150.py --browser-only` **27/27 PASS** · `verify-v149.py --browser-only` **25/25 PASS** · `verify-v148.py --browser-only` **26/26 PASS**.
+- **라이브 검증(2026-12-21)** — 웹 배포 `aa43910` (`git push` → GitHub Pages built 12:20:53Z) · `tools/verify-v151.py` **37/37 PASS**(파일 17 + 실브라우저 20) · `tools/verify-v150.py --browser-only` **27/27 PASS** · `tools/verify-v149.py --browser-only` **25/25 PASS** · `tools/verify-v148.py --browser-only` **26/26 PASS** · `tools/verify-download.py` **114/114 PASS** · `tools/verify-v151-live.py` **21/21 PASS**(#appVer v151 · ?v=151 12곳/`?v=150` 0 · bend < 25 코드 · 엘보 출구 10°·18° `50a 오른 100` → 엘보 0 · 직관 끝 15° `오른 500` → 엘보 0 · 70°·90°·45° 엘보 1개 · v150 등각·45° 재현 회귀 · v149 🎯·🔗 회귀 · version.json/download.html/APK/AAB 200) · GitHub Release `v1.0.62` 업로드(apk·aab) · Play Console 제출 안 함.
 - **APK/AAB**: `downloads/easypipe-v1.0.62.apk` 9,803,975 B · MD5 `81266eaccc42f6df50881d823c89fda4` · `easypipe-v1.0.62.aab` 7,155,191 B · versionCode 64 · versionName 1.0.62 · v2 서명 유지(apksigner Verifies) · aapt2 badging 64/1.0.62 · APK assets `?v=151` · `bend < 25` · `?v=150` 없음 · Play Console 제출 안 함.
 
 ## 완료 — v150 (2026-12-21) · v1.0.61 — **내 시점 기준 = 진짜 화면 방향 그리기(대각선 포함) · 임의 각도 회전 엘보**
