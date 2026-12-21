@@ -2262,6 +2262,17 @@ body.tutorial-on #viewHud:not(.open) { top: 108px !important; }
 /* v126 — 관경 전환 버튼: 좁은 화면에서도 한 줄에 들어가게 작게(정보 줄이 먼저 줄어든다) */
 .link-bar .btn.bore { font-size: 11px; padding: 4px 6px; letter-spacing: -0.2px; }
 .link-bar .btn.bore[hidden] { display: none; }
+/* v146 — 🎯 직선 맞춤 대상 선택 바 (호박색 테두리) */
+.pick-bar { border-color: #d89b2a; }
+.pick-bar .link-bar-info { color: #ffe1a3; }
+/* v146 — 모바일에서는 속성 시트(38dvh · z 45) 바로 위에 띄운다(.link-bar 뒤에 와서 이김) */
+@media (max-width: 860px) {
+  .link-bar.pick-bar {
+    position: fixed;
+    bottom: calc(54px + 38dvh + 8px + env(safe-area-inset-bottom));
+    z-index: 46;
+  }
+}
 
 /* ── 👁️ 집중 보기 상태 바 (v121) — 3D 상단 가운데, 조작(조이스틱·명령창·시트)을 가리지 않는다 ── */
 .focus-bar {

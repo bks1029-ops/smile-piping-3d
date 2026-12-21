@@ -1,3 +1,23 @@
+## 완료 — v146 (2026-12-21) · v1.0.57 — **🎯 직선 맞춤 · 📏 가상 연장선**
+
+사용자 제보(v145 사진 34821) — 가로 배관 위 티 분기관을 위쪽 세로 배관과 일직선으로 맞추려는데 기존 `🧲 맞춤`은 60mm 안에서만 동작해 감으로 맞춰야 했다. 사용자가 요청·승인한 2가지: ① `🎯 직선 맞춤`(하나 선택 → 다른 하나 찍어 0.0mm 일직선 정렬) ② `📏 가상 연장선`(선택 시 포트·배관 끝에서 멀리 뻗는 상시 레이저 가이드선).
+
+- **① 🎯 직선 맞춤 — `js/main.js` `togglePickAlign` · `startPickAlign` · `cancelPickAlign` · `tryPickAlignAt` · `alignSelectedToTarget` · `chooseAlignAxis` · `supportHorizontalAxisOf` · `axisPortsOf`**
+  - 위치 이동 패널 `🧲 맞춤` 옆에 `🎯 직선 맞춤` 버튼(`data-act="pickalign"`). 누르면 대상 선택 모드(`pickAlignMode`) — 버튼 `.on` · `#pickBar` 안내 바 · 속성 패널 힌트 · 토스트("맞출 배관이나 부속을 톡 누르세요"). 다시 누르기 · ESC · 빈 바닥 탭으로 취소, 다른 것을 고르면 자동 해제.
+  - 3D에서 다른 배관·부속·장비를 탭하면 탭한 대상의 중심선/포트 축을 구한다 — 배관은 대표 중심에서 가장 가까운 세그먼트의 방향·중심선, 부속·장비는 가장 가까운 포트 축(없으면 중심).
+  - 고른 대상의 포트 중 대상 축과 가장 나란한 것(티 → 분기)을 기준으로, 어긋난 수평 축 하나만 이동: X방향 배관·포트면 Z, Z방향이면 X, 세로(Y) 대상이면 얹힌 가로 배관 축(`supportHorizontalAxisOf`)을 우선(없으면 큰 편차). 높이(Y)·얹힌 배관 축 유지.
+  - `pushUndo('🎯 직선 맞춤')` · 완료 후 `rebuild()` · 모드 자동 해제 · 토스트 `🎯 …와 일직선 맞춤 · 0.0mm (X -500mm 이동)` + 되돌리기 버튼.
+- **② 📏 가상 연장선 — `setupAxisGuides` · `axisGuideLine` · `setAxisGuideLine` · `updateAxisGuides`**
+  - 선택한 배관(양 끝 진행 방향)과 부속·장비(포트 중심축 — 티 분기 포함 `equipPorts`)마다 ±6m(`GUIDE_HALF_LEN`) 점선(`LineDashedMaterial` · opacity 0.55 · `depthTest:false`)을 scene 직속 `axisGuideGroup`에 상시 표시(root 재구성·3D 픽과 무관). 기본 호박색 `#ffc247`.
+  - 다른 배관의 구간 중심선·다른 부속의 포트 축과 방향이 나란(`GUIDE_ALIGN_DOT 0.999`)하고 수직 거리 5mm(`GUIDE_ALIGN_TOL 0.005`) 안이면 밝은 초록 `#4ade80`(opacity 0.95)으로 강조, `axisGuides[].alignedWith`에 상대 이름 기록.
+  - `refreshHighlight()`에서 갱신 → 선택·보폭 이동·드래그·회전·undo 즉시 반영. 선택 해제·2D·P&ID 전환 시 숨김, 3D 복귀 시 다시 표시. `captureView`(컷 담기·인쇄)에서는 숨긴다.
+  - `#pickBar`(index.html) · `.pick-bar` CSS(모바일은 속성 시트 위 z-index 46) · 사용 방법 도움말에 두 기능 설명 추가.
+- **③ 버전**: `index.html` `?v=146` · `#appVer` v146(`웹 v146 · 앱 v1.0.57`) · js 6파일 `?v=146` · `version.json` 1.0.57/59/v146 · `download.html` v1.0.57(9.7MB · 2026.12.21) · `build.gradle.kts` 59/1.0.57.
+- **검증 — `tools/verify-v146.py` 41/41 PASS (브라우저) + 파일 검사** (390×844 모바일 · DPR 2 · has_touch) — 티 선택 가이드 3줄 ±6m · branch 미정렬 호박색/runA·B 초록 · 모드 진입/ESC/토글/빈 바닥 취소 · 사진 시나리오 실제 캔버스 탭 → 티 X 0.500→0.000m(Y·Z 유지) · 토스트 · branch 초록(alignedWith 세로 배관 중심선) · undo 복원 · →/← 보폭 이동 실시간 색 전환 · 드래그 중 가이드 추적 · 배관↔배관(Z 0.250→0.000m) · 부속↔부속(게이트밸브 접합면) · 2D·P&ID 숨김/3D 복귀 · DXF · v145 회귀(스팀트랩·MOV 끼워넣기·2D/P&ID FITTING) · 예시 도면 · 콘솔 에러 0.
+- **회귀**: `tools/verify-v145.py --browser-only` 36/36 PASS.
+- **스크린샷**: `preview-v146-guideline.png` · `preview-v146-align-after.png` · `preview-v146-pick-mode.png` · `preview-v146-2d.png` · `preview-v146-pid.png`
+- **APK/AAB**: `downloads/easypipe-v1.0.57.apk` 9,735,039 B · MD5 `4a202403f5d2c79ced38ab67f3861775` · `easypipe-v1.0.57.aab` 7,136,065 B · versionCode 59 · versionName 1.0.57 · 서명 SHA-256 `89:51:9B:CA:…:0F:86` 유지 · Play Console 제출 안 함(지원 티켓 `2-4942000042708` 회신 대기).
+
 ## 완료 — v145 (2026-12-20) · v1.0.56 — **🔧 스팀트랩 · MOV 밸브 · 니플/소켓 끼워넣기**
 
 사용자 요청(사진 34801 삼양 스팀트랩 YAF-14F · 34803 파란 다이어프램 MOV 밸브) — `"배관 중간에 끼워넣기에 니플이나 소켓도 있어야겠다"` · `"그리고 트랩도 추가해줘 많이 사용하니까 사진같은 스타일 트램을 많이 사용해 플렌지타입 나사타입이 있어"` · `"mov밸브도 추가 해줘"` · `"응 최대한 비슷하게 딱봐도 알수있게 잘 만들어줘"`.

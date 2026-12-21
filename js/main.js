@@ -23,19 +23,19 @@ import {
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
   MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
   steamTrapLen, movLen,
-} from './store.js?v=145';
-import { buildScene, setCadDetail } from './builders.js?v=145';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=145';
-import { buildOBJ } from './obj.js?v=145';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=145';
-import { parseCommand, CMD_HELP } from './cmd.js?v=145';
-import { buildDimItems } from './dims.js?v=145';
-import { buildAiImageParts } from './zoom.js?v=145';
-import { TwoD } from './twod.js?v=145';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=145';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=145';
+} from './store.js?v=146';
+import { buildScene, setCadDetail } from './builders.js?v=146';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=146';
+import { buildOBJ } from './obj.js?v=146';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=146';
+import { parseCommand, CMD_HELP } from './cmd.js?v=146';
+import { buildDimItems } from './dims.js?v=146';
+import { buildAiImageParts } from './zoom.js?v=146';
+import { TwoD } from './twod.js?v=146';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=146';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=146';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=145';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=146';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -125,6 +125,12 @@ const HAND_SNAP_PX = 40;                // 손끝이 기존 배관(끝·몸통)�
 const HAND_RING_Z = new THREE.Vector3(0, 0, 1);   // 토러스 기본 축(링 면의 법선)
 // 옮긴 배관 끝 자석 (v74) — 이 거리 안에 접합면이 있으면 미세 틈 없이 0.000m로 붙인다.
 const MOVE_SNAP_DIST = 0.06;            // 60mm — 정말 가까이 댔을 때만 붙는다(2026-11-27 축소)
+// 📏 가상 연장선 (v146) — 고른 배관·부속의 포트·배관 끝 중심축을 따라 ±6m 뻗는 레이저 가이드선.
+const GUIDE_HALF_LEN = 6.0;             // ±6m
+const GUIDE_ALIGN_TOL = 0.005;          // 5mm — 다른 중심선·포트와 이 거리 안이면 일직선(강조)
+const GUIDE_ALIGN_DOT = 0.999;          // 방향이 이만큼 나란해야(약 2.5° 안) 일직선으로 본다
+const GUIDE_COLOR = 0xffc247;           // 기본 가상 연장선 — 호박색 반투명 점선
+const GUIDE_ALIGNED_COLOR = 0x4ade80;   // 일직선 강조 — 밝은 초록(#4ade80)
 // 탱크 벽면 자동 노즐 맞춤 (v72) — 배관 끝이 이 거리 안에서 벽을 향해 들어오면 노즐이 따라간다.
 const TANK_FIT_DIST = 0.35;             // 외벽에서 0.35m 안
 const TANK_FIT_DOT = 0.7;               // 진행 방향이 벽 바깥 법선의 **반대**와 이만큼 나란해야(벽으로 45° 이내)
@@ -565,6 +571,10 @@ class App {
     // 🔗 잇기 — 켠 상태에서 접속구를 탭하면 커서에서 그 자리까지 바로 연결한다
     this.linkMode = false;
     this.aimPick = null;          // 🎯 엘보 자동 조준 대기 중인 엘보 id (v114)
+    this.pickAlignMode = false;   // 🎯 직선 맞춤 — 3D에서 맞출 상대를 톡 누르는 중 (v146)
+    this.axisGuides = [];         // 📏 선택한 배관·부속의 가상 연장선 메타 (v146)
+    this.axisGuideGroup = null;   // 가상 연장선 그룹 (scene 직속 · root 재구성과 무관)
+    this.axisGuidePool = [];      // 다시 쓰는 Line 풀
     this.linkRoute = null;        // 🔗 잇기 미리보기 상태 (v114)
     this.handSnap = null;
     // 위치 이동 — 방향 버튼 단위(mm)와 드래그 이동 모드
@@ -2753,7 +2763,7 @@ class App {
     });
     this.helpers = [];
     this.helper = null;
-    if (!this.selection) return;
+    if (!this.selection) { this.updateAxisGuides(); return; }
     if (this.root) this.root.updateMatrixWorld(true);
     const sels = this.selectionList();
     let lost = false;
@@ -2778,6 +2788,8 @@ class App {
     if (lost) { this.selection = null; this.multiSel = []; this.multiMode = false; }
     // 지워진 것이 함께 선택에 남아 있으면 정리한다.
     this.multiSel = (this.multiSel || []).filter((s) => !!this.specOf(s));
+    // v146 — 선택이 바뀔 때마다 가상 연장선(±6m)과 일직선 강조 색을 다시 그린다.
+    this.updateAxisGuides();
   }
 
   findObject(sel) {
@@ -3296,6 +3308,12 @@ class App {
   }
 
   select(kind, id, tapAt) {
+    // v146 — 🎯 직선 맞춤 대상 선택 중에 다른 것을 고르면 그 모드를 끝낸다.
+    if (this.pickAlignMode) {
+      this.pickAlignMode = false;
+      const pb = $('#pickBar');
+      if (pb) pb.hidden = true;
+    }
     this.selection = { kind, id };
     this.multiSel = [];
     this.multiMode = false;
@@ -3339,6 +3357,11 @@ class App {
   }
 
   clearSelection() {
+    if (this.pickAlignMode) {
+      this.pickAlignMode = false;
+      const pb = $('#pickBar');
+      if (pb) pb.hidden = true;
+    }
     this.selection = null;
     this.multiSel = [];
     this.multiMode = false;
@@ -4836,6 +4859,372 @@ class App {
     this.lastMove = `🧲 ${res.port.label} ${kind} 맞춤 · 0.0mm`;
     this.toast(`🧲 ${res.port.label} ${kind}에 맞췄어요 · 0.0mm${res.kind === 'face' && dmm ? ` (${dmm}mm 틈 닫음)` : ''}`,
       { type: 'ok', action: '되돌리기', onAction: () => this.undo() });
+  }
+
+  // ── 🎯 직선 맞춤 (v146) ────────────────────────────────────────────────
+  //  고른 배관·부속(들)을 3D에서 **다른 배관·부속을 톡 눌러** 그 중심선·포트 축에 0.0mm 일직선으로 맞춘다.
+  //  사용자 제보(v145 사진 34821): 아래 가로 배관 위 티 분기관을 위쪽 세로 배관과 일직선으로 맞추려는데
+  //  기존 🧲 맞춤은 60mm 안에서만 동작해 감으로 맞춰야 했다.
+  //  · 어긋난 수평 축(X 또는 Z) 하나만 옮긴다 — 얹힌 가로 배관 축·높이(Y)는 건드리지 않는다.
+  //  · 다시 누르거나 ESC·빈 곳 탭으로 취소한다.
+  togglePickAlign() {
+    if (this.pickAlignMode) { this.cancelPickAlign(); return; }
+    this.startPickAlign();
+  }
+
+  startPickAlign() {
+    const items = this.selectedSpecs();
+    if (!items.length) { this.toast('직선으로 맞출 배관·부속을 먼저 고르세요.', { type: 'err' }); return; }
+    if (this.mode !== '3d') { this.toast('🎯 직선 맞춤은 3D 모드에서 씁니다.', { type: 'err' }); return; }
+    this.pickAlignMode = true;
+    const bar = $('#pickBar');
+    if (bar) bar.hidden = false;
+    this.renderProps();
+    this.toast('🎯 직선 맞춤 — 맞출 배관이나 부속을 3D에서 톡 누르세요. (다시 누르거나 ESC·빈 곳을 누르면 취소)');
+    this.markDirty();
+  }
+
+  cancelPickAlign(quiet) {
+    if (!this.pickAlignMode) return;
+    this.pickAlignMode = false;
+    const bar = $('#pickBar');
+    if (bar) bar.hidden = true;
+    this.renderProps();
+    if (!quiet) this.toast('🎯 직선 맞춤을 취소했습니다.');
+    this.markDirty();
+  }
+
+  // 고른 대상(배관 끝·부속/장비의 접속구)을 축 하나(point + axis)로 펼친 목록 —
+  // 가상 연장선과 직선 맞춤이 함께 쓴다. 배관은 양 끝에서 바깥으로 뻗는 진행 방향.
+  axisPortsOf(spec) {
+    if (!spec) return [];
+    if (Array.isArray(spec.points)) {
+      const pts = spec.points || [];
+      if (pts.length < 2) return [];
+      const nm = spec.name || '배관';
+      return [
+        { kind: 'pipeEnd', nid: 'start', p: { x: pts[0].x, y: pts[0].y, z: pts[0].z }, axis: unit2(pts[1], pts[0]), label: `${nm} 시작` },
+        { kind: 'pipeEnd', nid: 'end', p: { x: pts[pts.length - 1].x, y: pts[pts.length - 1].y, z: pts[pts.length - 1].z }, axis: unit2(pts[pts.length - 2], pts[pts.length - 1]), label: `${nm} 끝` },
+      ];
+    }
+    let ports = [];
+    try { ports = equipPorts(spec) || []; } catch (err) { ports = []; }
+    const out = [];
+    ports.forEach((n) => {
+      if (!n || !n.tip || !n.axis) return;
+      const ax = n.axis;
+      const ax0 = Number(ax.x) || 0, ay0 = Number(ax.y) || 0, az0 = Number(ax.z) || 0;
+      const l = Math.hypot(ax0, ay0, az0);
+      if (!(l > 1e-6)) return;
+      const axis = { x: ax0 / l, y: ay0 / l, z: az0 / l };
+      const p = { x: n.tip.x, y: n.tip.y, z: n.tip.z };
+      const pLabel = n.label || TEE_PORT_LABELS[n.nid] || NOZZLE_LABELS[n.dir] || '';
+      const label = `${spec.name || '부속'}${pLabel ? ' ' + pLabel : ''}`;
+      const nid = n.nid || n.dir || `port${out.length + 1}`;
+      // 같은 자리·같은 축의 중복(노즐+플랜지 등)은 한 줄로
+      if (out.some((o) => Math.hypot(o.p.x - p.x, o.p.y - p.y, o.p.z - p.z) < 0.002
+        && Math.abs(o.axis.x * axis.x + o.axis.y * axis.y + o.axis.z * axis.z) > 0.999)) return;
+      out.push({ kind: 'port', nid, p, axis, label });
+    });
+    return out;
+  }
+
+  // 고른 것들의 대표 중심(월드 좌표) — 가장 가까운 배관 세그먼트·포트를 고르는 기준.
+  specsCenter(items) {
+    let x = 0, y = 0, z = 0, n = 0;
+    (items || []).forEach(({ spec }) => {
+      if (!spec) return;
+      if (Array.isArray(spec.points) && spec.points.length) {
+        spec.points.forEach((q) => { x += q.x; y += q.y; z += q.z; n += 1; });
+        return;
+      }
+      x += Number(spec.x) || 0;
+      y += (Number(spec.y) || 0) + Math.min(0.4, (Number(spec.h) || 0.3) * 0.5);
+      z += Number(spec.z) || 0;
+      n += 1;
+    });
+    if (!n) return { x: 0, y: 0, z: 0 };
+    return { x: x / n, y: y / n, z: z / n };
+  }
+
+  nearestPipeSegment(pipe, pt) {
+    const pts = (pipe && pipe.points) || [];
+    let best = null;
+    for (let i = 1; i < pts.length; i += 1) {
+      const a = pts[i - 1], b = pts[i];
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 1e-6) continue;
+      let t = ((pt.x - a.x) * dx + (pt.y - a.y) * dy + (pt.z - a.z) * dz) / (len * len);
+      t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(pt.x - (a.x + dx * t), pt.y - (a.y + dy * t), pt.z - (a.z + dz * t));
+      if (!best || d < best.d) {
+        best = { d, a: { x: a.x, y: a.y, z: a.z }, b: { x: b.x, y: b.y, z: b.z },
+          dir: { x: dx / len, y: dy / len, z: dz / len }, len, index: i - 1 };
+      }
+    }
+    return best;
+  }
+
+  pointLineDist(p, a, u) {
+    const wx = p.x - a.x, wy = p.y - a.y, wz = p.z - a.z;
+    const along = wx * u.x + wy * u.y + wz * u.z;
+    return Math.hypot(wx - u.x * along, wy - u.y * along, wz - u.z * along);
+  }
+
+  // 얹힌 가로 배관 축 — 부속(특히 티)이 올라가 있는 가로 배관의 진행 축('x'|'z', 없으면 null).
+  // 세로(Y) 대상에 맞출 때 이 축으로 미끄러지듯 옮겨야 얹힌 배관을 벗어나지 않는다.
+  supportHorizontalAxisOf(items) {
+    const list = items || [];
+    for (const it of list) {
+      const spec = it && (it.spec || it);
+      if (!spec || Array.isArray(spec.points)) continue;
+      const c = { x: Number(spec.x) || 0, y: Number(spec.y) || 0, z: Number(spec.z) || 0 };
+      const tips = this.axisPortsOf(spec).map((pf) => pf.p);
+      for (const p of (this.state.pipes || [])) {
+        const pts = p.points || [];
+        for (let i = 1; i < pts.length; i += 1) {
+          const a = pts[i - 1], b = pts[i];
+          const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+          const l = Math.hypot(dx, dy, dz);
+          if (l < 1e-6) continue;
+          if (Math.abs(dy) / l > 0.5) continue;             // 가로 배관만
+          const ux = dx / l, uz = dz / l;
+          const rx = c.x - a.x, rz = c.z - a.z;
+          const along = rx * ux + rz * uz;
+          const perp = Math.abs(rx * uz - rz * ux);
+          let on = perp <= 0.015 && Math.abs(c.y - a.y) <= 0.02 && along >= -0.05 && along <= l + 0.05;
+          if (!on) {
+            on = tips.some((tp) => {
+              const tx = tp.x - a.x, tz = tp.z - a.z;
+              const ta = tx * ux + tz * uz;
+              return Math.abs(tx * uz - tz * ux) <= 0.02 && Math.abs(tp.y - a.y) <= 0.02 && ta >= -0.05 && ta <= l + 0.05;
+            });
+          }
+          if (on) return Math.abs(ux) >= Math.abs(uz) ? 'x' : 'z';
+        }
+      }
+    }
+    return null;
+  }
+
+  // 어긋난 수평 축 하나 고르기 — 가로 축 상대면 그 진행 방향에 수직인 축, 세로 축이면 얹힌 배관 축 우선.
+  chooseAlignAxis(items, tAxis, wx, wz) {
+    if (tAxis) {
+      const ax = Math.abs(tAxis.x), ay = Math.abs(tAxis.y), az = Math.abs(tAxis.z);
+      if (!(ay >= ax && ay >= az)) return ax >= az ? 'z' : 'x';   // X 방향 → Z, Z 방향 → X
+    }
+    const sup = this.supportHorizontalAxisOf(items);
+    if (sup) {
+      const offSup = sup === 'x' ? wx : wz;
+      if (Math.abs(offSup) > 0.0005) return sup;
+    }
+    return Math.abs(wx) >= Math.abs(wz) ? 'x' : 'z';
+  }
+
+  // 대상 선택 모드에서 3D 탭 — 맞출 상대(다른 배관·부속·장비)를 찾아 직선 맞춤을 실행한다.
+  tryPickAlignAt(ev) {
+    if (!this.root) return true;
+    const ray = this.raycastAt(ev);
+    let hit = this.firstPickHit(ray);
+    if (!hit) { const near = this.nearestPick(ev, 32); if (near) hit = near; }
+    const items = this.selectedSpecs();
+    if (!items.length) { this.cancelPickAlign(true); return true; }
+    if (!hit) { this.cancelPickAlign(); return true; }       // 빈 곳을 톡 → 취소
+    if (items.some(({ sel }) => sel.kind === hit.kind && sel.id === hit.id)) {
+      this.toast('🎯 맞출 상대는 지금 고른 것과 다른 배관·부속을 톡 누르세요.', { type: 'err' });
+      return true;
+    }
+    const targetSpec = hit.kind === 'pipe'
+      ? (this.state.pipes || []).find((p) => p.id === hit.id)
+      : (this.state.equipment || []).find((e) => e.id === hit.id);
+    if (!targetSpec) { this.cancelPickAlign(); return true; }
+    this.alignSelectedToTarget(items, targetSpec);
+    return true;
+  }
+
+  // 🎯 직선 맞춤 실행 — 탭한 대상의 중심선/포트 축에 고른 것들을 0.0mm 일직선으로.
+  alignSelectedToTarget(items, targetSpec) {
+    const ref = this.specsCenter(items);
+    let tPoint = null, tAxis = null, tLabel = '';
+    if (Array.isArray(targetSpec.points)) {
+      const seg = this.nearestPipeSegment(targetSpec, ref);
+      if (!seg) { this.toast('맞출 배관의 중심선을 찾지 못했습니다.', { type: 'err' }); return; }
+      tPoint = seg.a; tAxis = seg.dir; tLabel = `${targetSpec.name || '배관'} 중심선`;
+    } else {
+      const ports = this.axisPortsOf(targetSpec);
+      if (ports.length) {
+        let tp = null;
+        ports.forEach((pf) => {
+          const d = this.pointLineDist(ref, pf.p, pf.axis);
+          if (!tp || d < tp.d) tp = { pf, d };
+        });
+        tPoint = tp.pf.p; tAxis = tp.pf.axis; tLabel = tp.pf.label;
+      } else {
+        tPoint = { x: Number(targetSpec.x) || 0, y: Number(targetSpec.y) || 0, z: Number(targetSpec.z) || 0 };
+        tLabel = targetSpec.name || '부속';
+      }
+    }
+    // 맞출 원천 — 고른 것들의 배관 끝·포트 중 대상 축과 가장 나란한(같은 방향) 것.
+    const srcPorts = [];
+    items.forEach(({ spec }) => {
+      const ports = this.axisPortsOf(spec);
+      if (ports.length) ports.forEach((pf) => srcPorts.push({ pf, spec }));
+      else {
+        const c = this.specsCenter([{ spec }]);
+        srcPorts.push({ pf: { kind: 'center', nid: 'center', p: c, axis: null, label: spec.name || '부속' }, spec });
+      }
+    });
+    let src = null;
+    srcPorts.forEach((rec) => {
+      const pf = rec.pf;
+      let score;
+      if (tAxis && pf.axis) {
+        const dot = Math.abs(pf.axis.x * tAxis.x + pf.axis.y * tAxis.y + pf.axis.z * tAxis.z);
+        score = (1 - dot) * 100 + this.pointLineDist(pf.p, tPoint, tAxis);
+      } else {
+        score = Math.hypot(pf.p.x - tPoint.x, pf.p.y - tPoint.y, pf.p.z - tPoint.z);
+      }
+      if (!src || score < src.score) src = { pf, spec: rec.spec, score };
+    });
+    if (!src) { this.toast('맞출 배관·부속을 찾지 못했습니다.', { type: 'err' }); return; }
+    let wx = tPoint.x - src.pf.p.x, wy = tPoint.y - src.pf.p.y, wz = tPoint.z - src.pf.p.z;
+    if (tAxis) {
+      const along = wx * tAxis.x + wy * tAxis.y + wz * tAxis.z;
+      wx -= tAxis.x * along; wy -= tAxis.y * along; wz -= tAxis.z * along;
+    }
+    const axis = this.chooseAlignAxis(items, tAxis, wx, wz);
+    const off = axis === 'x' ? wx : wz;
+    const axisTxt = axis === 'x' ? 'X' : 'Z';
+    if (Math.abs(off) <= 0.0005) {
+      this.pickAlignMode = false;
+      const bar = $('#pickBar');
+      if (bar) bar.hidden = true;
+      this.renderProps();
+      this.markDirty();
+      this.toast(`🎯 이미 ${tLabel}와 일직선입니다 · 0.0mm`, { type: 'ok' });
+      return;
+    }
+    const delta = r3(off);
+    this.pushUndo('🎯 직선 맞춤');
+    items.forEach(({ spec }) => {
+      if (Array.isArray(spec.points)) {
+        spec.points.forEach((q) => { q[axis] = r3(q[axis] + delta); });
+        return;
+      }
+      spec[axis] = r3((Number(spec[axis]) || 0) + delta);
+    });
+    const mm = Math.round(delta * 1000);
+    const movedTxt = `${axisTxt} ${mm >= 0 ? '+' : ''}${mm}mm`;
+    this.pickAlignMode = false;
+    const bar = $('#pickBar');
+    if (bar) bar.hidden = true;
+    this.rebuild();
+    this.lastMove = `🎯 ${tLabel} 직선 맞춤 · 0.0mm (${movedTxt})`;
+    this.toast(`🎯 ${tLabel}와 일직선 맞춤 · 0.0mm (${movedTxt} 이동)`, {
+      type: 'ok', action: '되돌리기', onAction: () => this.undo(),
+    });
+  }
+
+  // ── 📏 가상 연장선 (v146) — 고른 배관·부속의 포트 중심축·배관 끝 진행 방향을 따라 ±6m 뻗는
+  //  레이저 가이드선. 다른 배관 중심선·부속 포트와 5mm 안 일직선이면 밝은 초록(#4ade80)으로 강조한다.
+  //  · scene 직속 그룹이라 refreshScene(root 재구성)과 무관하게 남고, 선택을 풀면 숨긴다.
+  //  · 3D 탭 픽(raycastVisible)은 root 만 훑으므로 이 선이 선택을 가로채지 않는다.
+  setupAxisGuides() {
+    if (this.axisGuideGroup) return;
+    const g = new THREE.Group();
+    g.name = 'axisGuides';
+    g.renderOrder = 6;
+    this.axisGuideGroup = g;
+    this.axisGuidePool = [];
+    this.axisGuides = [];
+    this.scene.add(g);
+  }
+
+  axisGuideLine(i) {
+    const pool = this.axisGuidePool;
+    if (pool[i]) return pool[i];
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const mat = new THREE.LineDashedMaterial({
+      color: GUIDE_COLOR, dashSize: 0.18, gapSize: 0.10, transparent: true, opacity: 0.55, depthTest: false,
+    });
+    const line = new THREE.Line(geo, mat);
+    line.renderOrder = 7;
+    line.visible = false;
+    line.frustumCulled = false;
+    line.userData.axisGuide = true;
+    this.axisGuideGroup.add(line);
+    pool[i] = line;
+    return line;
+  }
+
+  setAxisGuideLine(line, a, b) {
+    const pos = line.geometry.attributes.position;
+    pos.setXYZ(0, a.x, a.y, a.z);
+    pos.setXYZ(1, b.x, b.y, b.z);
+    pos.needsUpdate = true;
+    line.geometry.computeBoundingSphere();
+    line.computeLineDistances();
+    line.visible = true;
+  }
+
+  updateAxisGuides() {
+    if (!this.axisGuideGroup) this.setupAxisGuides();
+    const pool = this.axisGuidePool;
+    for (let i = 0; i < pool.length; i += 1) pool[i].visible = false;
+    const metas = [];
+    if (!this.selection || this.mode !== '3d') { this.axisGuides = metas; return; }
+    const items = this.selectedSpecs();
+    if (!items.length) { this.axisGuides = metas; return; }
+    // 비교 대상 — 다른 배관의 구간 중심선과 다른 부속·장비의 포트 축
+    const others = [];
+    (this.state.pipes || []).forEach((p) => {
+      if (!this.focusSpecVisible('pipe', p.id)) return;
+      const pts = p.points || [];
+      for (let i = 1; i < pts.length; i += 1) {
+        const a = pts[i - 1], b = pts[i];
+        const l = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+        if (l < 1e-6) continue;
+        others.push({ kind: 'pipe', id: p.id, label: `${p.name || '배관'} 중심선`, point: a,
+          axis: { x: (b.x - a.x) / l, y: (b.y - a.y) / l, z: (b.z - a.z) / l } });
+      }
+    });
+    (this.state.equipment || []).forEach((e) => {
+      if (!this.focusSpecVisible('equipment', e.id)) return;
+      this.axisPortsOf(e).forEach((pf) => {
+        others.push({ kind: 'equipment', id: e.id, label: pf.label, point: pf.p, axis: pf.axis });
+      });
+    });
+    let idx = 0;
+    items.forEach(({ sel, spec }) => {
+      this.axisPortsOf(spec).forEach((pf) => {
+        let match = null;
+        others.forEach((o) => {
+          if (o.kind === sel.kind && o.id === spec.id) return;
+          const dot = Math.abs(pf.axis.x * o.axis.x + pf.axis.y * o.axis.y + pf.axis.z * o.axis.z);
+          if (dot < GUIDE_ALIGN_DOT) return;
+          const perp = this.pointLineDist(o.point, pf.p, pf.axis);
+          if (perp <= GUIDE_ALIGN_TOL && (!match || perp < match.perp)) match = { o, perp };
+        });
+        const line = this.axisGuideLine(idx);
+        const a = { x: pf.p.x - pf.axis.x * GUIDE_HALF_LEN, y: pf.p.y - pf.axis.y * GUIDE_HALF_LEN, z: pf.p.z - pf.axis.z * GUIDE_HALF_LEN };
+        const b = { x: pf.p.x + pf.axis.x * GUIDE_HALF_LEN, y: pf.p.y + pf.axis.y * GUIDE_HALF_LEN, z: pf.p.z + pf.axis.z * GUIDE_HALF_LEN };
+        this.setAxisGuideLine(line, a, b);
+        const aligned = !!match;
+        line.material.color.setHex(aligned ? GUIDE_ALIGNED_COLOR : GUIDE_COLOR);
+        line.material.opacity = aligned ? 0.95 : 0.55;
+        line.material.needsUpdate = true;
+        metas.push({
+          index: idx, specId: spec.id, specKind: sel.kind, specName: spec.name || '',
+          kind: pf.kind, nid: pf.nid, label: pf.label,
+          point: { x: pf.p.x, y: pf.p.y, z: pf.p.z }, axis: { x: pf.axis.x, y: pf.axis.y, z: pf.axis.z },
+          halfLen: GUIDE_HALF_LEN, aligned, alignedWith: match ? match.o.label : null,
+          color: '#' + line.material.color.getHexString(), opacity: line.material.opacity,
+        });
+        idx += 1;
+      });
+    });
+    this.axisGuides = metas;
   }
 
   moveMagnetSnap(items, skipKeys) {
@@ -8024,7 +8413,11 @@ class App {
             title="옮긴 배관·부속의 접합면이 60mm 안에 오면 0.0mm로 붙이고, 15mm 안 미세 어긋남은 중심축을 자동으로 맞춥니다">🧲 자석</button>
           <button class="noz-chip" data-act="alignsnap"
             title="고른 배관·부속을 60mm 안에서 가장 가까운 접합면·중심축에 0.0mm로 바로 맞춥니다">🧲 맞춤</button>
+          <button class="noz-chip${this.pickAlignMode ? ' on' : ''}" data-act="pickalign"
+            aria-pressed="${this.pickAlignMode ? 'true' : 'false'}"
+            title="고른 배관·부속을 3D에서 다른 배관·부속을 톡 눌러 그 중심선·포트 축에 0.0mm 일직선으로 맞춥니다">🎯 직선 맞춤</button>
         </div>
+        ${this.pickAlignMode ? `<p class="hint pick-align-hint">🎯 3D에서 맞출 배관·부속을 톡 누르세요 · 다시 누르거나 ESC·빈 곳을 누르면 취소</p>` : ''}
         <p class="hint mv-readout">${lead} · 보폭 <b>${cur}mm</b>${this.lastMove ? ` · 지난 이동 ${this.lastMove}` : ''}</p>`;
   }
 
@@ -13467,7 +13860,7 @@ class App {
 
   // 두 번 톡 — 누른 자리를 화면 가운데로. 잇기·그리기·다중 선택 같은 특수 모드에서는 쓰지 않는다.
   tryDoubleTapCenter(ev) {
-    if (this.drawMode || this.multiMode || this.linkMode || this.aimPick) { this.lastTap = null; return false; }
+    if (this.drawMode || this.multiMode || this.linkMode || this.aimPick || this.pickAlignMode) { this.lastTap = null; return false; }
     const now = performance.now();
     const prev = this.lastTap;
     const same = !!prev && (now - prev.t) < 380
@@ -13516,6 +13909,8 @@ class App {
     if (this.tryDoubleTapCenter(ev)) return;
     // 🎯 엘보 자동 조준 — 상대 배관 끝·접속구를 톡 찍으면 엘보를 그쪽으로 돌린다 (v114)
     if (this.aimPick) { if (this.tryAimAt(ev)) return; }
+    // 🎯 직선 맞춤 (v146) — 탭한 다른 배관·부속의 중심선·포트 축에 고른 것을 0.0mm 일직선으로.
+    if (this.pickAlignMode) { this.tryPickAlignAt(ev); return; }
     // 🔗 잇기 모드 — 탭한 접속구(티·노즐·배관 끝)까지 커서에서 바로 배관을 연결한다.
     // (속성 창이 열려 있어도 잇기 탭은 그대로 동작해야 한다)
     if (this.linkMode) { this.tryLinkAt(ev); return; }
@@ -13611,6 +14006,7 @@ class App {
         this.twoD.setDrawMode(false); this.twoD.anchor = null; this.twoD.schedule(); return;
       }
       if (this.handMode) { this.setHandMode(false); return; }
+      if (this.pickAlignMode) { this.cancelPickAlign(); return; }
       if (this.drawMode) { this.setDrawMode(false); return; }
       if (this.selection) { this.clearSelection(); return; }
     }
@@ -13952,10 +14348,12 @@ class App {
       else requestAnimationFrame(() => { this.twoD.fit(); this.positionTwoPad(); });
     }
     if (m !== '3d' && this.handMode) this.setHandMode(false, true);
+    if (m !== '3d' && this.pickAlignMode) this.cancelPickAlign(true);
     try { localStorage.setItem('smilePiping3D.mode', m); } catch (e) { /* ignore */ }
     this.updateTwoBar();
     this.positionTwoPad();
     this.resize();
+    this.updateAxisGuides();        // v146 — 2D·P&ID에서는 가상 연장선을 숨긴다
     this.markDirty();               // v142 — 모드 전환(2D↔3D) → 잠든 3D 루프를 깨운다
     if (!quiet) {
       this.toast(m === '3d' ? '🧊 3D 모드'
@@ -14687,9 +15085,11 @@ class App {
       marker: this.cmdMarker ? this.cmdMarker.visible : null,
       hand: this.handPreviewGroup ? this.handPreviewGroup.visible : null,
       anchor: this.handAnchorDot ? this.handAnchorDot.visible : null,
+      guides: this.axisGuideGroup ? this.axisGuideGroup.visible : null,
     };
-    // 고른 것의 주황 상자·커서·손그리기 미리보기는 종이에 넣지 않는다.
+    // 고른 것의 주황 상자·커서·손그리기 미리보기·가상 연장선은 종이에 넣지 않는다.
     (this.helpers || []).forEach((h) => { h.visible = false; });
+    if (this.axisGuideGroup) this.axisGuideGroup.visible = false;
     if (this.cmdMarker) this.cmdMarker.visible = false;
     if (this.handPreviewGroup) this.handPreviewGroup.visible = false;
     if (this.handAnchorDot) this.handAnchorDot.visible = false;
@@ -14741,6 +15141,7 @@ class App {
       if (this.cmdMarker) this.cmdMarker.visible = prev.marker;
       if (this.handPreviewGroup) this.handPreviewGroup.visible = prev.hand;
       if (this.handAnchorDot) this.handAnchorDot.visible = prev.anchor;
+      if (this.axisGuideGroup) this.axisGuideGroup.visible = prev.guides !== null ? prev.guides : true;
       renderer.render(scene, this.camera);   // 화면을 원래 테마로 곧바로 되돌린다
     }
     const url = out.toDataURL('image/png');
@@ -16619,6 +17020,7 @@ class App {
       }
       else if (act === 'magnet') { this.setMagnetSnap(!this.magnetSnap); }
       else if (act === 'alignsnap') { this.snapSelectedToNearest(); return; }
+      else if (act === 'pickalign') { this.togglePickAlign(); return; }
       else if (act === 'mvdrag') {
         this.moveDrag = !this.moveDrag;
         this.renderProps();
@@ -16934,6 +17336,9 @@ class App {
     if (lbAlt) lbAlt.addEventListener('click', () => this.cycleLinkRoute());
     const lbNo = $('#linkBarCancel');
     if (lbNo) lbNo.addEventListener('click', () => this.cancelLinkRoute());
+    // 🎯 직선 맞춤 대상 선택 바 (v146) — [✕] 취소
+    const pbNo = $('#pickBarCancel');
+    if (pbNo) pbNo.addEventListener('click', () => this.cancelPickAlign());
     // 🔁 관경 전환 — 출발/도착 관경이 다를 때 도착 관경 기준으로 경로·엘보를 다시 계산 (v126)
     const lbBore = $('#linkBarBore');
     if (lbBore) lbBore.addEventListener('click', () => this.toggleLinkBore());
@@ -17409,10 +17814,12 @@ class App {
             </ul>
           </section>
           <section class="help-sec">
-            <h4>🔗 잇기 · 🧲 자석 · 정렬선</h4>
+            <h4>🔗 잇기 · 🧲 자석 · 🎯 직선 맞춤 · 📏 가상 연장선</h4>
             <ul>
               <li><b>🔗 잇기</b>를 켜고 다른 배관 끝·부속·노즐을 누르면 현재 커서에서 자동으로 연결합니다. 45°가 켜져 있으면 <b>45° 엘보 + 경사</b>로 잇습니다.</li>
               <li><b>🧲 자석</b>은 60mm 안의 접합면에서만 붙고, 끌어 옮길 때 <b>정렬 점선·배지</b>는 45mm 안에서 표시만 합니다(좌표를 강제로 당기지 않음).</li>
+              <li><b>🎯 직선 맞춤</b> — 배관·부속을 고르고 누른 뒤 3D에서 맞출 다른 배관·부속을 톡 누르면, 그 중심선·포트 축에 <b>0.0mm 일직선</b>으로 옮깁니다. 어긋난 수평 축(X·Z) 하나만 움직입니다(높이·얹힌 배관 축 유지). 다시 누르거나 ESC·빈 곳을 누르면 취소.</li>
+              <li><b>📏 가상 연장선</b> — 배관·부속을 고르면 각 포트와 배관 끝 진행 방향으로 <b>±6m</b> 레이저 가이드선이 뻗습니다. 다른 배관 중심선·부속 포트와 <b>5mm 안 일직선</b>이면 <b>밝은 초록색</b>으로 바뀝니다.</li>
             </ul>
           </section>
           <section class="help-sec">
