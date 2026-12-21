@@ -1,3 +1,23 @@
+## 완료 — v149 (2026-12-21) · v1.0.60 — **엘보 자동조준 제거 · 🎯 이쪽 보게 돌리기(엘보) · 직선 🔗 연결 1순위**
+
+사용자 지시 `"엘보 자동조준기능은 빼고 이쪽보게 돌리기를 넣어줘"` + 사진 `34851` `"각도를 맞추면 이렇게 꺽어서 연결되는게 아니라 직선으로 가서 연결되야해"`.
+
+- **① 엘보 자동조준 제거 (`js/main.js`)**
+  - `rot3Field`에서 `data-act="aim"` 버튼(`🎯 자동 조준 — 상대 배관 끝 찍기`)과 `🎯 자동 조준` 힌트 문구 제거.
+  - 구버전 진입점 `aimPick`·`armAimElbow`·`tryAimAt`·`aimElbowAt`·`act === 'aim'`·`handleCanvasTap`의 `aimPick` 분기 제거 — `data-act="aim"`·`aimPick`·`armAimElbow`·`tryAimAt`·`aimElbowAt`·`🎯 자동 조준` 문자열 main.js 전체 0개.
+- **② 엘보(elbow·elbow45) `🎯 이쪽 보게 돌리기` (`rot3Field`·`togglePickAim`·`tryPickAimAt`·`turnElbowTo`)**
+  - `aimEligible = spec.type === 'tee' || isSideMounted(spec) || elbowLike` — 엘보 속성창 3축 회전 아래 버튼(제목: 입구 배관 축 둘레로 돌립니다 — 꺾임 각도 그대로, 입구 접합면 제자리) · `#pickBar`/힌트/토스트는 엘보용 문구(`엘보 출구`).
+  - `turnElbowTo(spec, target, label)`: 입구 배관 축 `u = legA.axis`(=`elbowBase` 격 · 입구 접합면을 지나는 축) · 회전축 위 중심 C 고정 · 대상 방향과 현재 출구(legB) 방향을 u 수직 평면에 투영 `wp`·`bp` → 오른손 회전각 `delta = atan2(u·(bp×wp), bp·wp)` → `inDir = u`·`outDir = R(u, delta)·legB`로 강체 회전(yaw·pitch·roll 흡수·비움) → **꺾임 `bend`·`spec.bend` 불변** → `reseatFitting(legA anchor)`로 입구 접합면 0.000m 유지 · `syncCursorToElbow` 새 출구로 커서 · `pushUndo('🎯 이쪽 보게 돌리기')` 1회 · 토스트 `… 바라보게 N° 돌렸습니다 · 꺾임 90° 그대로 · 입구 접합면 0.0mm` + 되돌리기.
+  - 검증: 수직 50A 배관 위 90° 엘보 → 30cm 아래 대각선 에코라인 100A 티 분기(roll 90) 톡 → 꺾임 90° 그대로(bend 없음) · 입구 접합면 틈 0.000m · 중심 제자리 · 출구 수평 투영 내적 1.000000 · 배관 자동 생성 0 · Undo 1회 복원 · 45° 엘보(elbow45)도 꺾임 45° 그대로 · 내적 1.000000.
+- **③ 🔗 연결 직선 1순위 (`linkRoutes`·`pushRoute`)**
+  - `pushRoute`: `straight = !!(info && info.straight)` → `al = 1`(정면 진입과 같은 급) · `score += 0.9` · 후보에 `straight` 표시.
+  - `linkRoutes`: ① 직선 후보 — 양쪽 접속 방향(`exDir`·`arDir`)과 A→B 내적이 0.998 초과면 기존 엄격 일직선(v148), 아니더라도 **양쪽 다 cos ≥ 0.85 이고 수평 투영 방향 일치(≥ 0.99)** 이면 높이차(경사)가 있어도 `[A, B]` 0엘보 직관을 `straight: true`로 추가(bias 0.55).
+  - 검증: 엘보로 티 분기를 맞춘 뒤 🔗 연결 → 후보 1순위가 [A, B] 직선(점 2개 · 엘보 0개 · straight · col 0 · len 1.2225m = dAB) — dotF = dotT = 0.9693(완화 조건) · 꺾이는 2엘보 후보(1.2316m·1.2576m)보다 먼저 · linkBar `50A · TE-124 티 분기 분기 · 1.22m · 1/3길`('엘보' 표시 없음) · 확정 → 새 배관 1개(50A 직관) · 엘보 추가 0 · 시작=엘보 출구 0.000m · 끝=티 분기 0.000m · 토스트 `… 연결했습니다 · 1.22m · 50A`.
+- **④ 회귀**: `verify-v148.py --browser-only` **26/26 PASS**(대각 티 aim · 외벽 소켓 aim · 대각 연결 · 65° 회전 엘보 · push · 스크롤 · v146/v147) · `verify-v149.py --browser-only` **25/25 PASS**(티·외벽 소켓 aim 회귀 · 예시 도면 · 콘솔·페이지 에러 0).
+- **스크린샷**: `preview-v149-elbow-aim.png` — 수직 50A 배관 위 파란 엘보 → 대각선 에코라인 위 티 분기로 **꺾임 없이 직선** 연결된 장면.
+- **APK/AAB**: `downloads/easypipe-v1.0.60.apk` 9,798,359 B · MD5 `78974c39843e6a011cdb4dd612d33e2d` · `easypipe-v1.0.60.aab` 7,153,472 B · versionCode 62 · versionName 1.0.60 · v2 서명 유지(apksigner Verifies) · aapt2 badging 62/1.0.60 · APK assets `?v=149` · turnElbowTo · straight · data-act="aim" 없음 · Play Console 제출 안 함.
+- **라이브 검증(배포 후 기록 예정)** — 웹 배포 커밋 · `verify-v149.py` 25/25+파일 · `verify-v149-live.py` · `verify-download.py` · Release `v1.0.60`.
+
 ## 완료 — v148 (2026-12-21) · v1.0.59 — **🎯 이쪽 보게 돌리기 · 대각선 🔗 연결 · ➡️ 늘리기 길이 수정 · 속성창 스크롤 고정**
 
 사용자 승인 4건(사진 `34843` 대각선 에코라인 100A 위 TE-124 티 분기·파란 50A 엘보 끝 각도 문제 · `34839` `➡️ 부품 길이만큼 늘리기`에서 `티 분기관(면간 210mm)을 넣기에는 배관이 짧습니다` 거절 · 영상 `34838` 이동 버튼 누를 때 속성창 스크롤 밀림).

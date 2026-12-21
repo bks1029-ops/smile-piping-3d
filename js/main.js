@@ -24,19 +24,19 @@ import {
   isSideMounted, isWallType, wallNippleLen, socketDims,
   MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
   steamTrapLen, movLen,
-} from './store.js?v=148';
-import { buildScene, setCadDetail } from './builders.js?v=148';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=148';
-import { buildOBJ } from './obj.js?v=148';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=148';
-import { parseCommand, CMD_HELP } from './cmd.js?v=148';
-import { buildDimItems } from './dims.js?v=148';
-import { buildAiImageParts } from './zoom.js?v=148';
-import { TwoD } from './twod.js?v=148';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=148';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=148';
+} from './store.js?v=149';
+import { buildScene, setCadDetail } from './builders.js?v=149';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=149';
+import { buildOBJ } from './obj.js?v=149';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=149';
+import { parseCommand, CMD_HELP } from './cmd.js?v=149';
+import { buildDimItems } from './dims.js?v=149';
+import { buildAiImageParts } from './zoom.js?v=149';
+import { TwoD } from './twod.js?v=149';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=149';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=149';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=148';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=149';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -579,7 +579,7 @@ class App {
     this.cmdMarked = false;
     // 🔗 잇기 — 켠 상태에서 접속구를 탭하면 커서에서 그 자리까지 바로 연결한다
     this.linkMode = false;
-    this.aimPick = null;          // 🎯 엘보 자동 조준 대기 중인 엘보 id (v114)
+    // v149 — 예전 엘보 자동 조준 진입점은 사용자 지시("엘보 자동조준기능은 빼고 이쪽보게 돌리기를 넣어줘")로 제거. 엘보는 🎯 이쪽 보게 돌리기로 돌린다.
     this.pickAlignMode = false;   // 🎯 직선 맞춤 — 3D에서 맞출 상대를 톡 누르는 중 (v146)
     this.pickAimId = null;        // 🎯 이쪽 보게 돌리기 — 3D에서 분기가 바라볼 대상을 톡 누르는 중인 부속 id (v148)
     this.axisGuides = [];         // 📏 선택한 배관·부속의 가상 연장선 메타 (v146)
@@ -4918,12 +4918,14 @@ class App {
     this.markDirty();
   }
 
-  // ── 🎯 이쪽 보게 돌리기 (v148) ────────────────────────────────────────────
+  // ── 🎯 이쪽 보게 돌리기 (v148 · v149 엘보 추가) ──────────────────────────
   //  사용자 제보(사진 34843): 대각선 에코라인 100A 배관 위 TE-124 티 분기와 파란 50A 엘보 끝을
   //  연결하려는데 정확한 회전 각도를 몰라 연결이 안 됐다.
   //  · 티 — 분기 포트가 3D에서 톡 누른 대상(엘보 끝·배관 끝·부속 포트)을 바라보도록
   //    본관 축(spec.dir = 티 로컬 +X = roll 이 도는 축) 둘레로 roll 각도를 계산해 돌린다.
   //  · 외벽 용접 소켓·니쁠·계기 — 배관 중심축 둘레로 공전(orbitGaugeOnPipe)시켜 normal 이 대상을 보게 한다.
+  //  · v149 엘보(elbow·elbow45) — 입구 배관 축(legA) 둘레로 출구(legB)만 돌려 대상을 바라보게 한다.
+  //    꺾임 각도(bend)와 입구 접합면은 그대로다(사용자 지시: "엘보 자동조준기능은 빼고 이쪽보게 돌리기를 넣어줘").
   //  · 실행취소 1회로 원래 각도로 돌아간다.
   pickAimBar(show, text) {
     const bar = $('#pickBar');
@@ -4933,14 +4935,19 @@ class App {
   }
 
   togglePickAim(spec) {
-    if (!spec || !(spec.type === 'tee' || isSideMounted(spec))) return;
+    const isElbow = !!spec && (spec.type === 'elbow' || spec.type === 'elbow45');
+    if (!spec || !(spec.type === 'tee' || isSideMounted(spec) || isElbow)) return;
     if (this.pickAimId === spec.id) { this.cancelPickAim(); return; }
     if (this.mode !== '3d') { this.toast('🎯 이쪽 보게 돌리기는 3D 모드에서 씁니다.', { type: 'err' }); return; }
     if (this.pickAlignMode) { this.pickAlignMode = false; }
     this.pickAimId = spec.id;
-    this.pickAimBar(true, '🎯 이쪽 보게 돌리기 — 바라볼 대상(엘보·배관 끝·부속 포트)을 3D에서 톡 누르세요 · 다시 누르면 취소');
+    this.pickAimBar(true, isElbow
+      ? '🎯 이쪽 보게 돌리기 — 엘보 출구가 바라볼 대상(티 분기·배관 끝·부속 포트)을 3D에서 톡 누르세요 · 다시 누르면 취소'
+      : '🎯 이쪽 보게 돌리기 — 바라볼 대상(엘보·배관 끝·부속 포트)을 3D에서 톡 누르세요 · 다시 누르면 취소');
     this.renderProps();
-    this.toast('🎯 이쪽 보게 돌리기 — 분기가 바라볼 대상(엘보 끝·배관 끝·접속구)을 3D에서 톡 누르세요.');
+    this.toast(isElbow
+      ? '🎯 이쪽 보게 돌리기 — 엘보 출구가 바라볼 대상(티 분기·배관 끝·접속구)을 3D에서 톡 누르세요. (입구는 붙은 자리 그대로 · 꺾임 각도 유지)'
+      : '🎯 이쪽 보게 돌리기 — 분기가 바라볼 대상(엘보 끝·배관 끝·접속구)을 3D에서 톡 누르세요.');
     this.markDirty();
   }
 
@@ -4966,7 +4973,7 @@ class App {
       const hit = this.firstPickHit(ray);
       if (hit && hit.point) {
         if (hit.kind === 'equipment' && hit.id === spec.id) {
-          this.toast('🎯 분기를 향할 대상(다른 엘보 끝·배관 끝·접속구)을 톡 누르세요 — 자기 자신은 제외됩니다.', { type: 'err' });
+          this.toast('🎯 향할 대상(다른 엘보 끝·배관 끝·접속구)을 톡 누르세요 — 자기 자신은 제외됩니다.', { type: 'err' });
           return true;
         }
         target = { x: hit.point.x, y: hit.point.y, z: hit.point.z };
@@ -4978,8 +4985,87 @@ class App {
     }
     if (!target) { this.cancelPickAim(); return true; }       // 빈 곳을 톡 → 취소
     if (spec.type === 'tee') this.turnTeeBranchTo(spec, target, label);
+    else if (spec.type === 'elbow' || spec.type === 'elbow45') this.turnElbowTo(spec, target, label);
     else this.turnSideFittingTo(spec, target, label);
     return true;
+  }
+
+  // v149 — 엘보의 출구(legB)가 target 을 바라보도록, 입구 배관 축 u(= legA 축) 둘레로 엘보를 강체 회전한다.
+  //  · 회전축이 입구 접합면 중심을 지나므로 입구 접합면(legA tip)과 중심 C 는 제자리 그대로다.
+  //  · 꺾임 각도(bend, 90°·45°·임의)는 절대 바꾸지 않는다 — legB 는 u 에 대해 일정한 원뿔 각도
+  //    (u·legB = -cos bend)를 유지한 채 수직 평면 위에서만 돈다. 그래서 target 방향의 수직 평면 투영을
+  //    출구 투영이 가장 정면으로 바라보는 회전각 delta 를 계산해 inDir·outDir 를 돌린다(자세 = elbowBasis).
+  //  · 실행취소 1회로 원래 각도로 돌아간다.
+  turnElbowTo(spec, target, label) {
+    const clearMode = () => { this.pickAimId = null; this.pickAimBar(false); };
+    const faces = equipConnectFaces(spec);
+    const legA = faces.find((f) => f.nid === 'legA');
+    const legB = faces.find((f) => f.nid === 'legB');
+    if (!legA || !legB) {
+      clearMode(); this.renderProps();
+      this.toast('엘보의 입구·출구 방향을 찾지 못했습니다.', { type: 'err' });
+      return;
+    }
+    const u = { x: legA.axis.x, y: legA.axis.y, z: legA.axis.z };
+    const C = { x: Number(spec.x) || 0, y: Number(spec.y) || 0, z: Number(spec.z) || 0 };
+    const w = { x: target.x - C.x, y: target.y - C.y, z: target.z - C.z };
+    const wl = Math.hypot(w.x, w.y, w.z);
+    // 입구 배관 축 u 에 수직인 평면으로 target 방향·현재 출구 방향을 투영
+    const wAlong = w.x * u.x + w.y * u.y + w.z * u.z;
+    const wp = { x: w.x - u.x * wAlong, y: w.y - u.y * wAlong, z: w.z - u.z * wAlong };
+    const wpl = Math.hypot(wp.x, wp.y, wp.z);
+    const b = { x: legB.axis.x, y: legB.axis.y, z: legB.axis.z };
+    const bAlong = b.x * u.x + b.y * u.y + b.z * u.z;
+    const bp = { x: b.x - u.x * bAlong, y: b.y - u.y * bAlong, z: b.z - u.z * bAlong };
+    const bpl = Math.hypot(bp.x, bp.y, bp.z);
+    if (wl < 0.02 || wpl < Math.max(0.005, wl * 0.05) || bpl < 0.02) {
+      clearMode(); this.renderProps();
+      this.toast('🎯 대상이 입구 배관 축 위에 있어 돌릴 방향을 정할 수 없습니다 — 옆으로 떨어진 대상(티 분기·배관 끝)을 톡 누르세요.', { type: 'err' });
+      return;
+    }
+    // 축 u 오른손 양수 회전각 — bp 를 wp 에 포갤 때의 delta
+    const cross = { x: bp.y * wp.z - bp.z * wp.y, y: bp.z * wp.x - bp.x * wp.z, z: bp.x * wp.y - bp.y * wp.x };
+    const sinA = (u.x * cross.x + u.y * cross.y + u.z * cross.z) / (bpl * wpl);
+    const cosA = (bp.x * wp.x + bp.y * wp.y + bp.z * wp.z) / (bpl * wpl);
+    const deltaDeg = Math.atan2(sinA, cosA) * 180 / Math.PI;
+    clearMode();
+    if (Math.abs(deltaDeg) < 0.05) {
+      this.renderProps(); this.markDirty();
+      this.toast(`🎯 이미 ${label}을(를) 바라보고 있습니다 · 0.0°`, { type: 'ok' });
+      return;
+    }
+    this.pushUndo('🎯 이쪽 보게 돌리기');
+    // 회전 전 엘보 출구 자리 — 돌린 뒤 커서를 새 출구로 옮긴다(syncCursorToElbow)
+    const eb = this.elbowFacesFor(spec);
+    // 입구 접합면 앵커 — 회전축이 이 점을 지나므로 제자리여야 한다.
+    const anchor = { nid: 'legA', point: { x: legA.tip.x, y: legA.tip.y, z: legA.tip.z }, ax: { x: -u.x, y: -u.y, z: -u.z } };
+    const th = deltaDeg * Math.PI / 180;
+    const c = Math.cos(th), s = Math.sin(th);
+    const rotU = (v) => {
+      const d = v.x * u.x + v.y * u.y + v.z * u.z;
+      const cx = u.y * v.z - u.z * v.y, cy = u.z * v.x - u.x * v.z, cz = u.x * v.y - u.y * v.x;
+      return {
+        x: v.x * c + cx * s + u.x * d * (1 - c),
+        y: v.y * c + cy * s + u.y * d * (1 - c),
+        z: v.z * c + cz * s + u.z * d * (1 - c),
+      };
+    };
+    const nB = rotU(b);
+    // inDir·outDir 를 u 둘레로 강체 회전하고, 덧씌워 둔 yaw·pitch·roll 은 여기에 흡수해 비운다.
+    //  → equipBasis(elbowBasis(inDir, outDir)) 가 정확히 R(u, delta) 만큼 돌아간 자세와 같다. bend 는 손대지 않는다.
+    spec.inDir = [r3(u.x), r3(u.y), r3(u.z)];
+    spec.outDir = [r3(nB.x), r3(nB.y), r3(nB.z)];
+    delete spec.yaw; delete spec.pitch; delete spec.roll;
+    // 입구 접합면 틈 0.000m 유지 + 커서를 새 출구로
+    const kept = this.reseatFitting(spec, anchor);
+    const synced = eb ? this.syncCursorToElbow(spec, eb) : false;
+    this.rebuild();
+    this.markDirty();
+    const degTxt = Math.round(Math.abs(deltaDeg) * 10) / 10;
+    const bend = elbowBendOf(spec);
+    this.lastMove = `🎯 ${label} 방향으로 ${degTxt}° 회전`;
+    this.toast(`🎯 ${spec.name} — ${label}을(를) 바라보게 ${degTxt}° 돌렸습니다 · 꺾임 ${bend}° 그대로 · 입구 접합면 ${kept ? '제자리' : '0.0mm'}`,
+      { type: 'ok', action: '되돌리기', onAction: () => this.undo() });
   }
 
   // 티 분기 포트가 target 을 바라보도록 본관 축(roll 회전축) 둘레로 돌린다.
@@ -7205,6 +7291,8 @@ class App {
       // v135 — 미세 오차 흡수(직선) 후보는 좌표 오차를 그대로 안고 한 줄로 이으므로,
       //  방향 판정(al)·점수를 정면 진입과 똑같이 대해 준다(absorbed 표시).
       const absorb = !!(info && info.absorb);
+      // v149 — 직선 1순위 후보([A, B] 0엘보). 방향이 cos ≥ 0.85 안이면 정면 진입과 똑같이 대해 준다.
+      const straight = !!(info && info.straight);
       let pts;
       if (info && Array.isArray(info.rawPts) && info.rawPts.length >= 2) {
         pts = info.rawPts.map((q) => ({ ...q }));
@@ -7278,17 +7366,18 @@ class App {
       if (endA) {
         // v116 — 마지막 진입 구간이 접속구 방향(endA)과 **정확히 같아야** 한다. 옆면·등 뒤로
         //  꽂히는 길(수직·반대)은 크게 깎아, 정면 진입 후보가 항상 1순위가 되게 한다.
-        al = absorb ? 1 : dot(dirv, o.toDir);
-        score += absorb ? 5 : (al > 0.999 ? 5 : (al < -0.999 ? -20 : -8));
+        //  v149 — 직선(straight) 후보는 al = 1 로 두어 정면 진입과 같은 급으로 평가한다.
+        al = (absorb || straight) ? 1 : dot(dirv, o.toDir);
+        score += (absorb || straight) ? 5 : (al > 0.999 ? 5 : (al < -0.999 ? -20 : -8));
         // 진입 구간이 엘보 하나 앉을 길이도 안 되면(20mm 진입 등) 방향만 맞는 척하는 길이다 —
         //  위로 올라갔다가 내려오는 정식 진입(B_pre 경유)을 고르게 한다.
-        if (!absorb && al > 0.999 && lastSeg < stub - 1e-6) score -= 6;
+        if (!absorb && !straight && al > 0.999 && lastSeg < stub - 1e-6) score -= 6;
       } else if (o.toDir) {
         // v148 — 대각(비스듬한) 방향으로 들어가는 후보도 정면 진입과 같은 기준으로 점수를 준다:
         //  마지막 구간이 toDir 과 정확히 같으면 크게 가점 → ranked() 의 정면 진입 후보로 잡힌다.
-        al = dot(dirv, o.toDir);
-        score += al > 0.999 ? 5 : (al < -0.999 ? -20 : -8);
-        if (al > 0.999 && lastSeg < stub - 1e-6) score -= 6;
+        al = straight ? 1 : dot(dirv, o.toDir);
+        score += straight ? 5 : (al > 0.999 ? 5 : (al < -0.999 ? -20 : -8));
+        if (!straight && al > 0.999 && lastSeg < stub - 1e-6) score -= 6;
       }
       // v133 — 엘보가 겹치는 짧은 구간이 있는 후보는 크게 깎는다(깨끗한 후보가 우선).
       if (legBad) score -= 18 * legBad;
@@ -7305,12 +7394,14 @@ class App {
       score -= 0.35 * pe.elbows.length;
       score -= 0.02 * len;        // 방향·꺾임이 같으면 짧은 길 — 불필요하게 돌아가지 않게
       if (bias) score += bias;
+      // v149 — 방향을 맞춘 엘보→티처럼 직선 [A, B] 0엘보 후보는 꺾이는 우회보다 항상 먼저(1순위).
+      if (straight) score += 0.9;
       // 겹치는 장애물이 있으면 크게 깎는다 — 충돌 없는 후보가 점수와 무관하게 앞에 온다.
       if (col.count) score -= 45 * col.count + 6 * col.overlap;
       out.push({
         points: P, runs: pe.runs, elbows: pe.elbows, len, score, al, pre, lastSeg, legBad,
         colCount: col.count, colOverlap: col.overlap, colHits: col.hits,
-        absorbed: absorb, jog45: !!(info && info.jog45),
+        absorbed: absorb, jog45: !!(info && info.jog45), straight,
       });
     };
     // 대상 T 까지의 직교 후보를 만든다.
@@ -7440,19 +7531,37 @@ class App {
     const td = dirUnit(o.toDir);
     const diagFrom = !!fd && !startA;
     const diagTo = !!td && !endA;
-    if (diagFrom || diagTo) {
-      // 출발·도착 방향 — 대각이면 그 벡터, 직교 축이면 축 벡터(두 방향이 섞인 경우까지 함께 처리)
-      const exDir = fd || (startA ? axisVec(startA) : null);
-      const arDir = td || (endA ? axisVec(endA) : null);
+    // 출발·도착 방향 — 대각이면 그 벡터, 직교 축이면 축 벡터(두 방향이 섞인 경우까지 함께 처리)
+    const exDir = fd || (startA ? axisVec(startA) : null);
+    const arDir = td || (endA ? axisVec(endA) : null);
+    // ① 직선 1순위 (v148 엄격 일직선 · v149 완화 일직선).
+    //  사용자 지시(사진 34851): "각도를 맞추면 이렇게 꺽어서 연결되는게 아니라 직선으로 가서 연결되야해".
+    //  · 🎯 이쪽 보게 돌리기로 엘보 출구를 티 분기 쪽에 맞추면 fromDir·toDir 은 다 같은 수평 대각 방향인데,
+    //    높이차 때문에 A→B 가 살짝 경사(cos 0.85~0.998)라 엘보 0개 직선이 아니라 2엘보 우회가 뽑혔다.
+    //  · 이제 나가는 방향·들어오는 방향과 A→B 가 양쪽 다 cos ≥ 0.85(약 32° 이내)이고 수평 투영 방향이
+    //    일치(cos ≥ 0.99)하면, 높이차(경사)가 있어도 꺾지 않고 [A, B] 직관 하나를 1순위 후보로 낸다.
+    {
       const dvAB = { x: B.x - A.x, y: B.y - A.y, z: B.z - A.z };
       const dAB = Math.hypot(dvAB.x, dvAB.y, dvAB.z);
-      // ① 일직선 — 나가는 방향·들어오는 방향과 같은 직선 위면 엘보 0개 직관
-      if (dAB > 0.02) {
+      if (dAB > 0.02 && (exDir || arDir)) {
         const uAB = { x: dvAB.x / dAB, y: dvAB.y / dAB, z: dvAB.z / dAB };
-        const okF = !exDir || dot(uAB, exDir) > 0.998;
-        const okT = !arDir || dot(uAB, arDir) > 0.998;
-        if (okF && okT) pushRoute([], 0.45, { absorb: true, rawPts: [{ ...A }, { ...B }], anyBend: true });
+        const cF = exDir ? dot(uAB, exDir) : 1;
+        const cT = arDir ? dot(uAB, arDir) : 1;
+        const strict = cF > 0.998 && cT > 0.998;
+        const hUnit = (v) => {
+          if (!v) return null;
+          const l = Math.hypot(v.x || 0, v.z || 0);
+          return l > 1e-6 ? { x: v.x / l, z: v.z / l } : null;
+        };
+        const hAB = hUnit(uAB), hF = hUnit(exDir), hT = hUnit(arDir);
+        const hDot = (p, q) => ((p && q) ? p.x * q.x + p.z * q.z : 1);
+        const hOk = !!(hAB && (!hF || hDot(hAB, hF) >= 0.99) && (!hT || hDot(hAB, hT) >= 0.99));
+        const loose = !strict && cF >= 0.85 && cT >= 0.85 && hOk;
+        if (strict) pushRoute([], 0.45, { absorb: true, rawPts: [{ ...A }, { ...B }], anyBend: true, straight: true });
+        else if (loose) pushRoute([], 0.55, { absorb: true, rawPts: [{ ...A }, { ...B }], anyBend: true, straight: true });
       }
+    }
+    if (diagFrom || diagTo) {
       // ② 한 번 꺾임 — A 에서 exDir 로 뻗는 직선과 B 로 arDir 로 들어오는 직선이 만나는 점 C
       //    (A→C 는 exDir, C→B 는 arDir) — 각도가 45°·90°면 표준 엘보, 아니면 임의 각도 회전 엘보.
       if (exDir && arDir) {
@@ -9407,19 +9516,23 @@ class App {
     const numIn = (k, label, val) => `<label class="field">${label}
             <input type="number" inputmode="numeric" step="1" min="-180" max="180"
               data-rotf="${k}" value="${val}" title="${label} 각도를 도(°)로 직접 입력 — Enter 또는 다른 곳을 누르면 적용됩니다"></label>`;
-    // v148 — 🎯 이쪽 보게 돌리기 — 분기(티)·바깥 방향(외벽 소켓·니쁠·계기)이 있는 부속만.
-    //  누른 뒤 3D에서 대상을 톡 누르면 분기·바깥 방향이 그쪽을 정확히 바라보게 배관 축 둘레로 돈다.
-    const aimEligible = spec.type === 'tee' || isSideMounted(spec);
+    // v148 — 🎯 이쪽 보게 돌리기 — 분기(티)·바깥 방향(외벽 소켓·니쁠·계기)·출구(엘보)가 있는 부속.
+    // v149 — 엘보(elbow·elbow45)도 포함: 출구가 3D에서 톡 누른 대상을 바라보게 입구 배관 축 둘레로 돈다(꺾임 각도 그대로).
+    //  누른 뒤 3D에서 대상을 톡 누르면 분기·바깥 방향·출구가 그쪽을 정확히 바라보게 배관 축 둘레로 돈다.
+    const aimEligible = spec.type === 'tee' || isSideMounted(spec) || elbowLike;
     const aimOn = !!this.pickAimId && this.pickAimId === spec.id;
+    const aimWhat = elbowLike ? '엘보의 출구' : (spec.type === 'tee' ? '티의 분기 포트' : '바깥 방향(소켓·니쁠·계기)');
     const aimRow = aimEligible ? `
         <div class="prop-actions noz-actions">
           <button type="button" class="btn small accent${aimOn ? ' on' : ''}" data-act="pickaim"
             aria-pressed="${aimOn ? 'true' : 'false'}"
-            title="${spec.type === 'tee'
-    ? '티의 분기 포트가 3D에서 톡 누른 대상(엘보·배관 끝·부속 포트)을 바라보도록 본관 축 둘레로 자동으로 돌립니다'
-    : '바깥 방향(소켓·니쁠·계기)이 3D에서 톡 누른 대상(엘보·배관 끝·부속 포트)을 바라보도록 배관 중심축 둘레로 자동으로 공전합니다'}">🎯 이쪽 보게 돌리기</button>
+            title="${elbowLike
+    ? '엘보의 출구가 3D에서 톡 누른 대상(티 분기·배관 끝·부속 포트)을 바라보도록 입구 배관 축 둘레로 돌립니다 — 꺾임 각도(90°·45°)는 그대로, 입구 접합면은 제자리'
+    : (spec.type === 'tee'
+      ? '티의 분기 포트가 3D에서 톡 누른 대상(엘보·배관 끝·부속 포트)을 바라보도록 본관 축 둘레로 자동으로 돌립니다'
+      : '바깥 방향(소켓·니쁠·계기)이 3D에서 톡 누른 대상(엘보·배관 끝·부속 포트)을 바라보도록 배관 중심축 둘레로 자동으로 공전합니다')}">🎯 이쪽 보게 돌리기</button>
         </div>
-        ${aimOn ? '<p class="hint pick-aim-hint">🎯 3D에서 분기가 바라볼 대상(엘보·배관 끝·부속 포트)을 톡 누르세요 · 다시 누르거나 ESC·빈 곳을 누르면 취소</p>' : ''}` : '';
+        ${aimOn ? `<p class="hint pick-aim-hint">🎯 3D에서 ${aimWhat}가 바라볼 대상(${elbowLike ? '티 분기·배관 끝' : '엘보·배관 끝'}·부속 포트)을 톡 누르세요 · 다시 누르거나 ESC·빈 곳을 누르면 취소</p>` : ''}` : '';
     return `
         <div class="prop-section">3축 회전 <span class="rot3-now">좌우 ${yaw}° · 위아래 ${pitch}° · 축 ${roll}°</span></div>
         <div class="noz-presets">
@@ -9444,11 +9557,7 @@ class App {
         ${fine('yaw', '좌·우')}
         ${fine('pitch', '위·아래')}
         ${fine('roll', '축')}
-        ${elbowLike ? `<div class="prop-actions noz-actions">
-          <button type="button" class="btn small accent" data-act="aim"
-            title="엘보 입구는 지금 붙은 자리에 그대로 두고, 상대 배관 끝·접속구를 톡 찍으면 그쪽을 정확히 바라보도록 꺾임 각도를 계산해 돌리고 바로 이어붙입니다">🎯 자동 조준 — 상대 배관 끝 찍기</button>
-        </div>` : ''}
-        <p class="hint">좌·우는 세로축, 위·아래는 지금 배관 축에 수직인 수평축 둘레로 돕니다. 밸브·스트레이너는 축 회전이 손잡이만 돌립니다.${elbowLike ? ' <b>🎯 자동 조준</b>은 입구를 붙은 자리에 두고 출구만 상대 끝을 향해 돌립니다(꺾임 각도 자동).' : ''}${spec.type === 'yvalve' ? ' Y자 스트레이너는 <b>⇄ 180° 뒤집기</b>로 배관 유로는 그대로 두고 Y가지만 앞뒤(하류·상류)로 돌릴 수 있습니다.' : ''}${GAUGE_TYPES.has(spec.type) ? ' 계기는 <b>배관 중심축 둘레를 따라 공전</b>해 니쁠이 외벽에 0mm로 붙은 채 움직이고, 축 회전은 다이얼 케이스만 돌립니다.' : (isSideMounted(spec) ? ' 용접 소켓·외벽 니쁠은 <b>배관 중심축 둘레를 따라 공전</b>해 외벽 용접 자리 0mm를 유지합니다(원통 대칭이라 축 회전은 모양이 같습니다).' : '')}</p>`;
+        <p class="hint">좌·우는 세로축, 위·아래는 지금 배관 축에 수직인 수평축 둘레로 돕니다. 밸브·스트레이너는 축 회전이 손잡이만 돌립니다.${elbowLike ? ' 엘보는 <b>🎯 이쪽 보게 돌리기</b>로 입구를 붙은 자리에 두고 출구를 대상 쪽으로 돌립니다 — 꺾임 각도(90°·45°)는 그대로입니다.' : ''}${spec.type === 'yvalve' ? ' Y자 스트레이너는 <b>⇄ 180° 뒤집기</b>로 배관 유로는 그대로 두고 Y가지만 앞뒤(하류·상류)로 돌릴 수 있습니다.' : ''}${GAUGE_TYPES.has(spec.type) ? ' 계기는 <b>배관 중심축 둘레를 따라 공전</b>해 니쁠이 외벽에 0mm로 붙은 채 움직이고, 축 회전은 다이얼 케이스만 돌립니다.' : (isSideMounted(spec) ? ' 용접 소켓·외벽 니쁠은 <b>배관 중심축 둘레를 따라 공전</b>해 외벽 용접 자리 0mm를 유지합니다(원통 대칭이라 축 회전은 모양이 같습니다).' : '')}</p>`;
   }
 
   // ── 각도(도) 직접 입력 (v114) — 속성 창 숫자칸 ────────────────────────────────
@@ -9476,87 +9585,7 @@ class App {
       + (kept ? ' · 연결면 유지' : '') + (synced ? ' · 커서는 새 출구로' : ''));
   }
 
-  // ── 🎯 엘보 자동 조준 (v114) ─────────────────────────────────────────────
-  // 사용자 제보 `#42961`: 세로관 위 엘보와 대각으로 내려온 배관의 사잇각이 안 맞아 딱 안 물렸다.
-  //  ① 엘보를 고르고 [🎯 자동 조준] ② 상대 배관 끝·접속구를 3D에서 톡
-  //  ③ 입구(legA)는 지금 붙은 자리에 그대로 두고, 출구가 그 점을 **정확히 바라보도록**
-  //    꺾임 각도(bend)를 계산해 엘보를 다시 세운 뒤, 남은 길을 직관으로 이어붙인다.
-  armAimElbow(spec) {
-    if (!spec || !(spec.type === 'elbow' || spec.type === 'elbow45')) return;
-    this.aimPick = spec.id;
-    this.toast('🎯 자동 조준 — 엘보가 바라볼 상대 배관 끝·접속구를 3D에서 톡 누르세요. (입구는 지금 자리에 그대로)');
-  }
-
-  tryAimAt(ev) {
-    const spec = this.state.equipment.find((e) => e.id === this.aimPick);
-    if (!spec) { this.aimPick = null; return false; }
-    const t = this.connectTargetAt(ev, 44);
-    if (!t) {
-      this.toast('조준할 접속구·배관 끝을 찾지 못했습니다 — 대상에 조금 더 가까이 눌러 주세요.', { type: 'err' });
-      return true;
-    }
-    this.aimPick = null;
-    this.aimElbowAt(spec, t);
-    return true;
-  }
-
-  aimElbowAt(spec, target) {
-    const clamp = (v) => Math.max(-1, Math.min(1, v));
-    const faces = equipConnectFaces(spec);
-    const legA = faces.find((f) => f.nid === 'legA') || faces[0];
-    if (!legA) return;
-    const inA = { x: legA.axis.x, y: legA.axis.y, z: legA.axis.z };
-    const anchorTip = { x: legA.tip.x, y: legA.tip.y, z: legA.tip.z };
-    const T = { x: target.p.x, y: Math.max(0, target.p.y), z: target.p.z };
-    // 꺾임 각도와 그에 따른 면 거리가 서로 물려 있으니 두세 번 되풀이해 수렴시킨다.
-    let bend = elbowBendOf(spec);
-    let face = elbowDims(spec.type, spec.bore, bend).face;
-    let out = null;
-    let c = { x: 0, y: 0, z: 0 };
-    for (let i = 0; i < 6; i += 1) {
-      c = {
-        x: r3(anchorTip.x - inA.x * face),
-        y: Math.max(0, r3(anchorTip.y - inA.y * face)),
-        z: r3(anchorTip.z - inA.z * face),
-      };
-      const d = { x: T.x - c.x, y: T.y - c.y, z: T.z - c.z };
-      const l = Math.hypot(d.x, d.y, d.z) || 1;
-      out = { x: d.x / l, y: d.y / l, z: d.z / l };
-      const dot = inA.x * out.x + inA.y * out.y + inA.z * out.z;
-      bend = Math.max(4, Math.min(176, Math.round((180 - Math.acos(clamp(dot)) * 180 / Math.PI) * 10) / 10));
-      face = elbowDims(spec.type, spec.bore, bend).face;
-    }
-    this.pushUndo('🎯 엘보 자동 조준');
-    spec.inDir = [r3(inA.x), r3(inA.y), r3(inA.z)];
-    spec.outDir = [r3(out.x), r3(out.y), r3(out.z)];
-    spec.bend = bend;          // 임의 각도 엘보 — 치수·메시가 이 각도로 나온다
-    delete spec.yaw;
-    delete spec.pitch;
-    spec.w = face;
-    spec.x = r3(c.x);
-    spec.y = Math.max(0, r3(c.y));
-    spec.z = r3(c.z);
-    // 남은 길 — 새 출구 끝에서 대상 접속구까지 직관으로 잇는다(이미 닿아 있으면 생략).
-    const legB = equipConnectFaces(spec).find((f) => f.nid === 'legB');
-    let added = 0;
-    let gap = 0;
-    if (legB) {
-      gap = Math.hypot(T.x - legB.tip.x, T.y - legB.tip.y, T.z - legB.tip.z);
-      if (gap > 0.005) {
-        const bore = BORES[target.bore] ? target.bore : (BORES[spec.bore] ? spec.bore : this.cmdBore);
-        const pipe = makePipe({
-          name: this.nextPipeName(), bore, material: this.cmdMaterial, conn: this.cmdConn,
-          points: [{ ...legB.tip }, { x: r3(T.x), y: Math.max(0, r3(T.y)), z: r3(T.z) }],
-        });
-        this.state.pipes.push(pipe);
-        added = 1;
-      }
-    }
-    this.rebuild();
-    this.renderProps();
-    this.toast(`🎯 자동 조준 — 꺾임 ${bend}°로 ${target.label || '상대 끝'}을(를) 바라보게 돌렸습니다`
-      + (added ? ` · 남은 ${fmt(gap)}m 직관 연결` : ' · 바로 닿아 있습니다'));
-  }
+  // v149 — 예전 엘보 자동 조준(상대 배관 끝 찍기)은 사용자 지시로 제거했다. 엘보는 🎯 이쪽 보게 돌리기(turnElbowTo)를 쓴다.
 
   // ── 핸들(손잡이) 방향 — 유로는 그대로, 손잡이만 관 축 둘레로 45°·90° ───────────
   // 사용자가 수직관 위 게이트밸브에서 조이스틱 45°를 눌렀다가 밸브 전체가 돌아간 뒤
@@ -14326,7 +14355,7 @@ class App {
 
   // 두 번 톡 — 누른 자리를 화면 가운데로. 잇기·그리기·다중 선택 같은 특수 모드에서는 쓰지 않는다.
   tryDoubleTapCenter(ev) {
-    if (this.drawMode || this.multiMode || this.linkMode || this.aimPick || this.pickAlignMode || this.pickAimId) { this.lastTap = null; return false; }
+    if (this.drawMode || this.multiMode || this.linkMode || this.pickAlignMode || this.pickAimId) { this.lastTap = null; return false; }
     const now = performance.now();
     const prev = this.lastTap;
     const same = !!prev && (now - prev.t) < 380
@@ -14373,8 +14402,6 @@ class App {
     // 👆👆 두 번 톡 — 누른 곳을 회전·확대의 중심으로 부드럽게 옮긴다 (v115).
     //  배관·부속 코앞까지 파고들어 본 뒤 그 자리를 중심으로 돌려 보게 한다(화면 방향·거리는 그대로).
     if (this.tryDoubleTapCenter(ev)) return;
-    // 🎯 엘보 자동 조준 — 상대 배관 끝·접속구를 톡 찍으면 엘보를 그쪽으로 돌린다 (v114)
-    if (this.aimPick) { if (this.tryAimAt(ev)) return; }
     // 🎯 직선 맞춤 (v146) — 탭한 다른 배관·부속의 중심선·포트 축에 고른 것을 0.0mm 일직선으로.
     if (this.pickAlignMode) { this.tryPickAlignAt(ev); return; }
     // 🎯 이쪽 보게 돌리기 (v148) — 탭한 대상 쪽으로 티 분기·외벽 부속 바깥 방향을 돌린다.
@@ -17524,7 +17551,6 @@ class App {
       }
       else if (act === 'pcol') { this.setSelectedColor(btn.dataset.col || ''); }
       else if (act === 'teeBranch') { this.teeBranchAim(spec, btn.dataset.cycle === '1'); }
-      else if (act === 'aim') { this.armAimElbow(spec); }
       else if (act === 'copy') this.copySelected();
       else if (act === 'paste') this.pasteClipboard();
       else if (act === 'dup') this.duplicateSelected();
@@ -18301,7 +18327,7 @@ class App {
               <li><b>🔗 잇기</b>를 켜고 다른 배관 끝·부속·노즐을 누르면 현재 커서에서 자동으로 연결합니다. 45°가 켜져 있으면 <b>45° 엘보 + 경사</b>로 잇습니다.</li>
               <li><b>🧲 자석</b>은 60mm 안의 접합면에서만 붙고, 끌어 옮길 때 <b>정렬 점선·배지</b>는 45mm 안에서 표시만 합니다(좌표를 강제로 당기지 않음).</li>
               <li><b>🎯 직선 맞춤</b> — 배관·부속을 고르고 누른 뒤 3D에서 맞출 다른 배관·부속을 톡 누르면, 그 중심선·포트 축에 <b>0.0mm 일직선</b>으로 옮깁니다. 어긋난 수평 축(X·Z) 하나만 움직입니다(높이·얹힌 배관 축 유지). 다시 누르거나 ESC·빈 곳을 누르면 취소.</li>
-              <li><b>🎯 이쪽 보게 돌리기</b> — 티·외벽 용접 소켓·외벽 니쁠·계기의 속성 창에서 누른 뒤 3D에서 대상(엘보 끝·배관 끝·접속구)을 톡 누르면, 분기 포트·바깥 방향이 <b>그쪽을 정확히 바라보도록</b> 배관 축 둘레로 자동 회전(티)·공전(외벽 부속)합니다. 대각선 배관에서도 각도를 몰라도 바로 맞습니다 — 되돌리기 한 번이면 원래 각도로.</li>
+              <li><b>🎯 이쪽 보게 돌리기</b> — 엘보·티·외벽 용접 소켓·외벽 니쁠·계기의 속성 창에서 누른 뒤 3D에서 대상(티 분기·엘보 끝·배관 끝·접속구)을 톡 누르면, <b>엘보 출구·티 분기 포트·바깥 방향이 그쪽을 정확히 바라보도록</b> 배관 축 둘레로 회전합니다(엘보는 입구를 붙은 자리에 두고 출구만 돌며 꺾임 각도 90°·45°는 그대로, 외벽 부속은 공전). 대각선 배관에서도 각도를 몰라도 바로 맞습니다 — 되돌리기 한 번이면 원래 각도로.</li>
               <li><b>🔗 비스듬한 연결</b> — 대각선 배관의 티 분기·엘보 끝처럼 직교 축(X·Y·Z)이 아닌 방향으로도 🔗 잇기가 그 실제 방향으로 나가고 들어오는 길을 찾습니다(일직선이면 직관, 꺾이면 임의 각도 회전 엘보).</li>
               <li><b>📏 가상 연장선</b> — 배관·부속을 고르면 각 포트와 배관 끝 진행 방향으로 <b>±6m</b> 레이저 가이드선이 뻗습니다. 다른 배관 중심선·부속 포트와 <b>5mm 안 일직선</b>이면 <b>밝은 초록색</b>으로 바뀝니다.</li>
             </ul>
