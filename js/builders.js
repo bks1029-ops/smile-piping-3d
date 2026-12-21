@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf, movStyleOf, movActColorOf } from './store.js?v=146';
+import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf, movStyleOf, movActColorOf, socketDims, wallNippleLen, unionDims, isSideMounted } from './store.js?v=147';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -1972,6 +1972,8 @@ function buildReducer(spec) {
 //  · `spec.nippleThread` — 'both'(양나사·기본)는 양 끝에 수나사, 'one'(편나사)은 한쪽만
 //    수나사이고 반대쪽은 용접용 민자 끝단(베벨)이다.
 function buildNipple(spec) {
+  // v147 — 외벽에 수직으로 용접해 내미는 니쁠(mount === 'side')은 별도 형상(수나사·용접 비드·열영향부)
+  if (spec && spec.mount === 'side') return buildWallNipple(spec);
   const g = new THREE.Group();
   const bodyMat = fittingMat(spec, 0.38, 0.84);
   const threadMat = fittingShadeMat(spec, 0.86, 0.55, 0.7);
@@ -2006,6 +2008,171 @@ function buildNipple(spec) {
   }
 
   g.userData.nipple = { len: L, od: +od.toFixed(4), thread, hex: false };   // 검증용
+  return g;
+}
+
+// ── 외벽 부착 부속 공통 도우미 (v147) ─────────────────────────────────────────
+// 로컬 규약은 계기와 같다: 원점 = 배관 외벽 접합점 · 로컬 +Z = 배관 바깥 법선.
+const ringGeo = (rIn, rOut, seg = 36) => G(`ring|${rIn.toFixed(4)}|${rOut.toFixed(4)}|${seg}`,
+  () => new THREE.RingGeometry(rIn, rOut, seg));
+const openCyl = (r, h, seg = 28) => G(`ocyl|${r.toFixed(4)}|${h.toFixed(4)}|${seg}`,
+  () => new THREE.CylinderGeometry(r, r, h, seg, 1, true));
+let WALL_BORE_MAT = null;
+function wallBoreMat() {
+  if (!WALL_BORE_MAT) {
+    // 안쪽에서 보는 면까지 그려야 어두운 나사 구멍이 뚫려 보인다(DoubleSide)
+    WALL_BORE_MAT = new THREE.MeshStandardMaterial({ color: '#141a20', roughness: 0.9, metalness: 0.25, side: THREE.DoubleSide });
+  }
+  return WALL_BORE_MAT;
+}
+// 바닥이 배관 외벽 곡면 속으로 파고드는 깊이(m) — 관 반지름 r의 모서리가 곡면에 닿는 처짐(sagitta) + 여유
+function wallPen(r, spec) {
+  const R = Math.max(0.02, Number(spec && spec.wallR) || Math.max(r * 3.2, 0.06));
+  const sag = (r * r) / (2 * R);
+  return Math.max(0.004, Math.min(0.03, sag + Math.max(0.003, r * 0.12)));
+}
+// 접합부 둘레 용접 비드를 배관 원통 곡면을 따라 앉히는 폐곡선 튜브 지오메트리.
+//  · 로컬 XY 평면의 반지름 rad 원 위에서, 배관 축에 수직인 방향 성분(u)만큼 원통이 내려앉는
+//    처짐(sagitta = R − √(R²−u²))을 z에 반영한다 — 토러스 고리를 그대로 쓰면 배관 축 방향
+//    (±X)에서 파묻히고 옆(±Z)에서 떠서 반원 호 조각처럼 보였다.
+//  · wallAxis = 배관 축 방향을 로컬 XY에 적은 [ax, ay] — 배관이 어느 축으로 누워 있어도 같은 곡면.
+function weldRingGeo(rad, tube, lift, R, ax, ay) {
+  const key = `wring|${rad.toFixed(4)}|${tube.toFixed(4)}|${lift.toFixed(3)}|${R.toFixed(4)}|${ax.toFixed(2)}|${ay.toFixed(2)}`;
+  return G(key, () => {
+    const qx = -ay, qy = ax;         // 배관 축에 수직(원통 곡면이 가장 깊게 내려앉는) 방향
+    const pts = [];
+    const N = 40;
+    for (let i = 0; i < N; i += 1) {
+      const a = (i / N) * Math.PI * 2;
+      const lx = Math.cos(a) * rad, ly = Math.sin(a) * rad;
+      const u = lx * qx + ly * qy;
+      const d = Math.min(Math.abs(u), R * 0.97);
+      const sag = R - Math.sqrt(Math.max(0, R * R - d * d));
+      pts.push(new THREE.Vector3(lx, ly, -sag + tube * lift));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
+    return new THREE.TubeGeometry(curve, 56, tube, 8, true);
+  });
+}
+
+// 접합부 둘레 용접 비드 — 다단 링 3겹(안쪽 높고 두꺼움 → 바깥 토(toe) 낮고 얇음) + 열영향부(HAZ) 링 2겹.
+function wallWeldBead(g, spec, r, opt) {
+  const o = opt || {};
+  const R = Math.max(0.02, Number(spec && spec.wallR) || Math.max(r * 3.2, 0.06));
+  const wa = Array.isArray(spec && spec.wallAxis) ? spec.wallAxis : [1, 0];
+  const wx = Number(wa[0]) || 1, wy = Number(wa[1]) || 0;
+  const wl = Math.hypot(wx, wy) || 1;
+  const ax = wx / wl, ay = wy / wl;
+  const beadMat = o.beadMat || (isPaintedFitting(spec) ? fittingShadeMat(spec, 0.72, 0.5, 0.78) : MAT('#868d94', 0.46, 0.8));
+  // 낮게 옆으로 퍼지는 필렛 모양 — 안쪽이 높고 두꺼움 → 바깥 토(toe)으로 낮고 얇게, 서로 겹쳐 이음매가 안 보이게
+  const rings = [
+    { rad: r * 1.075, tube: Math.max(0.0014, r * 0.105), lift: 0.5 },
+    { rad: r * 1.175, tube: Math.max(0.0011, r * 0.085), lift: 0.34 },
+    { rad: r * 1.285, tube: Math.max(0.0008, r * 0.055), lift: 0.2 },
+  ];
+  rings.forEach((b, i) => {
+    const m = add(g, weldRingGeo(b.rad, b.tube, b.lift, R, ax, ay), beadMat, 0, 0, 0);
+    m.userData.weldBead = { ring: i + 1, rad: round4(b.rad), tube: round4(b.tube) };
+  });
+  // 열영향부(HAZ) — 배관 곡면을 따라 얇게 번진 금갈색·청회색 템퍼 띠
+  const h1 = add(g, weldRingGeo(r * 1.47, Math.max(0.0014, r * 0.048), -0.28, R, ax, ay), MAT('#645a49', 0.62, 0.62), 0, 0, 0);
+  h1.userData.heatZone = { ring: 1, rad: round4(r * 1.47) };
+  const h2 = add(g, weldRingGeo(r * 1.63, Math.max(0.0010, r * 0.028), -0.32, R, ax, ay), MAT('#48546a', 0.52, 0.72), 0, 0, 0);
+  h2.userData.heatZone = { ring: 2, rad: round4(r * 1.63) };
+  g.userData.weld = { beads: rings.length, haz: 2, wallR: round4(R), wallAxis: [round4(ax), round4(ay)], pen: round4(wallPen(r, spec)) };
+}
+
+// ── 외벽 용접 니쁠 (mount === 'side', v147) ──────────────────────────────────
+// 사용자 사진 `34831`: 굵은 배관 외벽에 수직으로 용접한 바깥 수나사 니쁠 + 두툼한 용접 비드.
+function buildWallNipple(spec) {
+  const g = new THREE.Group();
+  const bore = spec.bore || '50A';
+  const od = Math.max(0.012, Number(spec.h) || nippleOd(bore));
+  const L = Math.max(0.02, Number(spec.w) || wallNippleLen(bore));
+  const r = od / 2;
+  const pen = wallPen(r, spec);
+  const bodyMat = fittingMat(spec, 0.38, 0.84);
+  const edgeMat = MAT('#8b949c', 0.5, 0.7);
+  const threadMat = isPaintedFitting(spec) ? fittingShadeMat(spec, 0.86, 0.55, 0.7) : MAT('#d3d9df', 0.26, 0.93);
+  const dark = wallBoreMat();
+
+  // ① 몸통 — 용접 자리에서 나사 시작점까지 매끈한 강관
+  const thL = Math.min(L * 0.62, Math.max(0.022, od * 0.95));
+  const plainL = Math.max(0.006, L - thL);
+  add(g, cyl(r * 0.985, plainL + pen, 30), bodyMat, 0, 0, (plainL - pen) / 2, Math.PI / 2, 0, 0);
+  // ② 바깥 수나사 구간 — 밝은 강재 원통(속이 빈 관: 끝단 구멍이 보이게) + 나사산 롤링 링
+  add(g, openCyl(r * 1.0, thL, 30), threadMat, 0, 0, L - thL / 2, Math.PI / 2, 0, 0);
+  const pitch = Math.max(0.0026, Math.min(0.0044, od * 0.075));
+  const n = Math.max(4, Math.min(12, Math.round((thL - 0.006) / pitch)));
+  const tube = Math.max(0.0009, od * 0.032);
+  const z0 = L - 0.0035;
+  const z1 = L - thL + 0.0035;
+  for (let i = 0; i < n; i += 1) {
+    const z = n === 1 ? z0 : z0 - (i * (z0 - z1)) / (n - 1);
+    const t = add(g, torus(r * 1.005, tube), threadMat, 0, 0, z);
+    t.userData.nippleThread = i + 1;
+  }
+  // ③ 끝단 — 깔끔한 단면과 어두운 속(배관이 이어지면 가려진다)
+  const ri = Math.max(0.003, r * 0.68);
+  add(g, ringGeo(ri, r * 0.985, 30), edgeMat, 0, 0, L + 0.0003);
+  add(g, torus(r * 0.986, Math.max(0.0007, r * 0.035)), edgeMat, 0, 0, L - Math.max(0.0007, r * 0.03));
+  const bd = Math.min(L * 0.3, r * 0.8);
+  add(g, cyl(ri, 0.002, 26), dark, 0, 0, L - bd, Math.PI / 2, 0, 0);
+  add(g, openCyl(ri, bd, 26), dark, 0, 0, L - bd / 2, Math.PI / 2, 0, 0);
+  // ④ 바닥 용접 비드 + 열영향부 링
+  wallWeldBead(g, spec, r, { bodyMat });
+
+  g.userData.nipple = { len: +L.toFixed(4), od: +od.toFixed(4), thread: 'male', hex: false, wall: true, threads: n, bead: 3, haz: 2, pen: +pen.toFixed(4) };
+  return g;
+}
+
+// ── 용접 소켓 (외벽 용접 암나사 PT 소켓, v147) ──────────────────────────────
+// 사용자 사진 `34827`(150A 스팀 헤더 외벽 소켓): 두꺼운 금속 원통 몸통 · 깔끔한 단면 링 ·
+// 어두운 내경 구멍과 여러 줄의 암나사산(PT) 링 · 접합부 둘레 용접 비드 + 열영향부 링.
+function buildSocket(spec) {
+  const g = new THREE.Group();
+  const bore = spec.bore || '25A';
+  const dims = socketDims(bore);
+  const od = Math.max(0.012, Number(spec.h) || dims.od);
+  const L = Math.max(0.012, Number(spec.w) || dims.len);
+  const r = od / 2;
+  const ri = Math.max(0.004, r * 0.60);
+  const pen = wallPen(r, spec);
+  const bodyMat = fittingMat(spec, 0.38, 0.86);
+  const edgeMat = facePaintMat(spec, bodyMat, MAT('#9aa3ab', 0.35, 0.88));
+  const threadMat = isPaintedFitting(spec) ? fittingShadeMat(spec, 0.84, 0.55, 0.72) : MAT('#cfd6dc', 0.28, 0.92);
+  const dark = wallBoreMat();
+
+  // ① 두꺼운 금속 원통 몸통 — 바닥은 배관 외벽 곡면 속으로 pen만큼 파고들어 틈이 없다.
+  //    속이 빈 관(openCyl)으로 그려야 끝단 안쪽의 어두운 내경·암나사산이 보인다(원통 캡이 구멍을 덮으면 안 됨).
+  add(g, openCyl(r, L + pen, 36), bodyMat, 0, 0, (L - pen) / 2, Math.PI / 2, 0, 0);
+  // ② 바깥 끝단 — 깔끔한 단면 링 + 둥근 모서리
+  add(g, ringGeo(ri * 1.02, r * 0.995, 40), edgeMat, 0, 0, L + 0.0004);
+  add(g, torus(r * 0.988, Math.max(0.0008, r * 0.035)), edgeMat, 0, 0, L - Math.max(0.0008, r * 0.03));
+  // ③ 어두운 내경 구멍
+  const depth = Math.min(L * 0.62, Math.max(0.012, r * 1.35));
+  add(g, cyl(ri, 0.002, 32), dark, 0, 0, L - depth, Math.PI / 2, 0, 0);
+  add(g, openCyl(ri, depth, 32), dark, 0, 0, L - depth / 2, Math.PI / 2, 0, 0);
+  // ④ 암나사산(PT) — 구멍 안쪽 벽을 따라 여러 줄로 도는 밝은 나사 링
+  const pitch = dims.thread;
+  const n = Math.max(4, Math.min(8, Math.round((depth - 0.006) / pitch)));
+  const tube = Math.min(0.0022, Math.max(0.0009, r * 0.075));
+  const zTop = L - 0.0035;
+  const zBot = L - depth + 0.004;
+  for (let i = 0; i < n; i += 1) {
+    const z = n === 1 ? zTop : zTop - (i * (zTop - zBot)) / (n - 1);
+    const t = add(g, torus(ri - tube * 0.55, tube), threadMat, 0, 0, z);
+    t.userData.socketThread = i + 1;
+  }
+  // ⑤ 입구 안쪽 모따기 링
+  add(g, torus(ri * 1.01, Math.max(0.0007, r * 0.04)), threadMat, 0, 0, L - 0.001);
+  // ⑥ 외벽 용접 — 바닥 둘레에 다단 토러스 용접 비드 + 열영향부 링
+  wallWeldBead(g, spec, r, { bodyMat });
+
+  g.userData.socket = {
+    bore, od: +od.toFixed(4), len: +L.toFixed(4), innerR: +ri.toFixed(4), threads: n,
+    side: spec.mount === 'side', bead: 3, haz: 2, pen: +pen.toFixed(4),
+  };
   return g;
 }
 
@@ -2127,24 +2294,41 @@ function buildCap(spec) {
   return g;
 }
 
-// ── 유니온 (육각 조임 너트 3단 + 소켓 끝단) ─────────────
+// ── 유니온 (소켓) — 육각 조임 너트 3단 + 배관 외경과 1:1인 소켓 끝단 (v147) ──
+// 예전에는 고정 형상(반지름 0.036m)을 spec.w/0.206·spec.h/0.1 배율로 늘려, 150A 배관 중간에
+// 끼운 유니온 끝단이 Ø104mm밖에 안 돼 배관(Ø165.2)보다 가늘어져 양쪽이 붕 떴다(`34825`).
+// 이제 로컬 m 그대로 — 소켓 끝단 반지름 r = boreOd(bore)/2, 끝면이 정확히 ±W/2다.
 function buildUnion(spec) {
   const g = new THREE.Group();
+  const bore = spec.bore || SIZE_REF_BORE;
+  const dims = unionDims(bore);
+  const od = Math.max(0.012, boreOd(bore));    // 소켓 끝단 외경 = 배관 외경(boreOd) 그대로 — 0.0mm 밀착
+  const r = od / 2;                         // 소켓 끝단 반지름 = 배관 외경 / 2 (1:1)
+  const W = Math.max(0.08, Number(spec.w) || dims.len);
+  const half = W / 2;
   const nutMat = fittingMat(spec, 0.42, 0.82);
   const steel = MAT('#9aa3ab', 0.35, 0.88);
   const dark = MAT('#6f7880', 0.5, 0.7);
+  const endMat = facePaintMat(spec, nutMat, steel);
 
-  // 중앙 조임 너트 + 양쪽 육각 너트 (3단)
-  add(g, cyl(0.05, 0.06, 6), nutMat, 0, 0, 0, 0, 0, Math.PI / 2);
-  add(g, cyl(0.043, 0.042, 6), nutMat, -0.047, 0, 0, 0, 0, Math.PI / 2);
-  add(g, cyl(0.043, 0.042, 6), nutMat, 0.047, 0, 0, 0, 0, Math.PI / 2);
-  // 소켓(테이퍼) 끝단 + 틈새 링
+  // ① 양쪽 소켓 끝단 — 배관과 같은 외경(r), 끝면이 정확히 ±W/2
+  const socL = Math.min(half * 0.42, Math.max(0.016, W * 0.15));
   [-1, 1].forEach((sx) => {
-    add(g, cyl2(0.036, 0.03, 0.05, 20), facePaintMat(spec, nutMat, steel), sx * 0.078, 0, 0, 0, 0, Math.PI / 2);
-    add(g, cyl(0.038, 0.006, 20), dark, sx * 0.052, 0, 0, 0, 0, Math.PI / 2);
+    add(g, cyl(r, socL, 32), endMat, sx * (half - socL / 2), 0, 0, 0, 0, Math.PI / 2);
+    add(g, torus(r * 0.985, Math.max(0.0012, r * 0.04)), dark, sx * (half - 0.0018), 0, 0, 0, Math.PI / 2, 0);
+    add(g, cyl(r * 1.035, Math.max(0.003, W * 0.018), 30), endMat, sx * (half - socL - W * 0.009), 0, 0, 0, 0, Math.PI / 2);
   });
+  // ② 몸통(중심 축) + 양쪽 육각 너트 + 가운데 조임 너트
+  const bodyL = Math.max(0.02, W - socL * 2 - W * 0.036);
+  add(g, cyl(r * 1.14, bodyL, 32), facePaintMat(spec, nutMat, steel), 0, 0, 0, 0, 0, Math.PI / 2);
+  const hexR = r * 1.42, hexT = W * 0.105;
+  [-1, 1].forEach((sx) => {
+    add(g, cyl(hexR, hexT, 6), nutMat, sx * (half - socL - W * 0.07), 0, 0, 0, 0, Math.PI / 2);
+    add(g, torus(hexR * 0.93, Math.max(0.0012, r * 0.05)), dark, sx * (W * 0.115), 0, 0, 0, Math.PI / 2, 0);
+  });
+  add(g, cyl(r * 1.58, W * 0.19, 6), nutMat, 0, 0, 0, 0, 0, Math.PI / 2);
 
-  g.scale.set(spec.w / 0.206, spec.h / 0.1, spec.d / 0.1);
+  g.userData.union = { bore, w: +W.toFixed(4), od: +od.toFixed(4), endR: +r.toFixed(4), socketLen: +socL.toFixed(4), hex: 3 };
   return g;
 }
 
@@ -2709,7 +2893,7 @@ function buildNozzles(spec) {
 
 // 도장색이 적용되는 부속 타입(v125) — 검증·2D 표시가 이 목록으로 판단한다.
 export const PAINT_FITTING_TYPES = new Set([
-  'elbow', 'elbow45', 'tee', 'reducer', 'nipple', 'cap', 'union', 'flange', 'flow',
+  'elbow', 'elbow45', 'tee', 'reducer', 'nipple', 'cap', 'union', 'socket', 'flange', 'flow',
   'valve', 'bfly', 'yvalve', 'ball', 'check', 'safety_valve', 'bellows',
   'steam_trap', 'mov',
 ]);
@@ -2783,6 +2967,7 @@ const EQUIP_BUILDERS = {
   elbow45: buildElbow45,
   cap: buildCap,
   union: buildUnion,
+  socket: buildSocket,
   flow: buildFlow,
   flange: buildFlange,
   support: buildSupport,

@@ -1,3 +1,35 @@
+## 완료 — v147 (2026-12-21) · v1.0.58 — **🔩 외벽 용접 소켓 · 외벽 용접 니쁠 · 유니온 외경 1:1 수정**
+
+사용자 사진 `34825`(150A 배관에 유니온을 끼웠더니 절반 굵기로 쏙 들어가 양쪽이 붕 뜸) · `34827`(150A 스팀 헤더 외벽에 수직으로 용접한 두꺼운 암나사 PT 소켓 + 주변 용접 비드) · `34831`(굵은 배관 외벽에 수직으로 용접한 바깥 수나사 니쁠 + 두툼한 용접 비드). 최종 지시 `"니쁠이나 소켓을 넣으면 사진처럼 주변에 용접한것처럼 이쁘게 붙게 만들어줘"` · 이후 `"응 유니온은 필요없어"`(끼워넣기 목록에서 유니온 제거).
+
+- **① 용접 소켓(`socket`) — `js/store.js` `EQUIP_TYPES.socket`·`SOCKET_OD_K 1.30`·`socketDims`·`applySocketSize`, `js/builders.js` `buildSocket`**
+  - `EQUIP_TYPES` 피팅에 `socket`(용접 소켓·short `SK`) 신규. 관경별 소켓 외경 = `boreOd × 1.30`, 길이 = `boreOd × 1.25`(최소 30mm) — 25A Ø44.2×43mm · 100A Ø148.6×143mm.
+  - 두꺼운 금속 원통 몸통(속 빈 관) + 깔끔한 바깥 단면 링(모서리 비드) + 어두운 내경 구멍 + 여러 줄의 밝은 **암나사산(PT) 링**(25A 7줄) + 입구 모따기.
+  - `g.userData.socket = { bore, od, len, innerR, threads, side, bead: 3, haz: 2, pen }`.
+- **② 외벽 용접(`mount: 'side'`) — `isSideMounted` · `attachGaugeToPipe` · `orbitGaugeOnPipe` · `equipBasis` · `equipFlowAxis`**
+  - 위치 = 배관 외벽 접합점, `normal` = 바깥 법선(로컬 +Z). `attachGaugeToPipe(pipes, spec, normalOverride)`가 계기·소켓·외벽 니쁠 공통으로 동작하고 `wallR`(관 외벽 반지름)·`wallAxis`(로컬 XY의 배관 축 방향)·`mount:'side'`를 저장.
+  - 바닥은 관 곡면 처짐만큼(`wallPen`) 파고들어 틈 0.0mm — 150A 위 25A 소켓 y=0.883(=0.8+0.0826) · pen 5.9mm.
+- **③ 용접 비드 + 열영향부 — `wallWeldBead` · `weldRingGeo`**
+  - 배관 원통 곡면을 따라 앉는 폐곡선 튜브(사딜 곡선, `CatmullRomCurve3`+`TubeGeometry`)로 **다단 토러스 링 3겹**(안쪽 높고 두꺼움 → 바깥 토 낮고 얇음) + **열영향부(HAZ) 링 2겹**(금갈색 `#645a49` · 청회색 `#48546a`). 토러스 고리는 원통 곡면에서 호 조각처럼 보여 교체.
+  - `g.userData.weldBead`(3) · `heatZone`(2) · `weld = { beads:3, haz:2, wallR, wallAxis, pen }`.
+- **④ 외벽 용접 니쁠(`mount:'side'`) — `applyNippleSize`(side 길이) · `wallNippleLen` · `buildWallNipple`**
+  - 밝은 바깥 수나사(50A 9줄) + 매끈한 몸통 + 끝단 단면·어두운 속 + 용접 비드·HAZ. 내미는 길이 `wallNippleLen` = max(50, min(120, 외경×1.15))mm(50A 69.6→70mm).
+  - `g.userData.nipple = { len, od, thread:'male', hex:false, wall:true, threads, bead:3, haz:2, pen }`.
+- **⑤ 끼워넣기 UX — `js/main.js` `INSERT_GROUPS` · `openWallWeldModal` · `wallWeldAxes` · `insertWallFittingOnPipe`**
+  - `INSERT_GROUPS`에 `🔩 외벽 용접 (배관에 꽂기)` 그룹 — `용접 소켓 (외벽)`(`socket`) · `니쁠 (외벽)`(`nipple`, `data-side="1"`). 사용자 지시로 `유니온`·인라인 장니플 칩은 끼워넣기 목록에서 제거(기존 플랜지·레듀샤·플렉시블·스팀트랩·MOV·계기 유지).
+  - 칩을 누르면 **외벽 용접 꽂기 모달** — 위치(mm, 기본 가운데) · 분기 관경(`15A~100A`, 기본 25A — 주관이 25A 이하면 주관) · 방향(배관 축에 수직인 위/앞/뒤/아래 …). 배관을 자르지 않고 수직으로 꽂음(미절단 1구간 2점·길이 그대로) · 되돌리기.
+- **⑥ 접속구·공전·연동**
+  - 바깥 나사 끝이 `equipConnectFaces`(nid `end` · axis = normal · bore = 분기 관경) / `equipPorts`(`facePorts`, conn `socket`) 접속구 → 소켓 선택 `📍 여기서 이어 그리기` → 커서 (0, 0.926, 0)·25A·위 방향 → `200` 명령으로 25A 200mm 배관 생성(틈 0.0mm).
+  - 속성 `3축 회전` yaw/pitch → `orbitGaugeOnPipe` 공전(normal·위치 재계산, 외벽 반지름 0.0826 유지) · undo 순서 수정(공전 전 자리 복원) · roll은 "원통 대칭" 안내.
+  - 속성: `분기 관경 (외벽 용접)` · 연결 방식/방향/니쁠 나사산 칸 숨김 · 공전 안내. BOM `용접 소켓 25A` · `니쁠 (외벽 용접) 50A`.
+  - 2D 평면(`planFitting` 외벽 분기 벽선·끝단·나사 틱 · `drawSectionFitting` 단면 원) · P&ID(`pidFittingStd` 배관 중심선 분기 가지 기호) · DXF(`INLINE_FAM`·`TYPE_TAG socket:'SK'`) · Fusion(`build_socket`·`build_wall_nipple`) · `normalizeState` 왕복 유지 · `cmd.js` 별칭(용접소켓/socket) · `ai.js` 타입 설명.
+- **⑦ 유니온 외경 버그 수정 — `unionDims` · `applyUnionSize` · `buildUnion` (데이터 호환용 유지, 끼워넣기 UI 제외)**
+  - 고정 형상(반지름 0.036m)을 배율로 늘리던 것을 로컬 m 그대로 다시 그림 — 소켓 끝단 반지름 = `boreOd(bore)/2` 정확히 1:1 · `h=d=boreOd` · w = 206mm×plan(150A 298mm). 150A: endR 0.0826 · Ø165.2 · 양쪽 배관 ±0.149m 틈 0.0mm · 배관 관경 150A 유지. Fusion `build_union`도 같은 치수.
+- **⑧ 버전**: `index.html` `?v=147` · `#appVer` v147(`웹 v147 · 앱 v1.0.58`) · js 6파일 `?v=147` · `version.json` 1.0.58/60/v147 · `download.html` v1.0.58 · `build.gradle.kts` 60/1.0.58.
+- **검증 — `tools/verify-v147.py` 55/55 PASS** (390×844 모바일 · DPR 2 · has_touch) — 끼워넣기 목록(용접 소켓·니쁠만 · union 없음 · 기존 항목 유지) · 소켓 모달(2500mm·기본 25A·15A~100A·위/앞/뒤/아래) · 꽂힘(y=0.883·normal [0,1,0]·미절단 5,000mm) · 외벽 밀착·pen 5.9mm · 몸통 Ø44.2×43·암나사 7줄·비드 3겹/HAZ 2겹 · 접속구 (0,0.926,0) · fromHere→`200`(25A 200mm 틈 0.0mm) · undo 2회 복원 · 외벽 니쁠 50A(앞·z=0.083·수나사 9줄·비드 3겹/HAZ 2겹·tip z=0.152) · 공전 ↻우 45°(normal [0,-0.707,0.707]·외벽 반지름 유지)·undo 복원 · 속성 칸 정리 · 유니온 150A(w 298·h 165.2·endR 0.0826·틈 0) · 관경별 1:1(100A/80A/50A) · 2D/P&ID/DXF · BOM(`용접 소켓 25A`·`니쁠 (외벽 용접) 50A`) · normalizeState 왕복 · v146 회귀(가상 연장선 ±6m·직선 맞춤 버튼·예시 도면) · 콘솔 에러 0.
+- **스크린샷**: `preview-v147-socket-wall.png` · `preview-v147-nipple-wall.png` · `preview-v147-union-150a.png` · `preview-v147-2d.png` · `preview-v147-pid.png`
+- **APK/AAB**: `downloads/easypipe-v1.0.58.apk` 9,774,219 B · MD5 `a9ac11a0c20186917743e5faedc942d6` · `easypipe-v1.0.58.aab` 7,146,651 B · versionCode 60 · versionName 1.0.58 · 서명 SHA-256 `89:51:9B:CA:…:0F:86` 유지 · Play Console 제출 안 함(지원 티켓 `2-4942000042708` 회신 대기).
+
 ## 완료 — v146 (2026-12-21) · v1.0.57 — **🎯 직선 맞춤 · 📏 가상 연장선**
 
 사용자 제보(v145 사진 34821) — 가로 배관 위 티 분기관을 위쪽 세로 배관과 일직선으로 맞추려는데 기존 `🧲 맞춤`은 60mm 안에서만 동작해 감으로 맞춰야 했다. 사용자가 요청·승인한 2가지: ① `🎯 직선 맞춤`(하나 선택 → 다른 하나 찍어 0.0mm 일직선 정렬) ② `📏 가상 연장선`(선택 시 포트·배관 끝에서 멀리 뻗는 상시 레이저 가이드선).

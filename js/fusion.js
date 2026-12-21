@@ -1,6 +1,6 @@
 // 이지배관 — Fusion 360 스크립트(.py) 생성기
 // 씬 상태(미터)를 Fusion 360 API(내부 단위 cm)로 변환하는 자립형 스크립트를 만든다.
-import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen, pumpTypeOf } from './store.js?v=146';
+import { elbowBasis, dirBasis, gaugeBasis, equipNozzles, NOZZLE_TYPES, rollBasis, HANDLE_TYPES, FLANGE_MATE_TYPES, handleRotOf, flangeOd, flangeTh, equipBasis, gaugeHeadParts, gaugeScaleOf, nippleThreadOf, flexibleLen, pumpTypeOf } from './store.js?v=147';
 
 // 수직(axis: 'y')으로 세운 부속의 로컬 축 → 월드 축 (행 우선 3×3).
 // rot은 세워진 채로 수직축 둘레로 핸들 방향을 돌린다 (웹앱 buildEquipment와 같은 규칙).
@@ -72,6 +72,8 @@ export function buildFusionScript(state) {
           neck: hl.neck, valve: hl.valve, lever: hl.lever,
         };
       }
+      if (e.mount === 'side') item.mount = 'side';   // v147 — 외벽 용접 소켓·니쁠
+      if (e.type === 'socket') item.bore = e.bore || '25A';
       if (e.yaw) item.yaw = e.yaw;
       if (e.pitch) item.pitch = e.pitch;
       if (e.roll) item.roll = handleRotOf(e);
@@ -1223,6 +1225,42 @@ def build_nipple(comp, e, tag):
     return made
 
 
+def build_socket(comp, e, tag):
+    """용접 소켓(외벽) — v147: 배관 외벽에 수직(local +Z)으로 꽂힌 두꺼운 암나사 소켓 + 용접 비드"""
+    made = 0
+    L = float(e.get('w') or 0.043)
+    od = float(e.get('h') or 0.044)
+    r = od / 2.0
+
+    def P(lx, ly, lz):
+        return local_to_world(e, (lx, ly, lz))
+
+    if add_cylinder(comp, P(0, 0, 0), P(0, 0, L), r, tag + '_Body'):
+        made += 1
+    if add_cylinder(comp, P(0, 0, -r * 0.3), P(0, 0, 0), r * 1.3, tag + '_WeldBead'):
+        made += 1
+    return made
+
+
+def build_wall_nipple(comp, e, tag):
+    """외벽 용접 니쁠(mount side) — v147: 배관 외벽에 수직(local +Z)으로 꽂힌 수나사 니쁠 + 용접 비드"""
+    made = 0
+    L = float(e.get('w') or 0.07)
+    od = float(e.get('h') or 0.06)
+    r = od / 2.0
+
+    def P(lx, ly, lz):
+        return local_to_world(e, (lx, ly, lz))
+
+    if add_cylinder(comp, P(0, 0, 0), P(0, 0, L), r, tag + '_Body'):
+        made += 1
+    if add_cylinder(comp, P(0, 0, L * 0.38), P(0, 0, L), r * 1.05, tag + '_Thread'):
+        made += 1
+    if add_cylinder(comp, P(0, 0, -r * 0.3), P(0, 0, 0), r * 1.3, tag + '_WeldBead'):
+        made += 1
+    return made
+
+
 def build_elbow45(comp, e, tag):
     """45° 엘보 — 두 다리가 135° 벌어진 곡관 (배관은 45°만 꺾인다)"""
     made = 0
@@ -1293,24 +1331,29 @@ def build_cap(comp, e, tag):
 
 
 def build_union(comp, e, tag):
-    """유니온 — 육각 조임 너트 3단 + 양단 소켓"""
+    """유니온 — 육각 조임 너트 3단 + 배관 외경과 1:1인 소켓 끝단 (v147)"""
     made = 0
-    sx, sy, sz = _scaled(e, 0.206, 0.1, 0.1)
-    rs = (sy + sz) / 2.0
+    W = float(e.get('w') or 0.206)
+    od = float(e.get('h') or 0.1143)
+    r = od / 2.0
+    half = W / 2.0
+    socL = min(half * 0.42, max(0.016, W * 0.15))
 
     def P(lx, ly, lz):
-        return local_to_world(e, (lx * sx, ly * sy, lz * sz))
+        return local_to_world(e, (lx, ly, lz))
 
-    if add_cylinder(comp, P(-0.03, 0, 0), P(0.03, 0, 0), 0.05 * rs, tag + '_NutCenter'):
+    if add_cylinder(comp, P(-half, 0, 0), P(-half + socL, 0, 0), r, tag + '_SocketA'):
         made += 1
-    if add_cylinder(comp, P(-0.068, 0, 0), P(-0.026, 0, 0), 0.043 * rs, tag + '_NutA'):
+    if add_cylinder(comp, P(half - socL, 0, 0), P(half, 0, 0), r, tag + '_SocketB'):
         made += 1
-    if add_cylinder(comp, P(0.026, 0, 0), P(0.068, 0, 0), 0.043 * rs, tag + '_NutB'):
+    if add_cylinder(comp, P(-(half - socL), 0, 0), P(half - socL, 0, 0), r * 1.14, tag + '_Body'):
         made += 1
-    if add_cylinder(comp, P(-0.103, 0, 0), P(-0.068, 0, 0), 0.033 * rs, tag + '_SocketA'):
+    if add_cylinder(comp, P(-W * 0.19, 0, 0), P(W * 0.19, 0, 0), r * 1.58, tag + '_NutCenter'):
         made += 1
-    if add_cylinder(comp, P(0.068, 0, 0), P(0.103, 0, 0), 0.033 * rs, tag + '_SocketB'):
-        made += 1
+    for sx in (-1, 1):
+        c = sx * (half - socL - W * 0.07)
+        if add_cylinder(comp, P(c - W * 0.052, 0, 0), P(c + W * 0.052, 0, 0), r * 1.42, tag + '_Nut%d' % (0 if sx < 0 else 1)):
+            made += 1
     return made
 
 
@@ -1630,6 +1673,7 @@ def build(comp, scene, report):
         'elbow45': build_elbow45,
         'cap': build_cap,
         'union': build_union,
+        'socket': build_socket,
         'flow': build_flow,
         'flange': build_flange,
         'support': build_support,
@@ -1640,6 +1684,8 @@ def build(comp, scene, report):
     for idx, e in enumerate(scene.get('equipment', [])):
         tag = '%02d_%s' % (idx + 1, (e.get('name') or e.get('type') or 'EQ'))
         fn = builders.get(e.get('type'), build_tank)
+        if e.get('type') == 'nipple' and e.get('mount') == 'side':
+            fn = build_wall_nipple
         try:
             n = fn(comp, e, tag)
             n += build_nozzles(comp, e, tag)

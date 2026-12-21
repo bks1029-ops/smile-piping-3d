@@ -1,6 +1,6 @@
 // 이지배관 — mm 단위 한 줄 배관 명령 파서
 // 외부 API 없이 브라우저에서 바로 해석한다. 길이 단위는 기본 mm, `1.5m`처럼 m를 붙이면 미터.
-import { BORES, MATERIALS } from './store.js?v=146';
+import { BORES, MATERIALS } from './store.js?v=147';
 
 // ── 음성·구어체 보조 정규화 ─────────────────────────────────────────────
 // 현장에서 말로 하면 "50에이", "오십에이", "천", "천오백", "1,000" 처럼 들어온다.
@@ -126,6 +126,7 @@ const EQUIP_ALIASES = [
   ['레듀샤', 'reducer'], ['레듀서', 'reducer'], ['레듀사', 'reducer'], ['이경관', 'reducer'], ['축소관', 'reducer'], ['reducer', 'reducer'],
   ['육각니쁠', 'nipple'], ['단니쁠', 'nipple'], ['니쁠', 'nipple'], ['니플', 'nipple'], ['니뿔', 'nipple'], ['nipple', 'nipple'],
   ['엔드캡', 'cap'], ['배관캡', 'cap'], ['마개', 'cap'], ['캡', 'cap'], ['endcap', 'cap'], ['cap', 'cap'],
+  ['용접소켓', 'socket'], ['웰드소켓', 'socket'], ['socket', 'socket'],
   ['유니온', 'union'], ['커플링', 'union'], ['소켓', 'union'], ['union', 'union'], ['coupling', 'union'],
   ['플랜지', 'flange'], ['플렌지', 'flange'], ['후렌지', 'flange'], ['후랜지', 'flange'], ['flange', 'flange'],
   ['파이프서포트', 'support'], ['서포트', 'support'], ['지지대', 'support'], ['행거', 'support'], ['support', 'support'],

@@ -8,8 +8,8 @@
 import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
-  pumpTypeOf, hxBody,
-} from './store.js?v=146';
+  pumpTypeOf, hxBody, isSideMounted, socketDims, wallNippleLen,
+} from './store.js?v=147';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -36,7 +36,7 @@ const PAPER_LAYER_COLOR = {
 
 // 종류별 묶음 — 2D 심볼·P&ID 배치를 정할 때 쓴다.
 const VALVE_FAM = new Set(['valve', 'bfly', 'ball', 'check', 'yvalve', 'safety_valve', 'steam_trap', 'mov']);
-const INLINE_FAM = new Set(['bellows', 'flange', 'nipple', 'union', 'cap', 'reducer', 'tee', 'elbow', 'elbow45']);
+const INLINE_FAM = new Set(['bellows', 'flange', 'nipple', 'union', 'cap', 'reducer', 'tee', 'elbow', 'elbow45', 'socket']);
 const INSTR_FAM = new Set(['gauge', 'thermometer', 'flow']);
 const BODY_FAM = new Set(['header', 'hx', 'tank', 'stank', 'rtank', 'pump', 'vpump', 'mpump', 'panel', 'support', 'rack']);
 export const isFittingType = (t) => VALVE_FAM.has(t) || INLINE_FAM.has(t) || INSTR_FAM.has(t);
@@ -89,6 +89,7 @@ const TYPE_TAG = {
   steam_trap: 'ST', mov: 'MOV',
   bellows: 'FJ', reducer: 'RD', tee: 'TE', flange: 'FL', elbow: 'EL', elbow45: 'E45', nipple: 'NI',
   cap: 'CAP', union: 'UN', flow: 'FI', gauge: 'PI', thermometer: 'TI', support: 'SUP', rack: 'RK',
+  socket: 'SK',
 };
 
 /** 이름에서 짧은 태그만 (없으면 '') — `PUMP-101 원심펌프` → `PUMP-101` */
@@ -1929,6 +1930,16 @@ function drawSectionFitting(sh, e, c, rr, sel, opt) {
   } else if (t === 'flange' || t === 'nipple' || t === 'union') {
     // 플랜지·니쁠·유니온 — 판 바깥 링을 조금 큰 원으로(배관 외경 원보다 플랜지 외경이 크다)
     sh.c(lay, c, r * 1.16, { sel, thin: true });
+    if (t === 'nipple' && e.mount === 'side') sh.c(lay, c, r * 0.72, { sel, thin: true });
+  } else if (t === 'socket') {
+    // v147 용접 소켓(외벽) — 소켓 외경 원 + 암나사 내경 원 + 나사 이빨 표시
+    sh.c(lay, c, r * 1.24, { sel, thin: true });
+    sh.c(lay, c, r * 0.76, { sel, thin: true });
+    for (let i = 0; i < 4; i += 1) {
+      const a = Math.PI / 4 + i * Math.PI / 2;
+      L([c[0] + Math.cos(a) * r * 0.76, c[1] + Math.sin(a) * r * 0.76],
+        [c[0] + Math.cos(a) * r * 1.24, c[1] + Math.sin(a) * r * 1.24], { thin: true });
+    }
   }
 }
 
@@ -2283,6 +2294,32 @@ function planFitting(sh, occ, e, sel, view, segs2d, opt) {
     const so = o.secOff && o.secOff.get(e.id);
     const cc = so ? [c[0] + so.dx, c[1] + so.dy] : c;
     drawSectionFitting(sh, e, cc, Math.max(0.03, od / 2), sel, so ? { anchor: c, stack: so } : undefined);
+    return;
+  }
+  // v147 — 외벽 용접 소켓·니쁠: 배관 외벽 접합점(c)에서 바깥 법선(A) 방향으로 길이만큼 뻘는다
+  if ((t === 'socket' || t === 'nipple') && e.mount === 'side') {
+    const Lw = Math.max(0.03, Number(e.w) || (t === 'socket' ? socketDims(bore).len : wallNippleLen(bore)));
+    const rw = Math.max(0.012, (Number(e.h) || od) / 2);
+    sh.l(lay, at(0, -rw * 1.28), at(0, rw * 1.28), { sel, thick: 1 });          // 용접 자리(콜라)
+    sh.l(lay, at(0, -rw), at(Lw, -rw), { sel });                                 // 몸통 벽선
+    sh.l(lay, at(0, rw), at(Lw, rw), { sel });
+    sh.l(lay, at(Lw, -rw), at(Lw, rw), { sel, thick: 1 });                       // 끝단
+    sh.l(lay, at(0, 0), at(Lw, 0), { sel, thin: true, lt: 'center', dash: [0.06, 0.04] });
+    if (t === 'socket') {
+      // 암나사 구멍(끝단 절반) + 나사산 틱
+      sh.l(lay, at(Lw * 0.42, -rw * 0.58), at(Lw, -rw * 0.58), { sel, thin: true });
+      sh.l(lay, at(Lw * 0.42, rw * 0.58), at(Lw, rw * 0.58), { sel, thin: true });
+      for (let i = 0; i < 3; i += 1) {
+        const x = Lw * (0.55 + 0.15 * i);
+        sh.l(lay, at(x, -rw * 0.58), at(x, rw * 0.58), { sel, thin: true });
+      }
+    } else {
+      // 바깥 수나사(끝단 쪽) 틱
+      for (let i = 0; i < 4; i += 1) {
+        const x = Lw * (0.55 + 0.12 * i);
+        sh.l(lay, at(x, -rw), at(x, rw), { sel, thin: true });
+      }
+    }
     return;
   }
   // 심볼이 유로 축으로 뻗는 반길이 — 접합면(±w/2)보다 짧으면 그 틈을 선으로 잇는다.
@@ -3330,6 +3367,39 @@ function pidFittingStd(sh, e, sel, view, segs2d, pipeEnds, secOff) {
     }
     return out;
   };
+
+  // ── v147 외벽 용접 소켓·니쁠 — P&ID 단선: 배관 중심선에서 바깥으로 분기되는 짧은 가지 기호 ──
+  if ((t === 'socket' || t === 'nipple') && e.mount === 'side') {
+    const Lw = Math.max(0.03, Number(e.w) || (t === 'socket' ? socketDims(bore).len : wallNippleLen(bore)));
+    // 배관 중심선에 바닥을 앉힌다 — 접합점(c)에서 가장 가까운 단선 위 점
+    let base = c;
+    if (segs2d && segs2d.length) {
+      let best = null;
+      for (const s of segs2d) {
+        const dx = s[1][0] - s[0][0], dy = s[1][1] - s[0][1];
+        const L2 = dx * dx + dy * dy;
+        if (L2 < 0.0004) continue;
+        let k = ((c[0] - s[0][0]) * dx + (c[1] - s[0][1]) * dy) / L2;
+        k = Math.max(0, Math.min(1, k));
+        const px = s[0][0] + dx * k, py = s[0][1] + dy * k;
+        const dd = Math.hypot(c[0] - px, c[1] - py);
+        if (dd < 0.45 && (!best || dd < best.d)) best = { d: dd, p: [px, py] };
+      }
+      if (best) base = best.p;
+    }
+    const bAt = (a, b) => [base[0] + A[0] * a + az[0] * b, base[1] + A[1] * a + az[1] * b];
+    const H = Math.max(W, 0.038);
+    fitL(bAt(0, -H * 1.25), bAt(0, H * 1.25));      // 용접 자리(바닥 링)
+    fitL(bAt(0, -H), bAt(Lw, -H));                   // 몸통 두 벽
+    fitL(bAt(0, H), bAt(Lw, H));
+    fitL(bAt(Lw, -H), bAt(Lw, H));                   // 바깥 끝 면
+    if (t === 'socket') fitL(bAt(Lw * 0.62, -H), bAt(Lw * 0.62, H), { thin: true });   // 암나사 구멍
+    else {
+      fitL(bAt(Lw * 0.55, -H), bAt(Lw * 0.55, H), { thin: true });                    // 수나사 구간
+      fitL(bAt(Lw * 0.78, -H), bAt(Lw * 0.78, H), { thin: true });
+    }
+    return;
+  }
 
   // ── 레듀샤 — 동심 삼각형 ──────────────────────────────────────────────
   //  **큰 관 쪽이 밑변(수직선), 작은 관 쪽이 꼭짓점** — 실제 외경을 비교해 정한다(v1.0.22).

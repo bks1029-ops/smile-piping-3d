@@ -133,7 +133,7 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
 - 밸브·피팅·계기의 y는 그 물체의 중심 높이다 (배관에 달면 배관 중심 높이와 같다).
 
 [장비·부속 equipment 필드]
-- type: 아래 28종 중 하나를 정확히 골라 쓸 것
+- type: 아래 29종 중 하나를 정확히 골라 쓸 것
   · "header" 스팀/배관 헤더 — 가로로 누운 원통형 배관 분배기. 위/아래로 여러 수직 배관이 꽂히는 설비.
   · "hx" 열교환기(쉘앤튜브)
   · "pump" 원심펌프(모양은 pumpType: horizontal 횡형 엔드석션 / vertical 입형 다단 / side 측면 모터)
@@ -156,7 +156,8 @@ const PROMPT = `너는 배관설비(플랜트) 현장 사진과 2D 도면, 손�
   · "elbow45" 45° 엘보
   · "tee" 티(Tee) 분기관
   · "reducer" 레듀샤(이경관)
-  · "nipple" 니쁠(단니쁠·육각 니쁠)
+  · "nipple" 니쁠(단니쁠·육각 니쁠 — mount가 side면 배관 외벽에 수직 용접하는 바깥 수나사 니쁠)
+  · "socket" 용접 소켓(배관·헤더 외벽에 수직으로 용접하는 두꺼운 암나사 PT 소켓 — mount: side, normal로 방향)
   · "cap" 엔드캡·마개
   · "union" 유니온·소켓·커플링
   · "flange" 플랜지(볼트링)
@@ -479,7 +480,7 @@ const COMMAND_PROMPT = `너는 배관 3D 앱의 명령 변환기다.
 header(스팀·배관 헤더·매니폴드), hx, pump(펌프 — pumpType으로 모양 선택), vpump, mpump(입형 다단 부스터), tank, stank, rtank, panel, valve(게이트밸브), bfly(버터플라이),
 yvalve(경사형·스트레이너), ball(볼밸브), check(체크밸브), safety_valve(안전·감압밸브),
 steam_trap(스팀트랩·트랩), mov(MOV 밸브·전동밸브·다이어프램밸브), bellows(플렉시블 조인트·신축관),
-elbow(90도 엘보), elbow45(45도 엘보), tee(티), reducer(레듀샤), nipple(니쁠), cap(캡·마개), union(유니온·소켓),
+elbow(90도 엘보), elbow45(45도 엘보), tee(티), reducer(레듀샤), nipple(니쁠), socket(용접 소켓·외벽 소켓), cap(캡·마개), union(유니온·소켓),
 flange(플랜지), support(서포트), rack(H볌 파이프 랙·가대), gauge(압력계), thermometer(온도계), flow(유량계)
 
 [규칙]

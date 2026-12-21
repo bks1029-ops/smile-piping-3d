@@ -140,6 +140,7 @@ export const BORE_SIZED_TYPES = new Set([
   'valve', 'bfly', 'yvalve', 'ball', 'check',        // 밸브
   'safety_valve', 'steam_trap', 'mov',               // 안전·감압밸브 · 스팀트랩 · MOV 밸브 (v145)
   'bellows', 'nipple', 'cap', 'union', 'flange',     // 피팅
+  'socket',                                          // 용접 소켓 — 외벽 분기 소켓 (v147)
   'flow',                                            // 유량계
 ]);
 
@@ -259,14 +260,68 @@ export function nippleOd(bore) {
   return round3(boreOd(bore));
 }
 
+// 외벽 용접 니쁠 길이(m) — 배관 외벽에 수직으로 용접해 내미는 나사 니쁠.
+//   v147 — 장니플(100mm 고정)과 달리 배관 밖으로 50~120mm만 내민 실물 비율(외경의 1.15배).
+export function wallNippleLen(bore) {
+  const b = BORES[bore] ? bore : SIZE_REF_BORE;
+  return round3(Math.max(0.050, Math.min(0.120, boreOd(b) * 1.15)));
+}
+
 // 니쁠 치수를 정본으로 다시 잡는다 — makeEquipment·applyBoreSize·normalizeState가 같은 값을 쓴다.
+// v147 — mount === 'side'(외벽 용접 니쁠)면 내미는 길이만 짧게 잡는다(굵기·관경 규칙은 같다).
 export function applyNippleSize(spec) {
   if (!spec) return spec;
   const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
   spec.bore = bore;
-  spec.w = NIPPLE_LEN;
+  spec.w = spec.mount === 'side' ? wallNippleLen(bore) : NIPPLE_LEN;
   spec.h = nippleOd(bore);
   spec.d = spec.h;
+  return spec;
+}
+
+// ── 용접 소켓 (외벽 용접 분기 소켓, v147) ────────────────────────────────────
+// 사용자 사진 `34827`(150A 스팀 헤더 외벽에 수직으로 용접한 두꺼운 암나사 PT 소켓):
+//  · 소켓 외경은 관경 외경보다 두꺼운 "boreOd × 1.30"(두꺼운 강재 원통 몸통)
+//  · 길이는 외경의 1.25배(최소 30mm) — 25A 소켓 Ø44.2 × 42.5mm · 100A Ø148.6 × 142.9mm
+//  · 바깥 끝단은 깔끔한 단면 링, 안쪽은 어두운 내경 구멍 + 암나사(PT) 링
+//  · mount === 'side'면 배관 외벽에 수직으로 꽂혀 접합부 둘레에 용접 비드·열영향부 링이 돈다
+export const SOCKET_OD_K = 1.30;
+export const SOCKET_LEN_K = 1.25;
+export function socketDims(bore) {
+  const b = BORES[bore] ? bore : '25A';
+  const od = round3(boreOd(b) * SOCKET_OD_K);
+  const len = round3(Math.max(0.030, boreOd(b) * SOCKET_LEN_K));
+  return { bore: b, od, len, r: round3(od / 2), thread: round3(Math.max(0.0032, Math.min(0.0045, boreOd(b) * 0.075))) };
+}
+export function applySocketSize(spec) {
+  if (!spec) return spec;
+  const bore = BORES[spec.bore] ? spec.bore : '25A';
+  const d = socketDims(bore);
+  spec.bore = bore;
+  spec.w = d.len;
+  spec.h = d.od;
+  spec.d = d.od;
+  return spec;
+}
+
+// ── 유니온 (소켓) 외경 — v147 버그 수정 ───────────────────────────────────────
+// 예전에는 buildUnion 이 고정 형상(반지름 0.036m)을 spec.w/0.206·spec.h/0.1 배율로 늘려,
+// 150A 배관 중간에 끼운 유니온 끝단이 Ø104mm밖에 안 돼 배관(Ø165.2)보다 가늘어져 양쪽이
+// 붕 떴다(사용자 사진 `34825`). 이제 소켓 끝단 반지름 = boreOd(bore)/2 · h·d = boreOd(bore).
+export function unionDims(bore) {
+  const b = BORES[bore] ? bore : SIZE_REF_BORE;
+  const od = boreOd(b);
+  const len = round3(Math.max(0.10, 0.206 * boreScale(b).plan));
+  return { bore: b, od, len, r: od / 2 };
+}
+export function applyUnionSize(spec) {
+  if (!spec) return spec;
+  const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+  const d = unionDims(bore);
+  spec.bore = bore;
+  spec.w = d.len;
+  spec.h = d.od;
+  spec.d = d.od;
   return spec;
 }
 
@@ -394,8 +449,12 @@ export function applyBoreSize(spec) {
     spec.h = round3(wafer + Math.max(0.16, 0.30 * bs.rise));
     return spec;
   }
-  // 니쁠 — 길이는 100mm 고정, 굵기(h·d)만 관경 외경 비례 (v96)
+  // 니쁠 — 길이는 100mm 고정(외벽 용접 니쁠은 내미는 길이만 짧게), 굵기(h·d)만 관경 외경 비례 (v96·v147)
   if (spec.type === 'nipple') return applyNippleSize(spec);
+  // 용접 소켓(외벽) — 관경별 소켓 외경·길이 (v147)
+  if (spec.type === 'socket') return applySocketSize(spec);
+  // 유니온 — 소켓 끝단 반지름 = 배관 외경 (v147)
+  if (spec.type === 'union') return applyUnionSize(spec);
   // 스팀트랩 — 관경별 면간거리 + 플랜지 비례 챔버 (v145)
   if (spec.type === 'steam_trap') return applySteamTrapSize(spec);
   // MOV 밸브 — 관경별 글로브밸브 면간거리 + 구동기 비례 높이 (v145)
@@ -802,7 +861,14 @@ export const EQUIP_TYPES = {
   },
   union: {
     cat: 'fitting', label: '유니온 (소켓)', short: 'UN',
-    defaults: { w: 0.206, h: 0.1, d: 0.1 }, color: '#b9c0c7',
+    defaults: { w: 0.206, h: 0.1143, d: 0.1143 }, color: '#b9c0c7',
+  },
+  // 용접 소켓 (v147) — 배관·헤더 **외벽에 수직으로 용접**하는 두꺼운 암나사(PT) 소켓.
+  //  사용자 사진 `34827`(150A 스팀 헤더 외벽 소켓) — 소켓 외경·길이는 applySocketSize가 관경으로 정한다.
+  //  기본값은 25A 소켓 기준(Ø44.2 × 42.5mm).
+  socket: {
+    cat: 'fitting', label: '용접 소켓', short: 'SK',
+    defaults: { w: 0.0425, h: 0.0442, d: 0.0442 }, color: '#b9c0c7',
   },
   flange: {
     cat: 'fitting', label: '플랜지', short: 'FL',
@@ -894,6 +960,22 @@ export const VERTICAL_TYPES = new Set([
 export const GAUGE_TYPES = new Set(['gauge', 'thermometer']);
 export function isGaugeType(type) {
   return GAUGE_TYPES.has(type);
+}
+
+// ── 외벽 부착 부속 (v147) ─────────────────────────────────────────────────────
+// 계기(압력계·온도계)처럼 **배관을 자르지 않고 외벽에 수직으로** 붙는 부속.
+//  · socket(용접 소켓) — 항상 외벽 용접
+//  · nipple 중 mount === 'side' — 외벽 용접 니쁠(인라인 장니플과 구분)
+//  · 위치(x·y·z) = 배관 외벽에 닿는 접합점, normal = 배관 바깥 법선(로컬 +Z)
+//  · attachGaugeToPipe·orbitGaugeOnPipe·equipBasis·equipConnectFaces가 같은 규칙을 쓴다.
+export const WALL_FITTING_TYPES = new Set(['socket']);
+export function isWallType(type) {
+  return GAUGE_TYPES.has(type) || WALL_FITTING_TYPES.has(type);
+}
+export function isSideMounted(spec) {
+  if (!spec) return false;
+  if (isWallType(spec.type)) return true;
+  return spec.type === 'nipple' && spec.mount === 'side';
 }
 
 // ── 계기 크기·헤드 회전 기준값 (v95) ───────────────────────────────────────
@@ -1030,12 +1112,18 @@ export function rollOf(spec) {
 export function equipBasis(spec) {
   if (!spec) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
   const type = spec.type;
-  const verticalNative = type === 'safety_valve' || GAUGE_TYPES.has(type);
+  const side = isSideMounted(spec);
+  const verticalNative = type === 'safety_valve' || GAUGE_TYPES.has(type) || side;
   const elbowLike = type === 'elbow' || type === 'elbow45';
   const dirOk = Array.isArray(spec.dir) && spec.dir.length === 3
     && Math.hypot(num(spec.dir[0], 0), num(spec.dir[1], 0), num(spec.dir[2], 0)) > 1e-6;
   let b;
-  if (GAUGE_TYPES.has(type) && Array.isArray(spec.normal)) {
+  if (side && Array.isArray(spec.normal)) {
+    b = gaugeBasis(spec.normal);
+  } else if (side) {
+    // 외벽에 붙기 전(팔레트로 막 놓은 소켓 등) — 바닥에 서 있는 자세(로컬 +Z = 위)
+    b = gaugeBasis([0, 1, 0]);
+  } else if (GAUGE_TYPES.has(type) && Array.isArray(spec.normal)) {
     b = gaugeBasis(spec.normal);
   } else if (elbowLike && Array.isArray(spec.inDir) && Array.isArray(spec.outDir)) {
     b = elbowBasis(spec.inDir, spec.outDir);
@@ -1121,6 +1209,13 @@ export function gaugeHeadParts(spec) {
 // 장비·부속의 유로 축(월드 단위벡터) — 3축 회전까지 반영한 실제 축.
 // 플랜지 접합면·노즐·맞물림 판이 모두 이 축을 쓴다.
 export function equipFlowAxis(e) {
+  // v147 — 외벽 부착 소켓·니쁠은 로컬 +Z(배관 바깥 법선)가 뻗는 축이다.
+  if (e && (e.type === 'socket' || (e.type === 'nipple' && e.mount === 'side'))
+    && Array.isArray(e.normal) && e.normal.length === 3) {
+    const nx = num(e.normal[0], 0), ny = num(e.normal[1], 0), nz = num(e.normal[2], 0);
+    const nl = Math.hypot(nx, ny, nz);
+    if (nl > 1e-6) return { x: nx / nl, y: ny / nl, z: nz / nl };
+  }
   let ax = [1, 0, 0];
   if (Array.isArray(e.dir) && e.dir.length === 3) {
     const l = Math.hypot(num(e.dir[0], 0), num(e.dir[1], 0), num(e.dir[2], 0));
@@ -1150,7 +1245,7 @@ export function makeEquipment(type, opts) {
   // 밸브·피팅은 달린 배관 관경을 기억하고, 그 외경에 비례해 몸체·핸들 크기를 잡는다.
   const sized = isBoreSized(type);
   const bore = sized
-    ? (BORES[o.bore] ? o.bore : (BORES[o.bore1] ? o.bore1 : SIZE_REF_BORE))
+    ? (BORES[o.bore] ? o.bore : (BORES[o.bore1] ? o.bore1 : (type === 'socket' ? '25A' : SIZE_REF_BORE)))
     : null;
   const bs = bore ? boreScale(bore) : null;
   const spec = {
@@ -1278,9 +1373,18 @@ export function makeEquipment(type, opts) {
   // (기본 치수 × 외경비로만 두면 150A에서 몸체가 판보다 커진다 — applyBoreSize 참고)
   if (type === 'bfly') applyBoreSize(spec);
   // 니쁠 — 길이 100mm 고정 · 굵기만 관경 비례 · 나사산 양쪽/한쪽 (v96)
+  // v147 — mount === 'side'면 외벽 용접 니쁠(내미는 길이 짧게)
   if (type === 'nipple') {
     applyNippleSize(spec);
     spec.nippleThread = (o.thread === 'one' || o.nippleThread === 'one') ? 'one' : 'both';
+  }
+  // 유니온 — 소켓 끝단 반지름 = 배관 외경 (v147)
+  if (type === 'union') applyUnionSize(spec);
+  // 용접 소켓 — 항상 외벽 용접(수직으로 꽂힘) · 관경별 외경·길이 (v147)
+  if (type === 'socket') {
+    applySocketSize(spec);
+    spec.mount = 'side';
+    if (!Array.isArray(spec.normal)) spec.normal = [0, 1, 0];
   }
   // 플렉시블 조인트 — 면간거리 표준값·플랜지 크기(KS 10K)로 다시 잡는다 (v97)
   if (type === 'bellows') applyFlexibleSize(spec);
@@ -2245,6 +2349,8 @@ export function safetyDims(spec) {
 // 그 자리에 0mm로 다시 앉도록 중심(x·y·z)을 옮긴다 (2026-11-25 `31585` 캡처).
 export function equipConnectFaces(spec) {
   if (!spec || !spec.type) return [];
+  // v147 — 외벽 용접 소켓·니쁠: 바깥 나사 밈이 접속면 하나
+  if (isSideMounted(spec)) return sideMountFaces(spec);
   // 티 — 직진 A·B + 분기 세 접속구
   if (spec.type === 'tee') return teePorts(spec);
   // 엘보 — 두 다리 끝면 (elbowDims().face)
@@ -2466,15 +2572,57 @@ export function equipPorts(spec) {
 }
 
 // 유로 축 양끝 면이 그대로 접속구인 부속 — 니쁠·레듀샤·유니온(v100).
-export const FACE_PORT_TYPES = new Set(['nipple', 'reducer', 'union']);
+export const FACE_PORT_TYPES = new Set(['nipple', 'reducer', 'union', 'socket']);
 
 // 니쁠·레듀샤·유니온의 두 접합면 — 캡(capPorts)과 같은 모양(dir·label·r·base·tip·axis).
 //  · 레듀샤는 면마다 관경이 다르다 — faceA(입구) = bore1, faceB(출구) = bore2.
 //  · 니쁠·유니온은 양끝이 같은 관경(bore).
 //  · tip·axis는 equipConnectFaces()와 **같은 값**을 쓴다 — 회전 뒤 다시 앉히는
 //    reseatFitting이 이 면과 같은 좌표를 봐야 0mm가 흔들리지 않는다.
+// ── 외벽 용접 소켓·니쁠의 바깥 나사 끝 접속면 (v147) ──────────────────────
+// 원점(x·y·z) = 배관 외벽 접합점 · normal 방향(로컬 +Z)으로 길이 w만큼 내밀고 그 끝이
+// 새 배관·밸브·압력계가 이어지는 접속면이다.
+function sideMountFaces(spec) {
+  if (!spec || !isSideMounted(spec)) return [];
+  const bore = BORES[spec.bore] ? spec.bore : (spec.type === 'socket' ? '25A' : SIZE_REF_BORE);
+  const nv = Array.isArray(spec.normal) ? spec.normal.map((v) => num(v, 0)) : [0, 1, 0];
+  const l = Math.hypot(nv[0], nv[1], nv[2]);
+  const u = l > 1e-6 ? [nv[0] / l, nv[1] / l, nv[2] / l] : [0, 1, 0];
+  const L = Math.abs(num(spec.w, spec.type === 'socket' ? socketDims(bore).len : wallNippleLen(bore)));
+  return [{
+    nid: 'end',
+    tip: {
+      x: round3(num(spec.x, 0) + u[0] * L),
+      y: Math.max(0, round3(num(spec.y, 0) + u[1] * L)),
+      z: round3(num(spec.z, 0) + u[2] * L),
+    },
+    axis: { x: round3(u[0]), y: round3(u[1]), z: round3(u[2]) },
+    bore,
+    label: spec.type === 'socket' ? '소켓 나사 끝' : '니쁠 나사 끝',
+  }];
+}
+
 export function facePorts(spec) {
   if (!spec || !FACE_PORT_TYPES.has(spec.type)) return [];
+  // v147 — 외벽 용접 소켓·니쁠은 바깥 나사 끝 하나가 접속구다.
+  if (isSideMounted(spec)) {
+    return sideMountFaces(spec).map((f) => {
+      const axis = f.axis;
+      return {
+        ...f,
+        dir: null,
+        label: f.label,
+        r: round3(boreOd(f.bore) / 2),
+        base: {
+          x: round3(f.tip.x - axis.x * 0.02),
+          y: Math.round(Math.max(0, f.tip.y - axis.y * 0.02) * 1000) / 1000,
+          z: round3(f.tip.z - axis.z * 0.02),
+        },
+        len: 0.02,
+        conn: 'socket',   // 이어 그리면 나사(단조) 연결 방식을 물려받는다
+      };
+    });
+  }
   const b0 = BORES[spec.bore] ? spec.bore : null;
   const b1 = BORES[spec.bore1] ? spec.bore1 : (b0 || SIZE_REF_BORE);
   const b2 = BORES[spec.bore2] ? spec.bore2 : (b0 || SIZE_REF_BORE);
@@ -2715,7 +2863,7 @@ export function standOnVerticalPipe(state, spec, radius) {
 // y는 부속 중심이다 — 세워 놓았으면 배관 방향 길이(w)의 절반이 아래로 내려와 본체를 스친다.
 export function liftOutOfBodies(state, spec) {
   // 계기는 배관 외벽에 붙는 부속이라 본체와 겹쳐도 올리지 않는다(붙인 자리를 지킨다).
-  if (!spec || BODY_LIKE.has(spec.type) || spec.type === 'support' || spec.type === 'rack' || GAUGE_TYPES.has(spec.type)) return false;
+  if (!spec || BODY_LIKE.has(spec.type) || spec.type === 'support' || spec.type === 'rack' || isSideMounted(spec)) return false;
   const half = spec.axis === 'y'
     ? Math.max(0.02, num(spec.w, 0.1) / 2)
     : Math.max(0.02, num(spec.h, 0.1) / 2);
@@ -2779,6 +2927,7 @@ export function aiTypeOf(type) {
   if (/\btee\b|분기|티/.test(s)) return 'tee';
   if (/reducer|레듀샤|이경|축소/.test(s)) return 'reducer';
   if (/nipple|니쁠|니플/.test(s)) return 'nipple';
+  if (/용접\s*소켓|웰드\s*소켓|weld\s*socket/.test(s)) return 'socket';
   if (/end\s*cap|엔드캡|마개|\bcap\b|캡/.test(s)) return 'cap';
   if (/union|유니온|소켓|커플링/.test(s)) return 'union';
   if (/flange|플랜지/.test(s)) return 'flange';
@@ -3093,18 +3242,37 @@ export function gaugeNormalAt(spec, hit) {
   return best || (Math.abs(d.y) > 0.7 ? [0, 0, 1] : [0, 1, 0]);
 }
 
-// 계기 하나를 가장 가까운 배관 외벽에 직각으로 붙인다. 붙일 배관이 없으면 false.
-export function attachGaugeToPipe(pipes, spec) {
-  if (!spec || !GAUGE_TYPES.has(spec.type)) return false;
+// 계기·외벽 부착 부속 하나를 가장 가까운 배관 외벽에 직각으로 붙인다. 붙일 배관이 없으면 false.
+// v147 — gauge/thermometer 외에 socket(용접 소켓) · nipple(mount side)도 같은 규칙으로 붙는다.
+//   normalOverride: 사용자가 고른 방향(위/앞/뒤 …)으로 그 방향에 정확히 꽂는다.
+//   wallR: 붙은 배관 외벽 반지름을 기억한다 — 용접 비드·열영향부 링이 배관 곡면을 따라 앉는 데 쓴다.
+export function attachGaugeToPipe(pipes, spec, normalOverride) {
+  if (!spec || !isSideMounted(spec)) return false;
   const hit = nearestPipeHit(pipes, spec);
   if (!hit || hit.dist > GAUGE_REACH) return false;
-  const n = gaugeNormalAt(spec, hit);
+  let n = gaugeNormalAt(spec, hit);
+  if (Array.isArray(normalOverride) && normalOverride.length === 3) {
+    const nv = normalOverride.map((v) => Number(v) || 0);
+    const nl = Math.hypot(nv[0], nv[1], nv[2]);
+    if (nl > 1e-6) {
+      // 고른 방향이 배관 축과 직각인지 확인 — 나란하면 직각 축으로 돌린다
+      const para = (nv[0] * hit.dir.x + nv[1] * hit.dir.y + nv[2] * hit.dir.z) / nl;
+      if (Math.abs(para) < 0.55) n = nv.map((v) => v / nl);
+    }
+  }
   const r = pipeOuterRadius(hit.pipe);
   spec.x = round3(hit.px + n[0] * r);
   spec.y = round3(Math.max(0.02, hit.py + n[1] * r));
   spec.z = round3(hit.pz + n[2] * r);
-  spec.normal = [n[0], n[1], n[2]];
-  spec.mount = 'side';   // 니쁠로 배관에 붙은 계기 (예전 저장분 호환)
+  spec.normal = [round3(n[0]), round3(n[1]), round3(n[2])];
+  spec.wallR = round3(r);
+  // 배관 축 방향을 부속 로컬 XY 평면에 적어 둔다 — 용접 비드가 배관 곡면(원통)을 따라 앉는 데 쓴다
+  {
+    const gb = gaugeBasis(spec.normal);
+    spec.wallAxis = [round3(hit.dir.x * gb[0] + hit.dir.y * gb[3] + hit.dir.z * gb[6]),
+      round3(hit.dir.x * gb[1] + hit.dir.y * gb[4] + hit.dir.z * gb[7])];
+  }
+  spec.mount = 'side';   // 니쁠로 배관에 붙은 계기 · 외벽 용접 소켓·니쁠 (예전 저장분 호환)
   return true;
 }
 
@@ -3116,7 +3284,7 @@ export function attachGaugeToPipe(pipes, spec) {
 //  · 니쁠은 늘 외벽에 직각(0mm 접합) — 어떤 각도로 돌려도 파이프를 파고들지 않는다.
 //  · 붙일 배관을 찾지 못하면 null (회전하지 않음).
 export function orbitGaugeOnPipe(pipes, spec, deg) {
-  if (!spec || !GAUGE_TYPES.has(spec.type)) return null;
+  if (!spec || !isSideMounted(spec)) return null;
   const hit = nearestPipeHit(pipes, spec);
   if (!hit || hit.dist > GAUGE_REACH) return null;
   const u = [hit.dir.x, hit.dir.y, hit.dir.z];
@@ -3138,6 +3306,12 @@ export function orbitGaugeOnPipe(pipes, spec, deg) {
   spec.y = round3(Math.max(0.02, hit.py + nn[1] * r));
   spec.z = round3(hit.pz + nn[2] * r);
   spec.normal = nn;
+  spec.wallR = round3(r);
+  {
+    const gb = gaugeBasis(nn);
+    spec.wallAxis = [round3(hit.dir.x * gb[0] + hit.dir.y * gb[3] + hit.dir.z * gb[6]),
+      round3(hit.dir.x * gb[1] + hit.dir.y * gb[4] + hit.dir.z * gb[7])];
+  }
   spec.mount = 'side';
   return { normal: nn, x: spec.x, y: spec.y, z: spec.z, r: round3(r) };
 }
@@ -3147,6 +3321,14 @@ export function alignGauges(state) {
   let n = 0;
   ((state && state.equipment) || []).forEach((spec) => {
     if (spec && GAUGE_TYPES.has(spec.type) && attachGaugeToPipe((state && state.pipes) || [], spec)) n += 1;
+  });
+  return n;
+}
+
+export function alignSideFittings(state) {
+  let n = 0;
+  ((state && state.equipment) || []).forEach((spec) => {
+    if (spec && isSideMounted(spec) && attachGaugeToPipe((state && state.pipes) || [], spec)) n += 1;
   });
   return n;
 }
@@ -3515,10 +3697,18 @@ export function normalizeState(raw) {
       if (num(e.pitch, 0)) item.pitch = norm180(e.pitch);
       if (e.mount === 'side') item.mount = 'side';
       // 계기 정면 방향(배관 외벽 바깥)도 살린다 — 열이 열리면 니쁠이 다시 빗나간다.
-      if (GAUGE_TYPES.has(type) && Array.isArray(e.normal) && e.normal.length === 3
+      // v147 — 외벽 부착 소켓·니쁠도 normal·wallR을 살린다.
+      if ((GAUGE_TYPES.has(type) || isSideMounted(item)) && Array.isArray(e.normal) && e.normal.length === 3
         && e.normal.every((v) => Number.isFinite(Number(v)))) {
         const n = e.normal.map((v) => round3(Number(v)));
         if (Math.hypot(n[0], n[1], n[2]) > 1e-6) item.normal = n;
+      }
+      if (isSideMounted(item) && Number.isFinite(Number(e.wallR)) && Number(e.wallR) > 0.004) {
+        item.wallR = round3(Number(e.wallR));
+      }
+      if (isSideMounted(item) && Array.isArray(e.wallAxis) && e.wallAxis.length === 2
+        && e.wallAxis.every((v) => Number.isFinite(Number(v)))) {
+        item.wallAxis = e.wallAxis.map((v) => round3(Number(v)));
       }
       // 계기 크기·헤드 회전 — 실물 비율로 맞추고 다이얼을 돌려 둔 각도를 살린다(v95).
       if (GAUGE_TYPES.has(type)) {
@@ -3535,6 +3725,14 @@ export function normalizeState(raw) {
       if (type === 'nipple') {
         applyNippleSize(item);
         item.nippleThread = e.nippleThread === 'one' ? 'one' : 'both';
+      }
+      // 유니온 — 소켓 끝단 반지름 = 배관 외경 (v147 버그 수정)
+      if (type === 'union') applyUnionSize(item);
+      // 용접 소켓 — 항상 외벽 용접 · 관경별 외경·길이 (v147)
+      if (type === 'socket') {
+        applySocketSize(item);
+        item.mount = 'side';
+        if (!Array.isArray(item.normal)) item.normal = [0, 1, 0];
       }
       // 플렉시블 조인트 — 예전 저장 도면의 임의 배율(0.304×0.34)도 표준 규격으로 바로잡는다 (v97).
       // (관경을 모르는 아주 옛 도면은 아래 '붙어 있는 배관 관경' 정리에서 표준값으로 맞춘다)
@@ -3653,7 +3851,7 @@ export function normalizeState(raw) {
   };
   // 계기는 배관 외벽에 직각으로 붙는다 — normal이 없는 예전 도면은 배관에서 방향을 다시 잡는다.
   s.equipment.forEach((e) => {
-    if (GAUGE_TYPES.has(e.type) && !e.normal) attachGaugeToPipe(s.pipes, e);
+    if (isSideMounted(e) && !e.normal) attachGaugeToPipe(s.pipes, e);
   });
   // v101 — DXF 참조 도면(2D 배경). 도형 배열이 크므로 형식만 확인하고 그대로 살린다.
   if (raw.dxfRef && Array.isArray(raw.dxfRef.prims) && raw.dxfRef.prims.length) {

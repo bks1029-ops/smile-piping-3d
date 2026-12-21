@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `59` · versionName `1.0.57`** (2026-12-21 · 🎯 직선 맞춤 · 📏 가상 연장선 — 고른 배관·부속을 3D에서 다른 배관·부속을 톡 눌러 0.0mm 일직선 정렬, 선택 시 포트·배관 끝에서 ±6m 레이저 가이드선·5mm 일직선 초록 강조) |
+| 최신 버전 | **versionCode `60` · versionName `1.0.58`** (2026-12-21 · 🔩 외벽 용접 소켓·니쁠 — 배관·헤더 외벽에 수직으로 용접하는 두꺼운 암나사 소켓·바깥 수나사 니쁠, 다단 용접 비드 + 열영향부 링, 유니온 외경 1:1 버그 수정) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.57.apk` · `downloads/easypipe-v1.0.57.aab` |
+| 결과물 | `downloads/easypipe-v1.0.58.apk` · `downloads/easypipe-v1.0.58.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -81,6 +81,7 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.58** | **60** | 2026-12-21 | 9,774,219 B | **🔩 외벽 용접 소켓 · 외벽 용접 니쁠 · 유니온 외경 1:1 수정** (웹 v147) — ① `socket`(용접 소켓·SK) 신규: 관경별 소켓 외경 `boreOd×1.30`·길이 `boreOd×1.25`, 두꺼운 원통 + 단면 링 + 어두운 내경 + 암나사(PT) 링. ② `mount:'side'` 외벽 용접 — `normal`·`wallR`·`wallAxis` 저장, 바닥이 관 곡면 처짐만큼 파고들어 틈 0.0mm. ③ `wallWeldBead`·`weldRingGeo` — 원통 곡면 사딜 곡선을 따라 앉는 다단 용접 비드 3겹 + 열영향부 링 2겹. ④ `buildWallNipple` — 바깥 수나사 니쁠 + 용접 비드(`wallNippleLen`). ⑤ 끼워넣기 `🔩 외벽 용접` 그룹에 용접 소켓·니쁠만(유니온·인라인 장니플 제거) — 위치(mm)·분기 관경(15A~100A 기본 25A)·방향(위/앞/뒤/아래) 모달, 배관 미절단. ⑥ 바깥 나사 끝이 접속구(`end`) — 이어 그리기·3축 회전 공전·2D/P&ID/DXF/BOM/Fusion 연동. ⑦ 유니온 외경 수정(`unionDims`·`applyUnionSize`·`buildUnion`) — 소켓 끝단 반지름 = `boreOd/2` 1:1(150A Ø165.2·w 298mm). ⑧ `?v=147` · versionCode 60 · versionName 1.0.58. |
 | **1.0.57** | **59** | 2026-12-21 | 9,735,039 B | **🎯 직선 맞춤 · 📏 가상 연장선** (웹 v146) — 사용자 제보(v145 사진 34821: 가로 배관 위 티 분기관을 위쪽 세로 배관과 일직선으로 맞추려는데 기존 🧲 맞춤은 60mm 안에서만 동작). ① **🎯 직선 맞춤** — 위치 이동 패널 `🎯 직선 맞춤` 버튼(`data-act="pickalign"`) → 대상 선택 모드(버튼 `.on` · `#pickBar` 안내 바 · 토스트 · 다시 누르기/ESC/빈 바닥 탭 취소) → 3D에서 다른 배관·부속을 탭하면 그 중심선·포트 축에 0.0mm 일직선. 어긋난 수평 축(X·Z) 하나만 이동(Y·얹힌 가로 배관 축 유지 — 세로축 상대는 얹힌 배관 축을 먼저 봄). `pushUndo('🎯 직선 맞춤')` · 완료 후 자동 해제 · 토스트 `🎯 …와 일직선 맞춤 · 0.0mm (X -500mm 이동)` + 되돌리기. ② **📏 가상 연장선** — 티 3포트·밸브·엘보·플랜지·노즐·배관 양 끝을 따라 ±6m(`GUIDE_HALF_LEN`) 반투명 점선(`LineDashedMaterial` · scene 직속 그룹) 상시 표시. 다른 배관 중심선·부속 포트와 5mm(`GUIDE_ALIGN_TOL`) 안 일직선이면 밝은 초록 `#4ade80`(기본 `#ffc247`) 강조. 선택 해제·2D·P&ID에서 숨김 · 보폭 이동·드래그·회전 중 실시간 갱신 · `captureView`/인쇄 제외. ③ 버전 `?v=146` · versionCode 59 · versionName 1.0.57. |
 | **1.0.56** | **58** | 2026-12-20 | 9,713,479 B | **🔧 스팀트랩·MOV 밸브 · 니플/소켓 끼워넣기** (웹 v145) — 사용자 요청 "배관 중간에 끼워넣기에 니플이나 소켓도 있어야겠다" · "트랩도 추가해줘 … 사진같은 스타일 … 플렌지타입 나사타입이 있어" · "mov밸브도 추가 해줘" · "최대한 비슷하게 딱봐도 알수있게". ① **끼워넣기(`INSERT_GROUPS`) 확장** — 피팅에 `nipple`(니쁠 100mm) · `union`(유니온 206mm), 밸브에 `steam_trap` · `mov` 추가(trim·push 양쪽 접합면 틈 0.000m). ② **스팀트랩(`steam_trap`, `buildSteamTrap`)** — 삼양 YAF-14F/S 볼플로트식: 흑철 몸통 + 양단 KS 10K 플랜지(또는 나사·단조 소켓 보스) + 육각 볼트 6개 체결 덮개 + 뒤쪽 둥근 플로트 챔버 + 파란 명판. 면간거리 관경별 표(15A/20A 170 · 25A 200 · 32A 210 · 40A 270 · 50A 300 · 100A 406 · 600A 1500mm). 속성 `conn` 플랜지 ↔ 나사(단조). ③ **MOV 밸브(`mov`, `buildMovValve`)** — 스텐 글로브 바디(볼트 보닛 6 + 명판) + 파란 U자 요크·스템·커플링 + 파란 다이어프램 구동기(테두리 볼트·너트 링 10 + 돔) / `movStyle: motor`는 전동 액추에이터(기어박스·모터·단자함·핸드휠·상단 표시기). 면간거리 KS 10K 글로브 표(15A 108 · 40A 165 · 50A 203 · 100A 292 · 200A 495 · 600A 1295mm). 속성 구동 방식(다이어프램/전동) · 구동기 색(파랑 `#1f5fd0` / 적색 `#c0392b`) · 접합(플랜지/나사·단조). ④ 속성 패널·`normalizeState` 저장 복원·2D 평면(보우타이+챔버/구동기 원)·P&ID(`twod.js`·`dxf.js`)·BOM·DXF·Fusion(`build_steam_trap`·`build_mov_valve`)·`ai.js` 분석·`cmd.js` 별칭 연동. |
 | **1.0.55** | **57** | 2026-12-20 | 9,683,219 B | **📐 2D·P&ID 치수 줌 연동 · 겹침 정리** (웹 v144) — ① `twod.js` 화면 렌더에서 배율 S(px/m) < `DIM_SCALE_ON`(30) 이면 선택 배관(`p.sel`) 치수만 남기고 일반 치수(`LAYERS.DIM` 선·화살촉·숫자, 접힘 `Z` 라벨) 숨김 · S≥30 에서도 치수선 화면 길이(`dimLen`×S) < `DIM_SPAN_MIN_PX`(58px) 인 짧은 치수는 더 확대해야 등장 — 긴 치수부터 차례로 ② 치수 숫자 무조건 그리기 예외 제거 — 선택 배관이 아니면 다른 글자·치수와 겹칠 때 생략, 일반 치수 숫자는 제자리만 ③ `dxf.js` `nextDimMeta`(`dimId`·`dimLen`) ④ 인쇄·`capture`(흰 배경·어두운 컷·썸네일)는 모든 치수 유지 |
@@ -152,6 +153,7 @@ cd projects/smile-piping-3d/android-app
 
 | 스크립트 | 내용 |
 | --- | --- |
+| `../tools/verify-v147.py` | 웹 v147: 외벽 용접 소켓·니쁠·유니온 1:1 — 390×844 실브라우저 · 끼워넣기 목록(union 없음) · 꽂기 모달(위치·분기 관경·방향) · 미절단·외벽 0.0mm·용접 비드 3겹/HAZ 2겹·암나사 7줄 · 소켓 끝에서 25A 배관 이어그리기 · 외벽 니쁠 공전 45°·되돌리기 · 150A 유니온 endR 0.0826 · 2D/P&ID/DXF/BOM · v146 회귀 · 프리뷰 |
 | `../tools/verify-v146.py` | 웹 v146: 🎯 직선 맞춤·📏 가상 연장선 — 390×844 모바일 실브라우저 · 사진 시나리오(티 X 0.000m·Y/Z 유지)·가상선 ±6m/초록 강조·되돌리기·보폭/드래그 실시간·배관↔배관·부속↔부속·2D/P&ID/v145 회귀·프리뷰(41항목) |
 | `../tools/verify-v145.py` | 웹 v145: 니쁠·유니온·스팀트랩·MOV 밸브 — 끼워넣기 chips·trim/push 접합면 틈 0.000m·플랜지/나사(단조)·다이어프램/전동·구동기 색·관경별 표준 치수·2D/P&ID 기호·DXF·BOM·프리뷰(36항목) |
 | `../tools/verify-v109-cam.py` | 웹 v110: 6m 배관 끝점 탭 — 카메라가 배관 가운데로 가지 않음 · 이미 보이면 이동 0px · 시트 위로 올림 (10항목) |

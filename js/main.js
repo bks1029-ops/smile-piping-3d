@@ -21,21 +21,22 @@ import {
   NOZZLE_CONN_LABELS, nozzleConnOf, flangeOd, flangeTh, butterflyWaferOd, FLANGE_MATE_TYPES,
   GAUGE_TYPES, NIPPLE_LEN, NIPPLE_THREADS, NIPPLE_THREAD_LABELS, nippleThreadOf,
   orbitGaugeOnPipe, WELD_CONN_TYPES, defaultConnOf,
+  isSideMounted, isWallType, wallNippleLen, socketDims,
   MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
   steamTrapLen, movLen,
-} from './store.js?v=146';
-import { buildScene, setCadDetail } from './builders.js?v=146';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=146';
-import { buildOBJ } from './obj.js?v=146';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=146';
-import { parseCommand, CMD_HELP } from './cmd.js?v=146';
-import { buildDimItems } from './dims.js?v=146';
-import { buildAiImageParts } from './zoom.js?v=146';
-import { TwoD } from './twod.js?v=146';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=146';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=146';
+} from './store.js?v=147';
+import { buildScene, setCadDetail } from './builders.js?v=147';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=147';
+import { buildOBJ } from './obj.js?v=147';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=147';
+import { parseCommand, CMD_HELP } from './cmd.js?v=147';
+import { buildDimItems } from './dims.js?v=147';
+import { buildAiImageParts } from './zoom.js?v=147';
+import { TwoD } from './twod.js?v=147';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=147';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=147';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=146';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=147';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -180,9 +181,17 @@ const INSERT_GROUPS = [
       { type: 'flange', label: '플랜지' },
       { type: 'reducer', label: '레듀샤', hint: '본관에서 한 단계 작은 관경으로 줄입니다' },
       { type: 'bellows', label: '플렉시블 조인트' },
-      // v145 — 사용자 요청: "배관 중간에 끼워넣기에 니플이나 소켓도 있어야겠다"
-      { type: 'nipple', label: '니쁠 (장니플)', hint: '100mm 장니플 — 양나사(기본)/편나사는 속성에서' },
-      { type: 'union', label: '유니온 (소켓)', hint: '육각 조임 너트 3단 소켓 유니온' },
+      // v147 — 사용자 지시 "응 유니온은 필요없어": 유니온·인라인 장니쁠은 끼워넣기 목록에서 빼고
+      //  아래 '외벽 용접'의 용접 소켓·니쁠만 둔다.
+    ],
+  },
+  {
+    // v147 — 외벽 용접 분기: 배관을 자르지 않고 외벽에 수직으로 꽂는다(위치·분기 관경·방향 선택).
+    //  사용자 최종 지시: "니쁠이나 소켓을 넣으면 사진처럼 주변에 용접한것처럼 이쁘게 붙게 만들어줘" · "응 유니온은 필요없어"
+    label: '🔩 외벽 용접 (배관에 꽂기)',
+    items: [
+      { type: 'socket', label: '용접 소켓 (외벽)', side: true, hint: '배관·헤더 외벽에 수직으로 용접하는 두꺼운 암나사(PT) 소켓 + 주변 용접 비드 — 배관은 그대로' },
+      { type: 'nipple', label: '니쁠 (외벽)', side: true, hint: '배관 외벽에 수직으로 용접하는 바깥 수나사 니쁠 + 두툼한 용접 비드 — 배관은 그대로' },
     ],
   },
   {
@@ -5521,7 +5530,7 @@ class App {
     const chips = INSERT_GROUPS.map((g) => `
         <div class="prop-section">${g.label}</div>
         <div class="noz-presets">
-          ${g.items.map((it) => `<button class="noz-chip" data-ins="${it.type}"
+          ${g.items.map((it) => `<button class="noz-chip" data-ins="${it.type}"${it.side ? ' data-side="1"' : ''}
             title="${esc(it.hint || '')}">${esc(it.label)}</button>`).join('')}
         </div>`).join('');
     this.openModal({
@@ -5533,7 +5542,7 @@ class App {
           <input type="number" id="insAt" min="0" step="50" placeholder="${mid}">
         </label>
         <p class="hint">비워 두면 가운데(${mid}mm)에서 자릅니다. 양쪽 배관은 50mm 이상 남습니다.<br>
-          ◐ <b>압력계(게이지)</b>는 배관을 자르지 않고 그 자리 <b>외벽</b>에 니쁠로만 달립니다.</p>
+          ◐ <b>압력계(게이지)</b>·🔩 <b>외벽 용접(소켓·니쁠)</b>은 배관을 자르지 않고 그 자리 <b>외벽</b>에만 직각으로 꽂힙니다.</p>
         ${chips}
         <p class="hint">넣은 뒤 <b>↔️ 위치 이동</b>·<b>✋ 드래그 이동</b>으로 배관 축 방향으로 옮기면
           양쪽 배관 길이가 자동으로 늘고 줄어 틈이 생기지 않습니다.</p>`,
@@ -5545,7 +5554,10 @@ class App {
         const at = Number($('#insAt').value);
         const mm = Number.isFinite(at) && at > 0 ? at : null;
         const type = b.dataset.ins;
+        const side = b.dataset.side === '1' || type === 'socket';
         this.closeModal();
+        // v147 — 용접 소켓·외벽 니쁠: 배관을 자르지 않고 외벽에 수직으로 꽂는 모달(위치·분기 관경·방향)
+        if (side && (type === 'socket' || type === 'nipple')) { this.openWallWeldModal(type, mm); return; }
         // 계기는 배관을 자르지 않고 외벽에 달기만 한다 (v93)
         if (GAUGE_TYPES.has(type)) { this.insertGaugeOnPipe(mm, type); return; }
         // 길이를 차지하는 부품은 **어떻게 넣을지** 먼저 고른다 (v93)
@@ -5802,6 +5814,156 @@ class App {
   //  · 사용자: "시공 마지막에 게이지를 다는 경우가 많아 중간에 끼워넣기에 압력계도"
   //  · 지정 위치(mm)나 가운데의 배관 외벽에 니쁠로 직각으로 붙는다(store.js attachGaugeToPipe).
   //  · 배관 점·길이는 그대로이고, 실행취소 한 번이면 계기만 사라진다.
+  // ── 🔩 외벽 용접 꽂기 (용접 소켓 · 외벽 니쁠, v147) ────────────────────────
+  // 사용자 최종 지시: "니쁠이나 소켓을 넣으면 사진처럼 주변에 용접한것처럼 이쁘게 붙게 만들어줘"
+  //  · 배관을 자르지 않고(압력계와 같은길) 위치(mm)·분기 관경(15A~100A)·방향(위/앞/뒤 …)을 고른 뒤
+  //    배관 외벽에 수직으로 꽂는다. 바깥 나사 끝이 그대로 접속구가 되어 배관·밸브·압력계를 이어 그릴 수 있다.
+  wallWeldAxes(pipe, atMm) {
+    const pts = (pipe && pipe.points) || [];
+    const total = pipeLength(pts);
+    const want = atMm != null && atMm > 0 ? Math.min(total, atMm / 1000) : total / 2;
+    let acc = 0;
+    let dir = { x: 1, y: 0, z: 0 };
+    for (let i = 1; i < pts.length; i += 1) {
+      const a = pts[i - 1], b = pts[i];
+      const L = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      if (L < 1e-6) continue;
+      if (want <= acc + L + 1e-9 || i === pts.length - 1) {
+        dir = { x: (b.x - a.x) / L, y: (b.y - a.y) / L, z: (b.z - a.z) / L };
+        break;
+      }
+      acc += L;
+    }
+    const cands = [
+      { key: 'up', v: [0, 1, 0], label: '⬆️ 위' },
+      { key: 'front', v: [0, 0, 1], label: '↩ 앞' },
+      { key: 'back', v: [0, 0, -1], label: '↪ 뒤' },
+      { key: 'down', v: [0, -1, 0], label: '⬇️ 아래' },
+      { key: 'right', v: [1, 0, 0], label: '➡️ 오른쪽' },
+      { key: 'left', v: [-1, 0, 0], label: '⬅️ 왼쪽' },
+    ];
+    return cands.filter((c) => Math.abs(c.v[0] * dir.x + c.v[1] * dir.y + c.v[2] * dir.z) < 0.55);
+  }
+
+  openWallWeldModal(type, atMm) {
+    const pipe = this.getSelectedSpec();
+    const t = EQUIP_TYPES[type];
+    if (!pipe || !Array.isArray(pipe.points) || pipe.points.length < 2 || !t) return;
+    const label = type === 'nipple' ? '니쁠 (외벽)' : '용접 소켓 (외벽)';
+    const total = pipeLength(pipe.points);
+    const mid = Math.round(atMm != null && atMm > 0 ? Math.min(total * 1000, atMm) : total * 500);
+    const mainBore = BORES[pipe.bore] ? pipe.bore : '100A';
+    const sizes = BORE_KEYS.slice(0, BORE_KEYS.indexOf('100A') + 1);
+    const mainIdx = BORE_KEYS.indexOf(mainBore);
+    // 기본 분기 관경 — 주관보다 작은 25A (주관이 25A 이하면 주관 그대로)
+    const defBore = mainIdx > BORE_KEYS.indexOf('25A') ? '25A' : (sizes.includes(mainBore) ? mainBore : '25A');
+    const boreOpts = sizes.map((b) => `<option value="${b}"${b === defBore ? ' selected' : ''}>${b} (${BORES[b].mm}mm)</option>`).join('');
+    const axes0 = this.wallWeldAxes(pipe, mid);
+    const chip = (a, on) => `<button type="button" class="noz-chip${on ? ' on' : ''}" data-wdir="${a.key}" data-v="${a.v.join(',')}">${a.label}</button>`;
+    this.openModal({
+      title: `🔩 ${label} 꽂기`,
+      body: `
+        <p class="hint">${esc(pipe.name)} · ${esc(pipe.bore)} · ${fmt(total)}m 배관을 <b>자르지 않고</b> 외벽에 수직으로 용접해서 꽂습니다.
+          꽂은 ${esc(label)}의 바깥 나사 끝에서 바로 배관·밸브·압력계를 이어 그릴 수 있습니다.</p>
+        <label class="field">꽂을 위치 — 시작점에서 몇 mm
+          <input type="number" id="wwAt" min="0" max="${Math.round(total * 1000)}" step="50" value="${mid}">
+        </label>
+        <p class="hint">비워 두면 가운데(${mid}mm)에 꽂힙니다. 배관·다른 부속은 그대로입니다.</p>
+        <label class="field">분기 관경 (꽂는 소켓·니쁠의 관경)
+          <select id="wwBore">${boreOpts}</select>
+        </label>
+        <div class="prop-section">꽂는 방향 (배관 축에 수직)</div>
+        <div class="noz-presets" id="wwDirs">
+          ${axes0.map((a, i) => chip(a, i === 0)).join('')}
+        </div>
+        <p class="hint">나중에 3D에서 꽂힌 소켓·니쁠을 고르면 <b>3축 회전</b>으로 배관 둘레를 따라 공전시킬 수 있습니다.</p>
+        <div class="prop-actions noz-actions">
+          <button type="button" class="btn small accent" id="wwGo">🔩 ${esc(label)} 꽂기</button>
+        </div>`,
+      actions: [{ label: '취소', cls: 'ghost' }],
+    });
+    const root = $('#modalBody');
+    if (!root) return;
+    let picked = axes0[0] || { key: 'up', v: [0, 1, 0], label: '⬆️ 위' };
+    const bindDirs = () => {
+      root.querySelectorAll('[data-wdir]').forEach((b) => b.addEventListener('click', () => {
+        const vv = String(b.dataset.v || '').split(',').map(Number);
+        if (vv.length !== 3 || vv.some((n) => !Number.isFinite(n))) return;
+        picked = { key: b.dataset.wdir, v: vv };
+        root.querySelectorAll('[data-wdir]').forEach((x) => x.classList.toggle('on', x === b));
+      }));
+    };
+    bindDirs();
+    const atIn = $('#wwAt');
+    if (atIn) {
+      atIn.addEventListener('change', () => {
+        const atv = Number(atIn.value);
+        const axes = this.wallWeldAxes(pipe, Number.isFinite(atv) && atv > 0 ? atv : null);
+        if (!axes.length) return;
+        if (!axes.some((a) => picked && a.key === picked.key)) picked = axes[0];
+        $('#wwDirs').innerHTML = axes.map((a) => chip(a, picked && a.key === picked.key)).join('');
+        bindDirs();
+      });
+    }
+    const go = $('#wwGo');
+    if (go) go.addEventListener('click', () => {
+      const atv = parseFloat(atIn ? atIn.value : '');
+      const mm = Number.isFinite(atv) && atv > 0 ? atv : null;
+      const bore = $('#wwBore') ? $('#wwBore').value : defBore;
+      const nv = (picked && picked.v) || [0, 1, 0];
+      this.closeModal();
+      this.insertWallFittingOnPipe(type, mm, bore, nv);
+    });
+  }
+
+  // 배관을 자르지 않고 외벽에 수직으로 socket/nipple을 꽂는다 — 위치·분기 관경·방향.
+  insertWallFittingOnPipe(type, atMm, branchBore, normal) {
+    const pipe = this.getSelectedSpec();
+    const t = EQUIP_TYPES[type];
+    if (!pipe || !Array.isArray(pipe.points) || pipe.points.length < 2 || !t) return;
+    const pts = pipe.points;
+    const total = pipeLength(pts);
+    const want = atMm != null && atMm > 0 ? Math.min(total, atMm / 1000) : total / 2;
+    let acc = 0;
+    let seg = null;
+    for (let i = 1; i < pts.length; i += 1) {
+      const a = pts[i - 1], b = pts[i];
+      const L = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      if (L > 1e-6 && want <= acc + L + 1e-9) { seg = { a, b, L, acc }; break; }
+      acc += L;
+    }
+    if (!seg) return;
+    const tt = Math.min(1, Math.max(0, (want - seg.acc) / seg.L));
+    const c = {
+      x: r3(seg.a.x + (seg.b.x - seg.a.x) * tt),
+      y: Math.max(0, r3(seg.a.y + (seg.b.y - seg.a.y) * tt)),
+      z: r3(seg.a.z + (seg.b.z - seg.a.z) * tt),
+    };
+    const bore = BORES[branchBore] ? branchBore : '25A';
+    const same = this.state.equipment.filter((e) => e.type === type).length;
+    const label = type === 'nipple' ? '니쁠 (외벽)' : '용접 소켓 (외벽)';
+    const spec = makeEquipment(type, {
+      name: `${t.short}-${100 + same + 1} ${type === 'nipple' ? '니쁠 (외벽)' : t.label}`,
+      x: c.x, y: c.y, z: c.z,
+      bore, conn: 'forged', mount: 'side', normal,
+    });
+    this.pushUndo(type === 'socket' ? '🔩 용접 소켓 꽂기' : '🔩 외벽 니쁠 꽂기');
+    const ok = attachGaugeToPipe(this.state.pipes, spec, normal);
+    this.state.equipment.push(spec);
+    this.selection = { kind: 'equipment', id: spec.id };
+    this.multiSel = [];
+    this.multiMode = false;
+    this.lastAdded = { kind: 'equipment', id: spec.id };
+    this.rebuild();
+    const at = Math.round((seg.acc + seg.L * tt) * 1000);
+    if (ok) {
+      this.toast(`🔩 ${label} ${bore}을(를) ${pipe.name} ${at}mm 자리 외벽에 용접으로 꽂았습니다 · 배관은 그대로`,
+        { action: '되돌리기', onAction: () => this.undo() });
+    } else {
+      this.toast('꽂을 배관을 찾지 못했습니다 — 배관을 고른 뒤 다시 시도해 주세요.', { type: 'err' });
+    }
+  }
+
   insertGaugeOnPipe(atMm, type) {
     const pipe = this.getSelectedSpec();
     if (!pipe || !Array.isArray(pipe.points) || pipe.points.length < 2) return;
@@ -8506,11 +8668,15 @@ class App {
     // 밸브·피팅 — 관경을 바꾸면 몸체·플랜지·핸들 크기가 그 외경 비율로 다시 잡힌다.
     if (isBoreSized(spec.type)) {
       const bore = BORES[spec.bore] ? spec.bore : SIZE_REF_BORE;
+      const wallFit = spec.mount === 'side' && (spec.type === 'socket' || spec.type === 'nipple');
+      const dimTxt = spec.type === 'socket'
+        ? `소켓 Ø${Math.round(socketDims(bore).od * 1000)}mm · 길이 ${Math.round(socketDims(bore).len * 1000)}mm`
+        : `${BORES[bore].mm}mm`;
       return `
-        <div class="prop-section">달린 배관 관경</div>
+        <div class="prop-section">${wallFit ? '분기 관경 (외벽 용접)' : '달린 배관 관경'}</div>
         <div class="field-row">
           <label class="field">관경<select data-f="bore">${opts(bore)}</select></label>
-          <label class="field">배관 외경<span class="readonly" title="이 관경에 비례해 밸브 몸체·핸들 크기가 정해집니다">${BORES[bore].mm}mm</span></label>
+          <label class="field">${spec.type === 'socket' ? '소켓 외경' : '배관 외경'}<span class="readonly" title="${wallFit ? '외벽에 꽂는 소켓·니쁠의 관경 — 달린 모체 배관 관경과 별개입니다' : '이 관경에 비례해 밸브 몸체·핸들 크기가 정해집니다'}">${dimTxt}</span></label>
         </div>`;
     }
     if (isElbow) {
@@ -8923,7 +9089,7 @@ class App {
   // 사용자 제보 `32761`·`32763`: 장니플은 양쪽 수나사가 기본이지만, 한쪽이 용접용 민자 끝단인
   // 편나사도 현장에서 쓴다. 니쁠을 고르면 속성창에서 바로 바꿀 수 있게 한다.
   nippleThreadFields(spec) {
-    if (!spec || spec.type !== 'nipple') return '';
+    if (!spec || spec.type !== 'nipple' || spec.mount === 'side') return '';
     const cur = nippleThreadOf(spec);
     const btn = (v, label, title) => `<button type="button" class="noz-chip${cur === v ? ' on' : ''}"
             data-act="nth" data-th="${v}" title="${title}">${label}</button>`;
@@ -8984,7 +9150,7 @@ class App {
           <button type="button" class="btn small accent" data-act="aim"
             title="엘보 입구는 지금 붙은 자리에 그대로 두고, 상대 배관 끝·접속구를 톡 찍으면 그쪽을 정확히 바라보도록 꺾임 각도를 계산해 돌리고 바로 이어붙입니다">🎯 자동 조준 — 상대 배관 끝 찍기</button>
         </div>` : ''}
-        <p class="hint">좌·우는 세로축, 위·아래는 지금 배관 축에 수직인 수평축 둘레로 돕니다. 밸브·스트레이너는 축 회전이 손잡이만 돌립니다.${elbowLike ? ' <b>🎯 자동 조준</b>은 입구를 붙은 자리에 두고 출구만 상대 끝을 향해 돌립니다(꺾임 각도 자동).' : ''}${spec.type === 'yvalve' ? ' Y자 스트레이너는 <b>⇄ 180° 뒤집기</b>로 배관 유로는 그대로 두고 Y가지만 앞뒤(하류·상류)로 돌릴 수 있습니다.' : ''}${GAUGE_TYPES.has(spec.type) ? ' 계기는 <b>배관 중심축 둘레를 따라 공전</b>해 니쁠이 외벽에 0mm로 붙은 채 움직이고, 축 회전은 다이얼 케이스만 돌립니다.' : ''}</p>`;
+        <p class="hint">좌·우는 세로축, 위·아래는 지금 배관 축에 수직인 수평축 둘레로 돕니다. 밸브·스트레이너는 축 회전이 손잡이만 돌립니다.${elbowLike ? ' <b>🎯 자동 조준</b>은 입구를 붙은 자리에 두고 출구만 상대 끝을 향해 돌립니다(꺾임 각도 자동).' : ''}${spec.type === 'yvalve' ? ' Y자 스트레이너는 <b>⇄ 180° 뒤집기</b>로 배관 유로는 그대로 두고 Y가지만 앞뒤(하류·상류)로 돌릴 수 있습니다.' : ''}${GAUGE_TYPES.has(spec.type) ? ' 계기는 <b>배관 중심축 둘레를 따라 공전</b>해 니쁠이 외벽에 0mm로 붙은 채 움직이고, 축 회전은 다이얼 케이스만 돌립니다.' : (isSideMounted(spec) ? ' 용접 소켓·외벽 니쁠은 <b>배관 중심축 둘레를 따라 공전</b>해 외벽 용접 자리 0mm를 유지합니다(원통 대칭이라 축 회전은 모양이 같습니다).' : '')}</p>`;
   }
 
   // ── 각도(도) 직접 입력 (v114) — 속성 창 숫자칸 ────────────────────────────────
@@ -9670,6 +9836,7 @@ class App {
   // 연결 방식 선택 — 배관은 선택안함(기본)·플랜지·단조 3단계, 부속은 플랜지 ↔ 단조.  // 몸통이 플랜지로 그려지는 부속과 배관에서만 보여 준다 (플랜지 부속 자체는 항상 플랜지).
   connField(spec) {
     if (!spec) return '';
+    if (isSideMounted(spec) && !GAUGE_TYPES.has(spec.type)) return '';   // v147 — 외벽 용접 부속은 연결 방식 선택 없음
     const isPipe = spec.kind === 'pipe' || Array.isArray(spec.points);
     if (!isPipe && (!CONN_TYPES.has(spec.type) || spec.type === 'flange')) return '';
     // 맞대기 용접 부속(티·엘보·레듀샤·캡)은 기본이 '선택안함 = 일반 용접'이다 (v98).
@@ -9696,6 +9863,7 @@ class App {
   // (수직으로 세우면 유로가 Y축, 핸들은 옆으로 나온다)
   axisField(spec) {
     if (!isVerticalCapable(spec.type)) return '';
+    if (isSideMounted(spec) && !GAUGE_TYPES.has(spec.type)) return '';   // v147 — 외벽 부속 방향은 normal(법선)로만 돈다
     // 진행 방향(dir)으로 놓인 부속은 그 방향을 그대로 보여 준다 — 선반은 눕혀 놓은 것이 아니다.
     const dv = Array.isArray(spec.dir) && spec.dir.length === 3 ? spec.dir : null;
     const dirAxis = dv ? (Math.abs(dv[1]) > 0.9 ? 'y' : (Math.abs(dv[2]) >= Math.abs(dv[0]) ? 'z' : 'x')) : null;
@@ -10039,7 +10207,7 @@ class App {
     });
     if (boreIn !== this.cmdBore && (isBoreSized(type) || type === 'tee' || type === 'reducer')) this.setCmdBore(boreIn, true);
     this.pushUndo(t.label + ' 추가');
-    if (GAUGE_TYPES.has(spec.type)) attachGaugeToPipe(this.state.pipes, spec);
+    if (isSideMounted(spec)) attachGaugeToPipe(this.state.pipes, spec);
     this.state.equipment.push(spec);
     // v136 — 놓은 자리가 기존 접합면·중심축에 1~15mm 미세하게 어긋났으면 0.0mm로 맞춘다.
     if (this.magnetSnap) this.microAlignSnap([spec], {});
@@ -10793,7 +10961,7 @@ class App {
       ...spec, id: undefined, x: spot.x, z: spot.z, name: spec.name + ' (복제)',
     });
     // 복제한 계기도 배관 외벽에 다시 붙인다(니쁠이 허공을 향하지 않게).
-    if (GAUGE_TYPES.has(copy.type)) attachGaugeToPipe(this.state.pipes, copy);
+    if (isSideMounted(copy)) attachGaugeToPipe(this.state.pipes, copy);
     this.state.equipment.push(copy);
     this.selection = { kind: 'equipment', id: copy.id };
     this.rebuild();
@@ -10873,7 +11041,7 @@ class App {
         const copy = makeEquipment(s.type, {
           ...s, id: undefined, x: r3((s.x || 0) + dx), name: this.nextCopyName(s.name),
         });
-        if (GAUGE_TYPES.has(copy.type)) attachGaugeToPipe(this.state.pipes, copy);
+        if (isSideMounted(copy)) attachGaugeToPipe(this.state.pipes, copy);
         this.state.equipment.push(copy);
         made.push({ kind: 'equipment', id: copy.id });
       });
@@ -10911,7 +11079,7 @@ class App {
       z: spot.z,
       name: this.nextCopyName(src.name),
     });
-    if (GAUGE_TYPES.has(copy.type)) attachGaugeToPipe(this.state.pipes, copy);
+    if (isSideMounted(copy)) attachGaugeToPipe(this.state.pipes, copy);
     this.state.equipment.push(copy);
     // 다음 붙여넣기도 이 새 장비 옆으로 이어지게 원본을 새 장비로 바꿔 둔다.
     this.clipboard = { kind: 'equipment', id: copy.id, spec: JSON.parse(JSON.stringify(copy)) };
@@ -12290,7 +12458,7 @@ class App {
     }
     // 계기는 방금 그린 배관 외벽에 바로 붙인다(니쁠이 배관 중심을 향해 직각으로 꽂힘).
     equip.forEach((e) => {
-      if (GAUGE_TYPES.has(e.type)) attachGaugeToPipe(this.state.pipes, e);
+      if (isSideMounted(e)) attachGaugeToPipe(this.state.pipes, e);
     });
     if (equip.length) this.lastAdded = { kind: 'equipment', id: equip[equip.length - 1].id };
     else if (pipes.length) this.lastAdded = { kind: 'pipe', id: pipes[pipes.length - 1].id };
@@ -15605,7 +15773,7 @@ class App {
       if (e.type === 'tee') spec = `${e.bore1 || t.bore1 || ''} × ${e.bore2 || t.bore2 || e.bore1 || t.bore1 || ''}`;
       else if (e.type === 'reducer') spec = `${e.bore1 || t.bore1 || ''} → ${e.bore2 || t.bore2 || ''}`;
       const key = `${t.cat}|${t.label}|${spec}`;
-      const row = partMap.get(key) || { type: catLabel[t.cat] || '부속', name: t.label, spec, qty: 0 };
+      const row = partMap.get(key) || { type: catLabel[t.cat] || '부속', name: e.type === 'nipple' && e.mount === 'side' ? '니쁠 (외벽 용접)' : t.label, spec, qty: 0 };
       row.qty += 1;
       partMap.set(key, row);
       if (t.cat === 'equip') eqCount += 1;
@@ -17061,21 +17229,27 @@ class App {
         // 3축 회전 — 어떤 장비·부속이든 좌·우(yaw)·위·아래(pitch)·축(roll)으로 45°씩.
         const k = btn.dataset.k;
         const dStep = Number(btn.dataset.d) || 0;
-        // ── 계기(압력계·온도계) — 배관 외벽을 따라 공전 (v98) ─────────────────
+        // ── 계기(압력계·온도계) · 외벽 용접 소켓·니쁠 — 배관 외벽을 따라 공전 (v98 · v147) ─────────
         // 파이프에 매달린 계기는 제자리 중심 회전을 하면 니쁠·다이얼이 배관 속을 파고들었다.
         // 좌·우와 위·아래는 **관 중심축 둘레를 따라 외벽에 0mm로 붙은 채 공전**하고,
         // 축 회전(roll)은 다이얼 케이스만 제자리에서 돌린다(헤드 회전과 같은 값).
-        if (GAUGE_TYPES.has(spec.type)) {
+        // v147 — 용접 소켓·외벽 니쁠도 같은 공전 규칙(외벽 접합 0mm 유지).
+        if (isSideMounted(spec)) {
+          const gaugeLike = GAUGE_TYPES.has(spec.type);
           if (k === 'reset') {
-            this.pushUndo('계기 자리 초기화');
+            this.pushUndo(gaugeLike ? '계기 자리 초기화' : '외벽 부속 자리 초기화');
             delete spec.yaw; delete spec.pitch; delete spec.roll;
             const ok = attachGaugeToPipe(this.state.pipes, spec);
             this.refreshScene();
             this.renderProps();
-            this.toast(ok ? '🌡️ 계기를 배관 외벽에 다시 맞췄습니다' : '붙일 배관을 찾지 못해 계기 자세만 초기화했습니다');
+            this.toast(ok ? (gaugeLike ? '🌡️ 계기를 배관 외벽에 다시 맞췄습니다' : '🔩 외벽 부속을 배관 외벽에 다시 맞췄습니다') : '붙일 배관을 찾지 못해 자세만 초기화했습니다');
             return;
           }
           if (k === 'roll') {
+            if (!gaugeLike) {
+              this.toast('🔩 용접 소켓·외벽 니쁠은 원통 대칭이라 축 회전해도 모양이 같습니다 — ↺ 좌·위·아래로 배관 둘레를 따라 공전하세요');
+              return;
+            }
             this.pushUndo('헤드(다이얼) 회전');
             const next = norm180(norm180(spec.headRot) + dStep);
             if (next) spec.headRot = next; else delete spec.headRot;
@@ -17085,18 +17259,23 @@ class App {
             return;
           }
           // yaw · pitch → 관 축 둘레 공전. 위·아래는 반대 방향으로 돌려 네 방향이 모두 다르게 보이게 한다.
+          //  · undo 를 **먼저** 쌓아야 공전 전 자리로 돌아온다(공전은 normal·위치를 바로 바꾼다).
           const deg = k === 'pitch' ? -dStep : dStep;
+          this.pushUndo(gaugeLike ? '계기 공전' : '외벽 부속 공전');
           const moved = orbitGaugeOnPipe(this.state.pipes, spec, deg);
           if (!moved) {
-            this.toast('배관에 붙은 계기만 공전할 수 있습니다 — 붙일 배관을 찾지 못했습니다', { type: 'err' });
+            this.undoStack.pop();
+            this.toast(gaugeLike ? '배관에 붙은 계기만 공전할 수 있습니다 — 붙일 배관을 찾지 못했습니다'
+              : '배관에 붙은 용접 소켓·니쁠만 공전할 수 있습니다 — 붙일 배관을 찾지 못했습니다', { type: 'err' });
             return;
           }
-          this.pushUndo('계기 공전');
           // 공전 결과는 normal·위치에 남는다 — 각도 누적값은 비운다.
           delete spec.yaw; delete spec.pitch;
           this.refreshScene();
           this.renderProps();
-          this.toast(`🌡️ 계기를 배관 외벽을 따라 ${Math.abs(dStep)}° 공전 — 니쁠 접합 0mm 유지`);
+          this.toast(gaugeLike
+            ? `🌡️ 계기를 배관 외벽을 따라 ${Math.abs(dStep)}° 공전 — 니쁠 접합 0mm 유지`
+            : `🔩 ${spec.type === 'socket' ? '용접 소켓' : '외벽 니쁠'}을 배관 외벽을 따라 ${Math.abs(dStep)}° 공전 — 용접 자리 0mm 유지`);
           return;
         }
         // 양쪽이 배관·장비에 물린 인라인 부속은 제자리 회전하면 반대쪽 접합이 뜨거나 배관을 파고든다 (v98).
