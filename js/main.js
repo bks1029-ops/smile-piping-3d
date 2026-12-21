@@ -24,19 +24,19 @@ import {
   isSideMounted, isWallType, wallNippleLen, socketDims,
   MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
   steamTrapLen, movLen,
-} from './store.js?v=150';
-import { buildScene, setCadDetail } from './builders.js?v=150';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=150';
-import { buildOBJ } from './obj.js?v=150';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=150';
-import { parseCommand, CMD_HELP } from './cmd.js?v=150';
-import { buildDimItems } from './dims.js?v=150';
-import { buildAiImageParts } from './zoom.js?v=150';
-import { TwoD } from './twod.js?v=150';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=150';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=150';
+} from './store.js?v=151';
+import { buildScene, setCadDetail } from './builders.js?v=151';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=151';
+import { buildOBJ } from './obj.js?v=151';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=151';
+import { parseCommand, CMD_HELP } from './cmd.js?v=151';
+import { buildDimItems } from './dims.js?v=151';
+import { buildAiImageParts } from './zoom.js?v=151';
+import { TwoD } from './twod.js?v=151';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=151';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=151';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=150';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=151';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -12172,16 +12172,22 @@ class App {
       // v150 — 방향 전환 사잇각(bend = 180° − legs)에 맞는 엘보 **하나**를 앉힌다.
       //  · 90°±5° → 90° 엘보 · 45°±5° → 45° 엘보 · 그 밖의 각도 → 그 bend° 만큼 꺾는 회전 엘보
       //    (`내 시점 기준`에서 화면 방향이 비스듬히 꺾여도 45° 엘보 둘로 꼬이지 않는다)
+      // v151 — 25° 미만의 미세한 방향 차이(bend < 25)에서는 엘보를 **절대 새로 만들지 않는다**.
+      //  사용자 지적(2026-12-21 `34856`): 90° 엘보 출구에서 카메라가 5~20° 어긋난 채
+      //  `50a 오른 100`을 치면 커서 앞 엘보에 10° 짜리 엘보가 하나 더 끼어 배관이 꺾여 버렸다
+      //  (`"엘보가 붙으면 안돼 / 배관을 그린다고 명령했는데 왜 마음대로 엘보를 그려"`).
+      //  bend < 25 → 엘보 없이 그 방향 그대로 직관만 잇는다(auto·arbitrary·명시 엘보 모두).
+      //  45°·90°·그 밖의 큰 꺾임(bend >= 25)만 기존처럼 엘보 1개를 앉힌다.
       const bend = Math.round((180 - legs) * 10) / 10;
-      if (bend <= 5) { wantElbow = null; return { face: 0, fixed: false }; }   // 사실상 일직선
+      if (bend < 25) { wantElbow = null; return { face: 0, fixed: false }; }   // 미세 각도 — 엘보 없음
       const auto = Math.abs(bend - 45) <= 5 ? 'elbow45'
-        : (Math.abs(bend - 90) <= 5 ? 'elbow' : ((bend > 5 && bend < 175) ? 'elbow' : null));
+        : (Math.abs(bend - 90) <= 5 ? 'elbow' : ((bend >= 25 && bend < 175) ? 'elbow' : null));
       const type0 = auto || wantElbow;
       wantElbow = null;
       if (!type0) return { face: 0, fixed: false };
       // 표준 각도(90·45)를 벗어난 꺾임은 그 각도를 bend 로 적어 회전 엘보를 만든다.
       const stdBend = type0 === 'elbow45' ? 45 : 90;
-      const arbitrary = Math.abs(bend - stdBend) > 5 && bend > 5 && bend < 175;
+      const arbitrary = Math.abs(bend - stdBend) > 5 && bend >= 25 && bend < 175;
       const type = arbitrary ? 'elbow' : type0;
       const bendDeg = arbitrary ? bend : null;
       const dims = elbowDims(type, bore, bendDeg || undefined);
