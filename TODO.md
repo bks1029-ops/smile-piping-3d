@@ -26,7 +26,8 @@
   - `pathElbows` — 다리 길이가 엘보 face 보다 짧은 꼭짓점은 엘보를 세우지 않고 직관이 꼭짓점에서 만나게 함(`skipped` → `legBad` 가산) — 엘보 다리 끝이 티·배관을 파고들지 않는다(0.000m 접합).
 - **검증 `tools/verify-v153.py` 47/47 PASS**(실브라우저 · 390×844) + 파일 검사 — ① 수직 체크밸브 좌·우 45°(접합면 0.000m) · pitch/가로 yaw 막힘 안내 ② 복제 오른쪽·같은 반경 우회·크기 비례 간격 ③ 맞춤 3종 0.0mm·ΔY/ΔZ 토스트·초록 가이드·Undo·취소 ④ 50mm 한계 토스트(clamp/blocked) ⑤ 직선 [A,B] 1순위·확정(0.000m)·가로막힘 시 후보 유지 ⑥ 티↔엘보 0.000m·단면 28각·짧은 다리 생략 ⑦ 프리뷰 `preview-v153-align-rotate.png`·`preview-v153-tee-elbow.png` ⑧ 예시 도면 · 콘솔 0.
 - **회귀**: `verify-v152.py --browser-only` 23/23 PASS · `verify-v149.py --browser-only` 25/25 PASS · `verify-download.py` 114/114 PASS.
-- **배포**: 웹 `?v=153` · 앱 v1.0.64(versionCode 66) · `downloads/easypipe-v1.0.64.apk` 9,808,599 B(MD5 `73dd61c4f5741f83d63e75cc5b98fe72`) · `easypipe-v1.0.64.aab` 7,156,353 B · GitHub Release `v1.0.64` · Play Console 제출 안 함.
+- **라이브 검증(2026-12-22)** — 웹 배포 `c161e05` (`git push` → GitHub Pages built 01:28:44Z) · `tools/verify-v153-live.py` **14/14 PASS**(#appVer v153 · ?v=153 12곳/구버전 0 · v153 표식 · 수직 체크밸브 우 45° → yaw 45·접합면 0.000m · 맞춤 3종 → 전체 일직선 (y 1.2·z 0)·ΔY/ΔZ 토스트·초록 `#4ade80` · 80A 배관 끝↔TE-122 티 분기 직선 [A,B] 1순위 · 티↔엘보 0.000m·단면 28각 · 예시 도면 · 콘솔 0 · version.json 1.0.64/66/v153 · download.html v1.0.64 · APK/AAB/easypipe.apk 200) · **GitHub Release `v1.0.64`**: https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.64 — 자산 `easypipe-v1.0.64.apk`(9,808,599 B) · `easypipe-v1.0.64.aab`(7,156,353 B) `uploaded` 확인 · Play Console 제출 안 함.
+- **배포 산출물**: 웹 `?v=153` · 앱 v1.0.64(versionCode 66) · `downloads/easypipe-v1.0.64.apk` 9,808,599 B(MD5 `73dd61c4f5741f83d63e75cc5b98fe72`) · `easypipe-v1.0.64.aab` 7,156,353 B · v2 서명 유지(apksigner Verifies · SHA-256 `89519bca…0f86`) · aapt2 badging `66`/`1.0.64` · APK assets `?v=153`·엘보 28각.
 
 ## 완료 — v152 (2026-12-22) · v1.0.63 — **v150·v151 롤백 — v149 직교 스냅·45°/90° 자동 엘보 복원**
 
