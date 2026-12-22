@@ -24,19 +24,19 @@ import {
   isSideMounted, isWallType, wallNippleLen, socketDims,
   MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
   steamTrapLen, movLen,
-} from './store.js?v=153';
-import { buildScene, setCadDetail } from './builders.js?v=153';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=153';
-import { buildOBJ } from './obj.js?v=153';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=153';
-import { parseCommand, CMD_HELP } from './cmd.js?v=153';
-import { buildDimItems } from './dims.js?v=153';
-import { buildAiImageParts } from './zoom.js?v=153';
-import { TwoD } from './twod.js?v=153';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=153';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=153';
+} from './store.js?v=154';
+import { buildScene, setCadDetail } from './builders.js?v=154';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=154';
+import { buildOBJ } from './obj.js?v=154';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=154';
+import { parseCommand, CMD_HELP } from './cmd.js?v=154';
+import { buildDimItems } from './dims.js?v=154';
+import { buildAiImageParts } from './zoom.js?v=154';
+import { TwoD } from './twod.js?v=154';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=154';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=154';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=153';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=154';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -7894,17 +7894,43 @@ class App {
     const pool = ranked();
     const res = pool.slice(0, 6);
     // v153 — 직선 [A, B] 후보는 6개 제한 밖으로 잘려도 '🔀 다른 길'에서 항상 볼 수 있게 남긴다.
-    pool.forEach((c) => { if (c.straight && !res.includes(c)) res.push(c); });
+    // v154 — 실제 간섭으로 우회로가 1순위가 되어도 직선 후보를 바로 다음(2번째)에 둬 🔀 한 번으로 볼 수 있게 한다.
+    pool.forEach((c) => {
+      if (c.straight && !res.includes(c)) {
+        if (res.length >= 2) res.splice(1, 0, c); else res.push(c);
+      }
+    });
+    // v154 — 최단(직선에 가까운) 후보도 '🔀 다른 길'에서 아예 탈락하지 않게 남긴다.
+    if (pool.length) {
+      let shortest = pool[0];
+      pool.forEach((c) => { if (c.len < shortest.len - 1e-6) shortest = c; });
+      if (!res.includes(shortest) && res.length < 8) res.push(shortest);
+    }
+    // v154 — 우회 이유: 지금 후보(r)가 충돌 없이 가는 우회로인데, 더 짧은/직선 후보가 **실제로** 걸린
+    //  배관·장비가 있으면 그 이름(hits[0].name)을 돌려준다. 곧게(직선·충돌 0) 갔으면 null.
+    res.avoidOf = (r) => {
+      if (!r || r.colCount > 0 || r.straight) return null;
+      const shorter = pool.filter((c) => c !== r && (c.colCount || 0) > 0 && c.colHits && c.colHits.length
+        && (c.len < r.len - 0.02 || (!!c.straight && !r.straight)));
+      if (!shorter.length) return null;
+      const src = shorter.find((c) => c.straight) || shorter.reduce((m, c) => (c.len < m.len ? c : m), shorter[0]);
+      const names = [];
+      src.colHits.forEach((h) => { if (h && h.name && !names.includes(h.name)) names.push(h.name); });
+      if (!names.length) return null;
+      return { name: names[0], names, count: src.colCount || src.colHits.length, straight: !!src.straight, len: src.len };
+    };
     return res;
   }
 
   // ── 🔗 잇기 장애물 회피 (v123) ───────────────────────────────────────────
-  // 기존 배관·장비를 새 배관 외경 + 여유(50mm)만큼 부풀린 상자·선분으로 돌려준다.
+  // 기존 배관·장비를 새 배관 외경 + 여유만큼 부풀린 상자·선분으로 돌려준다.
+  // v154 — 여유(margin)를 50mm 에서 실제 간섭 판정 수준(2mm)으로 줄였다. 5~49mm 여유로 스쳐 지나가는
+  //  근접 배관·장비까지 '충돌'로 잡아 멀쩡한 직선을 밀어내고 ㄷ자 우회로를 1순위로 올리던 문제(34884·34888).
   linkObstacles(bore) {
     const newBore = BORES[bore] ? bore : this.cmdBore;
     const newMat = MATERIALS[this.cmdMaterial] || MATERIALS.carbon;
     const newR = boreOd(newBore) / 2 + (newMat.jacket || 0);
-    const margin = 0.05;
+    const margin = 0.002;
     const out = [];
     this.state.pipes.forEach((p) => {
       const pts = (p.points || []).filter((q) => q && Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z));
@@ -8007,9 +8033,11 @@ class App {
     const newBore = BORES[bore] ? bore : this.cmdBore;
     const newMat = MATERIALS[this.cmdMaterial] || MATERIALS.carbon;
     const newR = boreOd(newBore) / 2 + (newMat.jacket || 0);
-    const margin = 0.05;
+    // v154 — 충돌 판정 여유를 50mm → 2mm 로 축소: 실제 외경 합(ob.r + newR)이 겹칠 때만 충돌.
+    const margin = 0.002;
     const face = elbowDims('elbow', newBore).face;
-    const zone = Math.max(face, 0.05) + newR + margin + 0.02;
+    // 접속부 면제 반경은 종전 그대로(50mm 여유 시절과 같은 크기) — 근처 부속 오탐 방지
+    const zone = Math.max(face, 0.05) + newR + 0.05 + 0.02;
     const zones = [A, B];
     const zoneOf = (p) => {
       let k = -1;
@@ -8061,7 +8089,7 @@ class App {
       const a = vx * c.axis.x + vy * c.axis.y + vz * c.axis.z;
       if (a < -0.02) return false;                     // 노즐 안쪽·몸통 쪽으로 들어가면 충돌
       const rx = vx - c.axis.x * a, ry = vy - c.axis.y * a, rz = vz - c.axis.z * a;
-      return Math.hypot(rx, ry, rz) <= newR + margin + Math.max(c.r, 0.03) + 0.01;
+      return Math.hypot(rx, ry, rz) <= newR + 0.05 + Math.max(c.r, 0.03) + 0.01;
     });
     // 엘보·티·밸브·레듀샤 끝에서 잇기 시작하면 그 부속의 **다른 쪽 접속구에 물린 배관·부속**도
     //  접속부의 일부다 — 새 엘보가 그 바로 옆에 서므로 오탐으로 우회로를 만들지 않게 함께 뺀다.
@@ -8318,6 +8346,13 @@ class App {
     this.showLinkRoute();
     // 모든 후보가 부득이하게 장애물과 겹치면 — 가장 덜 겹치는 길을 골랐다고 알린다.
     const top = cands[0];
+    // v154 — 실제 간섭 때문에 우회로가 1순위가 되면 어떤 부품을 피했는지 짧은 토스트로 알린다
+    //  (모바일 390px 에서 #linkBarInfo 는 말줄임으로 잘릴 수 있어 토스트를 함께 띄운다).
+    const avoid0 = (cands && cands.avoidOf) ? cands.avoidOf(top) : null;
+    if (avoid0) {
+      const more = avoid0.names.length > 1 ? ` 외 ${avoid0.names.length - 1}곳` : '';
+      this.toast(`🚧 ${avoid0.name}${more} 걸려 우회 — 직선은 🔀 다른 길`);
+    }
     if (top && top.colCount > 0) {
       this.toast(`⚠️ 장애물을 완전히 피하는 길이 없어 가장 덜 겹치는 길을 골랐습니다 · 충돌 ${top.colCount}곳 · 겹침 ${Math.round(top.colOverlap * 1000)}mm`, { type: 'err' });
     }
@@ -8345,10 +8380,22 @@ class App {
     if (bar) {
       bar.hidden = false;
       const info = $('#linkBarInfo');
+      // v154 — 직선·최단 후보가 실제로 걸려서 우회로를 골랐으면 어떤 부품을 피했는지 표시한다.
+      //  모바일에서 긴 대상 이름에 밀려 말줄임으로 잘리지 않게 관경 바로 뒤에 둔다.
+      const avoid = (st.cands && st.cands.avoidOf) ? st.cands.avoidOf(r) : null;
+      st.avoid = avoid;
       if (info) {
-        info.textContent = `${st.bore} · ${st.target.label || '접속구'} · ${r.elbows.length ? `엘보 ${r.elbows.length}개 · ` : ''}${fmt(r.len)}m`
-          + (r.colCount ? ` · ⚠ 장애물 ${r.colCount}곳 겹침` : '')
-          + (st.cands.length > 1 ? ` · ${st.index + 1}/${st.cands.length}길` : '');
+        const parts = [st.bore];
+        if (avoid) parts.push(`↪ ${avoid.name} 피함`);
+        parts.push(st.target.label || '접속구');
+        if (r.elbows.length) parts.push(`엘보 ${r.elbows.length}개`);
+        parts.push(`${fmt(r.len)}m`);
+        if (r.colCount) parts.push(`⚠ 장애물 ${r.colCount}곳 겹침`);
+        if (st.cands.length > 1) parts.push(`${st.index + 1}/${st.cands.length}길`);
+        info.textContent = parts.join(' · ');
+        info.title = avoid
+          ? `${avoid.name}${avoid.names.length > 1 ? ` 외 ${avoid.names.length - 1}곳` : ''}이 ${avoid.straight ? '직선' : '최단'} 경로에 걸려 우회했습니다 — 직선은 🔀 다른 길`
+          : '';
       }
       const alt = $('#linkBarAlt');
       if (alt) alt.disabled = st.cands.length < 2;

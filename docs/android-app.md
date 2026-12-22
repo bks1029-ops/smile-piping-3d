@@ -7,10 +7,10 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `66` · versionName `1.0.64`** (2026-12-22 · v153: 양쪽 물린 수직 체크밸브 제자리 회전(좌·우 45°·접합면 0.0mm) · 복제 화면 오른쪽 우선·크기 비례 간격 · 맞춤 3종(`↕️ 높이 맞춤`·`↔️ 좌우 맞춤`·`🎯 전체 일직선`) · 50mm 한계 짧은 토스트 · 직선 🔗 연결 1순위(밸브 밀착 부속 제외·dedupe 재평가) · 티↔엘보 톱니(엘보 단면 28각 통일 · 짧은 다리 엘보 생략)) |
+| 최신 버전 | **versionCode `67` · versionName `1.0.65`** (2026-12-22 · v154: 실제 간섭만 우회 — `linkObstacles`·`routeCollision` 의 여유 `margin` 50mm → 2mm(실제 외경 합이 겹칠 때만 충돌) · 우회로 1순위일 때 `#linkBarInfo` `↪ PL-160 … 피함` + 짧은 토스트로 피한 부품 이름 표시 · 직선 [A,B] 후보는 `🔀 다른 길` 바로 다음(2번째)에 남아 한 번에 선택) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
-| 결과물 | `downloads/easypipe-v1.0.64.apk` · `downloads/easypipe-v1.0.64.aab` |
+| 결과물 | `downloads/easypipe-v1.0.65.apk` · `downloads/easypipe-v1.0.65.aab` |
 | 다운로드 페이지 | https://bks1029-ops.github.io/smile-piping-3d/download.html |
 | 버전 정보 | `version.json` (versionName·versionCode·웹 `?v=`·APK 경로·MD5) |
 | 아이콘 | 확정 시안 3안(골드·스틸 플랜지 엘보) — `python3 tools/make_icons_opt3.py` |
@@ -81,6 +81,7 @@ cd projects/smile-piping-3d/android-app
 
 | 버전 | versionCode | 날짜 | 크기(APK) | 내용 |
 | --- | --- | --- | --- | --- |
+| **1.0.65** | **67** | 2026-12-22 | 9,811,923 B | **실제 간섭만 우회 — 과민 50mm 마진 제거 · 우회 이유 표시 · 직선 후보 보장** (웹 v154) — 사용자 제보 `34884`·`34888`(`"걸리는게 없는데 왜 자꾸 뭘 피해가는거야"` · `"가까워도 실제 걸리는게 아니면 우회하지않게 해줘"`). ① `js/main.js` `linkObstacles`·`routeCollision` `margin` 0.05 → **0.002**(2mm): 배관은 실제 외경 합(`ob.r + newR`)이 겹칠 때만 충돌, 장비 `rawBox` 패딩 `newR + 0.002`. 접속부 면제 반경(`zone`·`inCorridor`)은 50mm 유지. ② `linkRoutes` `res.avoidOf(r)` — 충돌 없는 우회로를 골랐을 때 더 짧은/직선 후보가 실제로 걸린 장애물 `hits[0].name` 을 `#linkBarInfo` `↪ … 피함`(관경 바로 뒤) + 토스트 `🚧 … 걸려 우회 — 직선은 🔀 다른 길`. 곧게 가면 표시 없음. ③ 실제 간섭으로 우회로가 1순위여도 직선 [A,B] 후보를 `🔀 다른 길` 인덱스 1(한 번에)에 배치 · 최단 후보 유지(8개 한도). `?v=154` · versionCode 67 · versionName 1.0.65. |
 | **1.0.64** | **66** | 2026-12-22 | 9,808,599 B | **회전·복제·맞춤 3종·직선 연결·50mm 토스트·티↔엘보 톱니** (웹 v153) — ① `js/main.js` `rot3` — `matedCount>=2` 도 회전축이 유로 축과 나란하면(수직 부속 `좌·우 45°`=월드 Y) `spinInPlace` 로 접합면 0.0mm 유지 회전. ② `sideSpot` — 카메라 화면 오른쪽 우선 · 같은 반경 오른→왼→앞→뒤 · 크기 비례 간격 `0.10+0.25×size`(0.15~0.40m). ③ `togglePickAlign(kind)`·`alignSelectedToTarget(..., kind)` — `↕️ 높이 맞춤`(`pickaligny`)·`↔️ 좌우 맞춤`(`pickalign`)·`🎯 전체 일직선`(`pickalign3d`) · `ΔY/ΔX/ΔZ` 토스트 · Undo · ESC/빈 곳 취소 · 초록 가이드. ④ `moveSelectedStep` — `blocked`/`clamped` 짧은 토스트 `↔️ 최소 50mm 한계 — Nmm만 이동 (같이 선택해서 이동)`. ⑤ `outDirAtCursor(p, toward)` · `straight` dedupe 재평가 · `routeCollision` `straightSkip` · `cmpCand` 직선 우선 · 6개 밖 직선 후보 유지. ⑥ `builders.js` 엘보 토러스 단면 `PIPE_SEG`(28각) 통일 · `pathElbows` 짧은 다리 꼭짓점 엘보 생략(`skipped`→`legBad`). `?v=153` · versionCode 66 · versionName 1.0.64. |
 | **1.0.63** | **65** | 2026-12-22 | 9,798,359 B | **v150·v151 롤백 — v149 직교 스냅·45°/90° 자동 엘보 복원** (웹 v152) — 사용자 지시 `34861`(`"화면틀어져도 배관이 이렇게 그려지면 안돼지 전으로 다시 돌려줘 45도 각도를 썼을 경우 자동으로 엘보가 붙는걸 말한건데 잘못알아들은거 같네"`). `js/main.js`·`js/cmd.js`·`index.html`을 v149(`d6318d02`)과 동일 동작으로 되돌림(버전 쿼리 `?v=152`만 새로) — `viewBasis()` 90° 축 스냅 · `dirToWorld` · `cornerJoin` `legs 120~150 → 45° 엘보` / `80~100 → 90° 엘보` / `30~60` 안내 · 임의 각도 회전 엘보(`bendDeg`)·`bend < 25` 차단·`viewVectors`/`dirToWorldVec` 0. 안내 문구 v149 복원. `?v=152` · versionCode 65 · versionName 1.0.63. |
 | **1.0.62** | **64** | 2026-12-21 | 9,803,975 B | **미세 각도 배관 명령 시 불필요한 엘보 차단** (웹 v151) — 사용자 지적 `34856`(`"엘보가 붙으면 안돼 / 배관을 그린다고 명령했는데 왜 마음대로 엘보를 그려"`). `js/main.js` `cornerJoin` — `bend < 25`면 엘보를 새로 만들지 않고 `{ face: 0, fixed: false }`로 그 방향 그대로 직관만 잇는다(auto·arbitrary·명시 엘보 모두 · 이미 엘보가 있는 커서 앞에서도 중복 엘보 0). `bend >= 25`에서만 45°±5° `elbow45` · 90°±5° `elbow` · 25°~175° `bend`° 회전 엘보 1개. `?v=151` · versionCode 64 · versionName 1.0.62. |
