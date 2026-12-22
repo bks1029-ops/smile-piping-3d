@@ -13,6 +13,7 @@
   - ③ 90° — `앞 500` · 조이스틱 앞 + `500` → `90° 엘보`(elbow) 자동 1개 · −Z 0.500m · 양끝 0.000m.
   - ④ 프리뷰 `preview-v152-rollback-ortho.png` — 25° 틀어진 시점에서도 플랜지 끝 직관은 +X 축 그대로 곧게(0.600m) + 90° 엘보 + 45° 엘보 · ⑤ 예시 도면 · 콘솔·페이지 에러 0.
   - 회귀: `verify-v149.py --browser-only` **25/25 PASS** · `verify-v148.py --browser-only` **26/26 PASS**.
+- **라이브 검증(2026-12-22)** — 웹 배포 `69a2670` (`git push` → GitHub Pages built 00:13:06Z) · `tools/verify-v152-live.py` **19/19 PASS**(#appVer v152 · ?v=152 12곳/구버전 0 · viewBasis 스냅·cornerJoin v149 복원·v150/151 코드 0 · 25° 틀어진 시점 플랜지 끝 `50a 오른 100` → +X 스냅·엘보 0·0.000m · 15° 배관 끝 → +X·엘보 0 · `45도 위 500` → 45° 엘보 1개·양끝 0.000m · 45° 수평 대각선 → 45° 엘보 1개 · `앞 500` → 90° 엘보 1개 · v149 🎯 이쪽 보게 돌리기·직선 🔗 연결 회귀 · 예시 도면 · 콘솔 0 · version.json 1.0.63/65/v152 · download.html v1.0.63 · APK/AAB/easypipe.apk 200) · `tools/verify-download.py` **114/114 PASS** · **GitHub Release `v1.0.63`**: https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.63 — 자산 `easypipe-v1.0.63.apk`(9,798,359 B) · `easypipe-v1.0.63.aab`(7,153,453 B) `uploaded` 확인 · Play Console 제출 안 함
 - **APK/AAB**: `downloads/easypipe-v1.0.63.apk` 9,798,359 B · MD5 `0a1f010a8552c66a3e55bae867d3c779` · `easypipe-v1.0.63.aab` 7,153,453 B · versionCode 65 · versionName 1.0.63 · v2 서명 유지(apksigner Verifies · SHA-256 `89519bca…0f86`) · aapt2 badging 65/1.0.63 · APK assets `?v=152` 12곳 · viewBasis 스냅 복원 · `bendDeg`/`viewVectors`/`bend < 25` 없음 · Play Console 제출 안 함.
 
 ## 완료 — v151 (2026-12-21) · v1.0.62 — **미세 각도 배관 명령 시 불필요한 엘보 차단**
