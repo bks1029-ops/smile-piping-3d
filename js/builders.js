@@ -1,6 +1,6 @@
 // 이지배관 — 3D 오브젝트 빌더
 import * as THREE from 'three';
-import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf, movStyleOf, movActColorOf, socketDims, wallNippleLen, unionDims, isSideMounted } from './store.js?v=152';
+import { BORES, MATERIALS, EQUIP_TYPES, boreOd, boreScale, SIZE_REF_BORE, elbowDims, elbowBendOf, teeDims, reducerDims, elbowBasis, dirBasis, gaugeBasis, headerBody, hxBody, hxHeadRound, equipNozzles, equipConnectFaces, teeBranch, teePorts, HANDLE_TYPES, flangeOd, flangeTh, butterflyWaferOd, equipBasis, equipFlowAxis, FLANGE_MATE_TYPES, extraBasis, rollBasis, rollOf, safetyDims, gaugeHeadParts, gaugeScaleOf, GAUGE_NIP_LEN, GAUGE_NIP_PEN, NIPPLE_LEN, nippleOd, nippleThreadOf, flexibleLen, capDims, pumpTypeOf, movStyleOf, movActColorOf, socketDims, wallNippleLen, unionDims, isSideMounted } from './store.js?v=153';
 
 // 배관·부속 몸통의 원통 분할 수 — **한 값으로 통일**한다 (v113).
 //  · 배관 18각·티 28각처럼 다르면, 같은 관경으로 딱 맞붙은 자리에서 한쪽 모서리가 다른 쪽
@@ -1815,7 +1815,7 @@ function buildElbow(spec) {
   const beadMat = fittingShadeMat(spec, 0.82, 0.5, 0.7);
 
   const arc = new THREE.Mesh(
-    G(`elbowarc|${R.toFixed(4)}|${r.toFixed(4)}`, () => new THREE.TorusGeometry(R, r, 14, 30, Math.PI / 2)), bodyMat);
+    G(`elbowarc|${R.toFixed(4)}|${r.toFixed(4)}|${PIPE_SEG}`, () => new THREE.TorusGeometry(R, r, PIPE_SEG, 30, Math.PI / 2)), bodyMat);
   arc.rotation.z = Math.PI;          // 0~90° 호를 돌려 (R,R) 중심의 안쪽 곡관으로
   arc.position.set(R, R, 0);
   arc.castShadow = true;
@@ -2189,7 +2189,7 @@ function buildElbow45(spec) {
   const u = [-Math.SQRT1_2, Math.SQRT1_2];
 
   const arc = new THREE.Mesh(
-    G(`elbow45arc|${R.toFixed(4)}|${r.toFixed(4)}`, () => new THREE.TorusGeometry(R, r, 12, 26, A)), bodyMat);
+    G(`elbow45arc|${R.toFixed(4)}|${r.toFixed(4)}|${PIPE_SEG}`, () => new THREE.TorusGeometry(R, r, PIPE_SEG, 26, A)), bodyMat);
   arc.rotation.z = -Math.PI * 0.75;   // −135°~−90° 호 → 중심 (T,R) 의 45° 곡관
   arc.position.set(T, R, 0);
   arc.castShadow = true;
@@ -2226,8 +2226,8 @@ function buildElbowAny(spec) {
   const beadMat = fittingShadeMat(spec, 0.82, 0.5, 0.7);
   const th = bend * Math.PI / 180;
   const arc = new THREE.Mesh(
-    G(`elbowany|${R.toFixed(4)}|${r.toFixed(4)}|${bend.toFixed(1)}`,
-      () => new THREE.TorusGeometry(R, r, 14, 30, th)), bodyMat);
+    G(`elbowany|${R.toFixed(4)}|${r.toFixed(4)}|${bend.toFixed(1)}|${PIPE_SEG}`,
+      () => new THREE.TorusGeometry(R, r, PIPE_SEG, 30, th)), bodyMat);
   arc.rotation.z = -Math.PI / 2 - th;      // −90°−θ ~ −90° 호 — 꼭짓점을 도는 곡관
   arc.position.set(F, R, 0);
   arc.castShadow = true;
