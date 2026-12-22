@@ -12,8 +12,9 @@
 - **③ 직선 후보 보장 (`linkRoutes` 후보 목록)**
   - 실제 간섭으로 우회로가 1순위여도 직선 [A,B] 후보는 `🔀 다른 길` 바로 다음(인덱스 1)에 배치 · 최단 후보도 목록에 남긴다(8개 한도).
 - **검증 `tools/verify-v154.py` 38/38 PASS**(파일 15 + 실브라우저 23 · 390×844) — ① 상자 패딩 0.002m(배관·장비) ② 근접 3배관 여유 20/25/30mm(50mm 마진 안쪽) → 충돌 0 · 직선 [A,B] 0엘보 1순위 · `피함`/`우회` 표시 없음 · 확정 0.000m ③ PL-160 실제 관통 → 우회로(4엘보) 1순위 · `↪ PL-160 가로막는 배관 피함` + 토스트 · 🔀 1회로 직선 후보(idx 1) 선택 · 한 바퀴 순환 ④ 프리뷰 `preview-v154-near-straight.png`·`preview-v154-real-detour.png` · 예시 도면 · 콘솔 0.
-- **회귀**: `verify-v153.py --browser-only` 46/47 PASS(버전 표기 `#appVer v153` 검사 1건만 v154 로 바뀌어 예상대로 실패 · 나머지 46건 PASS).
-- **배포 산출물**: 웹 `?v=154` · 앱 v1.0.65(versionCode 67) · `downloads/easypipe-v1.0.65.apk` 9,811,923 B(MD5 `df8812bf185bd1f1e07ce818680d1832`) · `easypipe-v1.0.65.aab` 7,157,435 B · v2 서명 유지(apksigner Verifies) · aapt2 badging `67`/`1.0.65` · APK assets `?v=154`·`margin = 0.002`·`res.avoidOf` · GitHub Release `v1.0.65` · Play Console 제출 안 함.
+- **회귀**: `verify-v153.py --browser-only` 46/47 PASS(버전 표기 `#appVer v153` 검사 1건만 v154 로 바뀌어 예상대로 실패 · 나머지 46건 PASS) · `verify-download.py` 114/114 PASS.
+- **라이브 검증(2026-12-22)** — 웹 배포 `f33f4ed` (`git push` → GitHub Pages built 02:14:52Z) · `tools/verify-v154-live.py` **15/15 PASS**(#appVer v154 · ?v=154 12곳/구버전 0 · `margin = 0.002` ×2 · `res.avoidOf`·`피함` · 상자 패딩 0.002m · 근접 20/25/30mm → 직선 1순위 충돌 0 · PL-160 관통 → 우회 + `↪ PL-160 가로막는 배관 피함` + 토스트 · 🔀 1회 직선 후보 · 예시 도면 · 콘솔 0 · version.json 1.0.65/67/v154 · download.html v1.0.65 · APK/AAB/easypipe.apk 200) · **GitHub Release `v1.0.65`**: https://github.com/bks1029-ops/smile-piping-3d/releases/tag/v1.0.65 — 자산 `easypipe-v1.0.65.apk`(9,811,923 B) · `easypipe-v1.0.65.aab`(7,157,435 B) `uploaded` 확인 · Play Console 제출 안 함.
+- **배포 산출물**: 웹 `?v=154` · 앱 v1.0.65(versionCode 67) · `downloads/easypipe-v1.0.65.apk` 9,811,923 B(MD5 `df8812bf185bd1f1e07ce818680d1832`) · `easypipe-v1.0.65.aab` 7,157,435 B · v2 서명 유지(apksigner Verifies · SHA-256 `89519bca…0f86`) · aapt2 badging `67`/`1.0.65` · APK assets `?v=154`·`margin = 0.002`·`res.avoidOf`.
 
 ## 완료 — v153 (2026-12-22) · v1.0.64 — **회전·복제·맞춤 3종·직선 연결·50mm 토스트·티↔엘보 톱니**
 
