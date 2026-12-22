@@ -24,19 +24,19 @@ import {
   isSideMounted, isWallType, wallNippleLen, socketDims,
   MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
   steamTrapLen, movLen,
-} from './store.js?v=151';
-import { buildScene, setCadDetail } from './builders.js?v=151';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=151';
-import { buildOBJ } from './obj.js?v=151';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=151';
-import { parseCommand, CMD_HELP } from './cmd.js?v=151';
-import { buildDimItems } from './dims.js?v=151';
-import { buildAiImageParts } from './zoom.js?v=151';
-import { TwoD } from './twod.js?v=151';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=151';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=151';
+} from './store.js?v=152';
+import { buildScene, setCadDetail } from './builders.js?v=152';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=152';
+import { buildOBJ } from './obj.js?v=152';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=152';
+import { parseCommand, CMD_HELP } from './cmd.js?v=152';
+import { buildDimItems } from './dims.js?v=152';
+import { buildAiImageParts } from './zoom.js?v=152';
+import { TwoD } from './twod.js?v=152';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=152';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=152';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=151';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=152';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -10654,24 +10654,22 @@ class App {
       //  놓으면 왼쪽 45°가 아니라 **위로 들려** 앉았다(사용자 2026-12-17 `34597`).
       if (sel.axis === 'x' || sel.axis === 'z') return this.horizDiagVec(sel.axis, sel.sign);
       const c = Math.SQRT1_2;
-      // v150 — 내 시점 기준의 실제 수평 벡터(대각선 포함)를 그대로 쓴다.
-      const h = sel.axis ? this.dirToWorldVec(sel.axis, sel.sign)
-        : (() => { const hh = this.cmdAxis !== 'y' ? { axis: this.cmdAxis, sign: this.cmdSign } : this.heading();
-          return this.dirToWorldVec(hh.axis, hh.sign); })();
+      const h = sel.axis ? this.dirToWorld(sel.axis, sel.sign)
+        : (this.cmdAxis !== 'y' ? { axis: this.cmdAxis, sign: this.cmdSign } : this.heading());
       const vert = (sel.vert || 1) < 0 ? -1 : 1;
       return {
-        x: r3(h.x * c),
+        x: r3((h.axis === 'x' ? (h.sign < 0 ? -1 : 1) : 0) * c),
         y: r3(vert * c),
-        z: r3(h.z * c),
+        z: r3((h.axis === 'z' ? (h.sign < 0 ? -1 : 1) : 0) * c),
       };
     }
     if (sel.op === 'diagxz') return this.horizDiagVec(sel.axis, sel.sign);
     return null;
   }
 
-  // 조이스틱에서 고른 방향 → 월드 단위벡터 (v128·v150).
-  //  · 같은 방향을 고른 90° 엘보는 그 방향 그대로 넘긴다 — 「내 시점 기준」이면 화면의 실제
-  //    좌·우·앞·뒤(대각선 포함) 벡터다.
+  // 조이스틱에서 고른 방향을 **90° 직각 축 하나**로만 돌려준다 (v128).
+  //  90° 엘보·부속은 대각선 방향을 받으면 꺾임이 90°가 아니게 되므로, 45° 모드에서도
+  //  고른 쪽 수평 축(←·→·앞·뒤) 또는 위·아래만 넘긴다.
   padAxisPick() {
     const sel = this.pending;
     if (!sel) return null;
@@ -10679,7 +10677,12 @@ class App {
       return { x: 0, y: (sel.vert || 1) < 0 ? -1 : 1, z: 0 };
     }
     if (!sel.op || !sel.axis) return null;
-    return this.dirToWorldVec(sel.axis, sel.sign);
+    const w = this.dirToWorld(sel.axis, sel.sign);
+    return {
+      x: w.axis === 'x' ? w.sign : 0,
+      y: w.axis === 'y' ? w.sign : 0,
+      z: w.axis === 'z' ? w.sign : 0,
+    };
   }
 
   // 45° 모드에서 고른 경사 종류(위·아래·수평)에 맞는 꺾임 방향 (v93)
@@ -10719,13 +10722,19 @@ class App {
     return { x: r3(pick.x / l), y: 0, z: r3(pick.z / l) };
   }
 
-  // 조이스틱에서 골라 둔 방향 → 월드 단위벡터 (「내 시점 기준」·「도면 축 기준」 반영, v150).
+  // 조이스틱에서 골라 둔 90° 방향 → 월드 단위벡터 (「내 시점 기준」·「도면 축 기준」 반영).
   // 부속을 놓을 때 이 방향을 **출구 방향**으로 쓴다.
-  //  · 내 시점 기준이면 화면의 실제 좌·우·앞·뒤(대각선 포함) 벡터 그대로.
   padDirV() {
+    // 엘보·부속을 놓을 때 쓰는 방향 — 직각(seg)을 골랐을 때만 넘긴다.
+    // 45° 경사(diag)는 엘보 방향 계산이 축 하나를 전제하므로 넘기지 않는다 (v85 점검).
     const sel = this.pending;
     if (!sel || sel.op !== 'seg' || !sel.axis) return null;
-    return this.dirToWorldVec(sel.axis, sel.sign);
+    const w = this.dirToWorld(sel.axis, sel.sign);
+    return {
+      x: w.axis === 'x' ? w.sign : 0,
+      y: w.axis === 'y' ? w.sign : 0,
+      z: w.axis === 'z' ? w.sign : 0,
+    };
   }
 
   // 라이브러리에서 고른 인라인 부속을 배관 끝(커서)에 붙인다.
@@ -11125,7 +11134,7 @@ class App {
       // 고른 방향이 진입 축과 나란하면(같거나 반대) 꺾임이 없으므로 그 쪽으로 90° 돌린다(v91).
       // (예전처럼 늘 위로 새우면 "← 누르고 엘보"가 왼쪽으로 꺾이지 않았다.)
       const sr = pick ? this.screenRight() : null;
-      const pick90 = pick && Math.abs(dot) < 0.999 ? pick
+      const pick90 = pick && Math.abs(dot) < 0.7 ? pick
         : (pick && sr ? this.perpTurn(d, (pick.x * sr.x + pick.z * sr.z) < 0) : null);
       if (type === 'elbow45') {
         // v128 — 조이스틱 45° 모드의 방향(수평 대각선 포함)은 **진행 방향에서 정확히 45°** 로 꺾는다.
@@ -11136,15 +11145,6 @@ class App {
         out = o45 || pick90 || this.turnDirFor(d);
       } else {
         out = pick90 || this.turnDirFor(d);
-      }
-      // v150 — 「내 시점 기준」의 화면 방향(대각선 포함)처럼 진행 방향과 사잇각이 90°가 아니면
-      //  그 각도의 회전 엘보(엘보 + bend)로 앉힌다.
-      const bendA = Math.round(THREE.MathUtils.radToDeg(Math.acos(Math.max(-1, Math.min(1,
-        d.x * out.x + d.y * out.y + d.z * out.z)))) * 10) / 10;
-      if (type !== 'elbow45' && Math.abs(bendA - 90) > 5 && bendA > 4 && bendA < 176) {
-        spec.bend = bendA;
-        face = elbowDims(type, spec.bore || bore, bendA).face;
-        spec.w = face;
       }
       spec.inDir = [-d.x, -d.y, -d.z];
       spec.outDir = [out.x, out.y, out.z];
@@ -11908,52 +11908,30 @@ class App {
   }
 
   // ── 방향 기준: 내 시점 / 도면 축 ─────────────────────────
-  // v150 — 카메라의 **실제** 수평 전방·우측 단위벡터 (90° 축으로 스냅하지 않는다).
-  //  · fwd   = normalize(camera.getWorldDirection().x, 0, .z) — 화면 안쪽(앞)
-  //  · right = 전방 × 위(0,1,0) = (−fz, 0, fx)              — 화면 오른쪽
-  //  등각처럼 비스듬히 돌린 시점에서도 화면의 좌·우·앞·뒤가 그 방향 그대로 나간다.
-  viewVectors() {
+  // 카메라의 수평 전방·우측 벡터를 가장 가까운 90° 축으로 스냅한다.
+  viewBasis() {
     const f = new THREE.Vector3();
     this.camera.getWorldDirection(f);
     f.y = 0;
     if (f.lengthSq() < 1e-8) f.set(0, 0, -1);
     f.normalize();
-    return {
-      fwd: { x: r3(f.x), y: 0, z: r3(f.z) },
-      right: { x: r3(-f.z), y: 0, z: r3(f.x) },
-    };
+    const fwd = Math.abs(f.x) >= Math.abs(f.z)
+      ? { axis: 'x', sign: f.x >= 0 ? 1 : -1 }
+      : { axis: 'z', sign: f.z >= 0 ? 1 : -1 };
+    // 화면 오른쪽 = 카메라 전방 × 위(0,1,0) = (−fz, 0, fx)
+    const right = fwd.axis === 'x'
+      ? { axis: 'z', sign: f.x >= 0 ? 1 : -1 }
+      : { axis: 'x', sign: -f.z >= 0 ? 1 : -1 };
+    return { fwd, right };
   }
 
-  // 카메라의 수평 전방·우측 벡터를 가장 가까운 90° 축으로 스냅한 축 표현 (대표 축 기억·호환용).
-  viewBasis() {
-    const v = this.viewVectors();
-    const dom = (vec) => (Math.abs(vec.x) >= Math.abs(vec.z)
-      ? { axis: 'x', sign: vec.x >= 0 ? 1 : -1 }
-      : { axis: 'z', sign: vec.z >= 0 ? 1 : -1 });
-    return { fwd: dom(v.fwd), right: dom(v.right) };
-  }
-
-  // 명령·패드가 말하는 방향(수평 x=좌우·z=앞뒤, y=높이) → 실제 월드 단위벡터 (v150).
-  //  · 내 시점 기준: 카메라의 실제 right/fwd 벡터 그대로 — 대각선 포함, 90° 축 스냅 없음
-  //  · 도면 축 기준: 도면 X·Z 90° 격자 고정
-  dirToWorldVec(axis, sign) {
-    const s = sign < 0 ? -1 : 1;
-    if (axis === 'y') return { x: 0, y: s, z: 0 };
-    if (this.dirFrame !== 'me') {
-      return axis === 'x' ? { x: s, y: 0, z: 0 } : { x: 0, y: 0, z: s };
-    }
-    const v = this.viewVectors();
-    const t = axis === 'z' ? v.fwd : v.right;
-    return { x: r3(t.x * s), y: 0, z: r3(t.z * s) };
-  }
-
-  // 명령·패드가 말하는 방향(도면 축 x/z) → 대표 월드 축 (축 하나로 기억하는 상태값·호환용)
+  // 명령·패드가 말하는 방향(도면 축 x/z) → 실제 월드 축
   dirToWorld(axis, sign) {
     const s = sign < 0 ? -1 : 1;
     if (this.dirFrame !== 'me' || axis === 'y') return { axis, sign: s };
-    const v = this.dirToWorldVec(axis, s);
-    const ax = Math.abs(v.x) >= Math.abs(v.z) ? 'x' : 'z';
-    return { axis: ax, sign: (ax === 'x' ? v.x : v.z) < 0 ? -1 : 1 };
+    const b = this.viewBasis();
+    const t = axis === 'z' ? b.fwd : b.right;
+    return { axis: t.axis, sign: t.sign * s };
   }
 
   // 월드 방향 벡터 → 부속 rot(도)
@@ -12169,31 +12147,21 @@ class App {
       const arrive = { x: -into.x, y: -into.y, z: -into.z };
       const dot = into.x * next.x + into.y * next.y + into.z * next.z;
       const legs = THREE.MathUtils.radToDeg(Math.acos(Math.max(-1, Math.min(1, dot))));
-      // v150 — 방향 전환 사잇각(bend = 180° − legs)에 맞는 엘보 **하나**를 앉힌다.
-      //  · 90°±5° → 90° 엘보 · 45°±5° → 45° 엘보 · 그 밖의 각도 → 그 bend° 만큼 꺾는 회전 엘보
-      //    (`내 시점 기준`에서 화면 방향이 비스듬히 꺾여도 45° 엘보 둘로 꼬이지 않는다)
-      // v151 — 25° 미만의 미세한 방향 차이(bend < 25)에서는 엘보를 **절대 새로 만들지 않는다**.
-      //  사용자 지적(2026-12-21 `34856`): 90° 엘보 출구에서 카메라가 5~20° 어긋난 채
-      //  `50a 오른 100`을 치면 커서 앞 엘보에 10° 짜리 엘보가 하나 더 끼어 배관이 꺾여 버렸다
-      //  (`"엘보가 붙으면 안돼 / 배관을 그린다고 명령했는데 왜 마음대로 엘보를 그려"`).
-      //  bend < 25 → 엘보 없이 그 방향 그대로 직관만 잇는다(auto·arbitrary·명시 엘보 모두).
-      //  45°·90°·그 밖의 큰 꺾임(bend >= 25)만 기존처럼 엘보 1개를 앉힌다.
-      const bend = Math.round((180 - legs) * 10) / 10;
-      if (bend < 25) { wantElbow = null; return { face: 0, fixed: false }; }   // 미세 각도 — 엘보 없음
-      const auto = Math.abs(bend - 45) <= 5 ? 'elbow45'
-        : (Math.abs(bend - 90) <= 5 ? 'elbow' : ((bend >= 25 && bend < 175) ? 'elbow' : null));
-      const type0 = auto || wantElbow;
+      const auto = (legs > 120 && legs < 150) ? 'elbow45' : ((legs > 80 && legs < 100) ? 'elbow' : null);
+      if (!auto && legs > 30 && legs < 60) {
+        // 두 배관이 같은 쪽으로 접혀(다리 사이 45°) 엘보 하나로는 이을 수 없는 꺾임.
+        // 비스듬히 겹쳐 놓으면 파고든 것처럼 보이므로 그리지 않고 방향을 알려 준다.
+        wantElbow = null;
+        this.lastBlocked = '이 꺾임은 45° 엘보 하나로 이을 수 없습니다 — 앞 배관 반대쪽으로 그려 주세요.';
+        this.toast(this.lastBlocked, { type: 'err' });
+        return { face: 0, fixed: false, abort: true };
+      }
+      const type = auto || wantElbow;
       wantElbow = null;
-      if (!type0) return { face: 0, fixed: false };
-      // 표준 각도(90·45)를 벗어난 꺾임은 그 각도를 bend 로 적어 회전 엘보를 만든다.
-      const stdBend = type0 === 'elbow45' ? 45 : 90;
-      const arbitrary = Math.abs(bend - stdBend) > 5 && bend >= 25 && bend < 175;
-      const type = arbitrary ? 'elbow' : type0;
-      const bendDeg = arbitrary ? bend : null;
-      const dims = elbowDims(type, bore, bendDeg || undefined);
+      if (!type) return { face: 0, fixed: false };
+      const dims = elbowDims(type, bore);
       // 엘보 다리 방향 — 엘보45는 두 다리가 into와 **135°**, 90° 엘보는 90° 벌어져 있다.
       //  · w = into에 수직인 성분(next 쪽) → 45° 엘보 다리 둘째 = 0.707·(w − into), 90° 엘보 = w
-      //  · 임의 각도 bend° 엘보는 출구 다리가 곧 next 방향이다.
       //  · 그은 방향이 딱 45°면 outLeg = next 그대로다(각도가 조금 틀어져도 관은 이 면 위에서 시작한다).
       const perp = {
         x: next.x - dot * into.x,
@@ -12205,35 +12173,26 @@ class App {
         ? { x: perp.x / pl, y: perp.y / pl, z: perp.z / pl }
         : { x: next.x, y: next.y, z: next.z };
       const c22 = Math.SQRT1_2;
-      const outLeg = bendDeg != null
-        ? { x: next.x, y: next.y, z: next.z }
-        : (type === 'elbow45'
-          ? {
-            x: c22 * (w.x - into.x),
-            y: c22 * (w.y - into.y),
-            z: c22 * (w.z - into.z),
-          }
-          : { x: w.x, y: w.y, z: w.z });
+      const outLeg = type === 'elbow45'
+        ? {
+          x: c22 * (w.x - into.x),
+          y: c22 * (w.y - into.y),
+          z: c22 * (w.z - into.z),
+        }
+        : { x: w.x, y: w.y, z: w.z };
       // 엘보는 **플랜지·노즐·배관 시작점을 뚫고 뒤로 넘어가면 안 된다** (2026-11-27 `32270`).
       //  · 접합면 위에서 꺾으면 → 그 면 바깥에 세운다.
       //  · 앞 배관이 짧거나(len <= face+20mm) 피팅값 자동계산 OFF면 → 배관은 그대로 두고
       //    엘보 입구를 배관 끝에 0mm로 붙인다 (사용자: "배관 끝에 엘보가 붙어야지").
       //  · 자동계산 ON + 배관이 충분히 길 때만 → 중심선 기준으로 face만큼 당겨 자르고 꼭짓점에 앉힌다.
-      const elbowAt = () => {
-        const sp = putEquip(type, {
-          bore,
-          inDir: [r3(into.x), r3(into.y), r3(into.z)],
-          outDir: [r3(outLeg.x), r3(outLeg.y), r3(outLeg.z)],
-          ...(bendDeg != null ? { bend: bendDeg } : {}),
-          rot: this.rotForDir(next, rot),
-        });
-        // v150 — 임의 각도 회전 엘보는 이름에도 그 각도를 적는다(`EL-101 70° 엘보`).
-        if (bendDeg != null && sp && sp.name) sp.name = String(sp.name).replace('90° 엘보', `${Math.round(bendDeg)}° 엘보`);
-        return sp;
-      };
+      const elbowAt = () => putEquip(type, {
+        bore,
+        inDir: [r3(into.x), r3(into.y), r3(into.z)],
+        outDir: [r3(outLeg.x), r3(outLeg.y), r3(outLeg.z)],
+        rot: this.rotForDir(next, rot),
+      });
       const note = (suffix) => notes.push(
-        (type === 'elbow45' ? '45° 엘보 ' : '엘보 ')
-        + (bendDeg != null ? `${Math.round(bendDeg)}° ` : '') + suffix,
+        (type === 'elbow45' ? '45° 엘보 ' : '엘보 ') + suffix,
       );
       // 새 구간이 시작할 자리 — **엘보 출구 면 위**의 점(중심 + outLeg×face).
       //  직관을 꼭짓점에서 outLeg 대신 그은 방향(next)으로 띄우면 각도가 조금만
@@ -12388,19 +12347,13 @@ class App {
             sign = v[axis] < 0 ? -1 : 1;
             rot = this.cmdRotFor(axis, sign);
           } else {
-            // v150 — 「내 시점 기준」이면 화면의 실제 수평 벡터(대각선 포함) 그대로 그린다.
-            //  도면 축 기준이면 dirToWorldVec 이 도면 X·Z 90° 축을 그대로 돌려준다.
-            const wa = op.world ? (op.axis || axis) : null;
-            const ws = (op.sign || 1) < 0 ? -1 : 1;
-            const w = op.world
-              ? { x: wa === 'x' ? ws : 0, y: wa === 'y' ? ws : 0, z: wa === 'z' ? ws : 0 }
-              : (op.axis ? this.dirToWorldVec(op.axis, op.sign) : this.dirToWorldVec(axis, sign));
-            const wl = Math.hypot(w.x, w.y, w.z) || 1;
-            v = { x: w.x / wl, y: w.y / wl, z: w.z / wl };
-            axis = Math.abs(v.y) > Math.max(Math.abs(v.x), Math.abs(v.z)) ? 'y'
-              : (Math.abs(v.x) >= Math.abs(v.z) ? 'x' : 'z');
-            sign = v[axis] < 0 ? -1 : 1;
+            const m = op.world
+              ? { axis: op.axis || axis, sign: (op.sign || 1) < 0 ? -1 : 1 }
+              : (op.axis ? this.dirToWorld(op.axis, op.sign) : { axis, sign });
+            axis = m.axis;
+            sign = m.sign < 0 ? -1 : 1;
             rot = this.cmdRotFor(axis, sign);
+            v = { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 };
           }
         }
         drawSegment(v, op.meters);
@@ -12410,15 +12363,17 @@ class App {
         // 45° 오프셋 — 수평 방향 h로 나가면서 위로 45° 오르는 대각선. 길이는 빗변(중심선).
         // 양 끝 꺾임에 45° 엘보가 자동으로 앉고, 두 번째 엘보는 이어지는 직관이 생길 때 앉는다.
         const ang = THREE.MathUtils.degToRad(op.angle || 45);
-        const hh = op.axis
+        const h = op.axis
           ? { axis: op.axis, sign: op.sign < 0 ? -1 : 1 }
           : this.heading();
-        // v150 — 내 시점 기준이면 화면의 실제 수평 벡터(대각선 포함)로 오른다.
-        const h = this.dirToWorldVec(hh.axis, hh.sign);
         const c = Math.cos(ang);
-        const v = { x: h.x * c, y: Math.sin(ang), z: h.z * c };
-        axis = Math.abs(h.x) >= Math.abs(h.z) ? 'x' : 'z';
-        sign = (axis === 'x' ? h.x : h.z) < 0 ? -1 : 1;
+        const v = {
+          x: (h.axis === 'x' ? (h.sign < 0 ? -1 : 1) : 0) * c,
+          y: Math.sin(ang),
+          z: (h.axis === 'z' ? (h.sign < 0 ? -1 : 1) : 0) * c,
+        };
+        axis = h.axis;
+        sign = h.sign < 0 ? -1 : 1;
         rot = this.cmdRotFor(axis, sign);
         drawSegment(v, op.meters);
         // 계산 근거를 남긴다 — 빗변·엘보값·직관 절단 길이
@@ -12431,32 +12386,23 @@ class App {
       if (op.op === 'diag') {
         // 45° 경사 — 길이는 경사관 실제 길이, 수평·수직 성분으로 나뉜다.
         const ang = THREE.MathUtils.degToRad(op.angle || 45);
-        let h;
-        if (op.axis) h = this.dirToWorldVec(op.axis, op.sign);
-        else if (this.dirFrame === 'me') {
-          // v150 — 내 시점 기준: 직전에 그린 실제 수평 방향(대각선 포함)을 그대로 이어받는다.
-          const p = prevDir || dirAtCursor() || this.lastDirV;
-          const hl = p ? Math.hypot(p.x, p.z) : 0;
-          if (hl > 1e-6) h = { x: r3(p.x / hl), y: 0, z: r3(p.z / hl) };
-          else { const hh = this.heading(); h = this.dirToWorldVec(hh.axis, hh.sign); }
-        } else {
-          const hh = axis !== 'y' ? { axis, sign } : this.heading();
-          h = this.dirToWorldVec(hh.axis, hh.sign);
-        }
+        const h = op.axis
+          ? this.dirToWorld(op.axis, op.sign)
+          : (axis !== 'y' ? { axis, sign } : this.heading());
         const vert = op.vert < 0 ? -1 : 1;
         const c = Math.cos(ang);
         let v = {
-          x: h.x * c,
+          x: (h.axis === 'x' ? (h.sign < 0 ? -1 : 1) : 0) * c,
           y: vert * Math.sin(ang),
-          z: h.z * c,
+          z: (h.axis === 'z' ? (h.sign < 0 ? -1 : 1) : 0) * c,
         };
         // 조이스틱 45° — 직전 배관 방향을 그대로 이어받아 **바깥 45°** 로만 꺾는다 (v94).
         if (this.diag45 && op.pad && Math.abs(ang - Math.PI / 4) < 1e-6) {
           const snap = this.outward45(prevDir || dirAtCursor(), v);
           if (snap) v = snap;
         }
-        axis = Math.abs(h.x) >= Math.abs(h.z) ? 'x' : 'z';
-        sign = (axis === 'x' ? h.x : h.z) < 0 ? -1 : 1;
+        axis = h.axis;
+        sign = h.sign < 0 ? -1 : 1;
         rot = this.cmdRotFor(axis, sign);
         drawSegment(v, op.meters);
         notes.push(`${op.angle}° 경사 ${fmt(op.meters * Math.cos(ang))}·${fmt(op.meters * Math.sin(ang))}m`);
@@ -12651,15 +12597,19 @@ class App {
           const atDir = dirAtPoint(cursor);
           const dv = atDir || prevDir || equipDir || this.lastDirV
             || { x: axis === 'x' ? sign : 0, y: axis === 'y' ? sign : 0, z: axis === 'z' ? sign : 0 };
-          // "엘보 왼쪽"처럼 명령에 방향을 함께 썼으면 그 방향으로 꺾는다(v91·v150).
-          const faceV = op.face && op.face.axis ? this.dirToWorldVec(op.face.axis, op.face.sign) : null;
-          // 조이스틱에서 고른 방향 — 90° 엘보는 padAxisPick, 45° 엘보는 45° 모드의
+          const dims = elbowDims(eqType, spec.bore || bore);
+          // "엘보 왼쪽"처럼 명령에 방향을 함께 썼으면 그 방향으로 꺾는다(v91).
+          const faceV = op.face && op.face.axis
+            ? (() => {
+              const w = this.dirToWorld(op.face.axis, op.face.sign);
+              return { x: w.axis === 'x' ? w.sign : 0, y: w.axis === 'y' ? w.sign : 0, z: w.axis === 'z' ? w.sign : 0 };
+            })() : null;
+          // 조이스틱에서 고른 방향 — 90° 엘보는 **축 하나**(padAxisPick), 45° 엘보는 45° 모드의
           // 수평·수직 대각선까지 그대로 받아 45° 꺾임을 만든다(v128).
-          // v150 — 「내 시점 기준」이면 화면의 실제 좌·우·앞·뒤(대각선 포함) 벡터가 그대로 온다.
           const pick = faceV || (eqType === 'elbow45' ? this.padDirAny() : this.padAxisPick());
           const dot = pick ? pick.x * dv.x + pick.y * dv.y + pick.z * dv.z : 0;
-          let pick90 = pick && Math.abs(dot) < 0.999 ? pick : null;
-          // 말한 방향이 진행 축과 나란하면(곧게/되돌아) 그 쪽으로 90° 돌린다 — 예전에는 위로 솟았다.
+          let pick90 = pick && Math.abs(dot) < 0.7 ? pick : null;
+          // 말한 방향이 진행 축과 나란하면(왼쪽/오른쪽) 그 쪽으로 90° 돌린다 — 예전에는 위로 솟았다.
           if (!pick90 && faceV && faceV.x) pick90 = this.perpTurn(dv, faceV.x < 0);
           let outV = pick90 || this.turnDirFor(dv);
           if (eqType === 'elbow45') {
@@ -12668,18 +12618,6 @@ class App {
             //  · ↑·↓ 를 골랐을 때만 위·아래 45°
             const o45 = this.outward45(dv, pick || this.diagTurnFor(dv));
             outV = o45 || this.turnDirFor(dv);
-          }
-          // v150 — 고른 방향과 진행 방향의 사잇각이 표준(90°·45°)이 아니면 그 각도의 회전 엘보로 만든다.
-          const bend2 = Math.round(THREE.MathUtils.radToDeg(Math.acos(Math.max(-1, Math.min(1,
-            dv.x * outV.x + dv.y * outV.y + dv.z * outV.z)))) * 10) / 10;
-          const stdBend = eqType === 'elbow45' ? 45 : 90;
-          const bendDeg = (Math.abs(bend2 - stdBend) > 5 && bend2 > 4 && bend2 < 176) ? bend2 : null;
-          if (bendDeg != null) spec.bend = bendDeg;
-          const dims = elbowDims(eqType, spec.bore || bore, bendDeg || undefined);
-          if (bendDeg != null) {
-            spec.w = dims.face;
-            // 임의 각도 회전 엘보는 이름에도 그 각도를 적는다(`EL-101 60° 엘보`).
-            if (spec.name) spec.name = String(spec.name).replace('90° 엘보', `${Math.round(bendDeg)}° 엘보`);
           }
           // 바닥(0m)보다 아래로 꺾는 45°는 그리지 않고 알려 준다 — 몸통이 바닥을 뚫는다
           if (outV.y < -0.1 && cursor.y + outV.y * dims.face < -1e-6) {
@@ -12709,7 +12647,7 @@ class App {
           //  그 꺾임에 45° 엘보가 또 붙었다(사용자 `34597`·`34601`
           //  "45도 엘보를 썼으면 그 방향으로 배관이 그려져야지").
           this.pending = null;
-          notes.push(bendDeg != null ? `${Math.round(bendDeg)}° 엘보` : (eqType === 'elbow45' ? '45° 엘보' : '엘보'));
+          notes.push(eqType === 'elbow45' ? '45° 엘보' : '엘보');
           continue;
         }
         // spec.w = builders.js 메시의 실제 좌우 접합면 폭. 그래서 이 값만큼만 전진시키면 틈이 생기지 않는다.
@@ -12972,8 +12910,7 @@ class App {
     };
     els.forEach((e) => {
       const bore = BORES[e.bore] ? e.bore : '100A';
-      // v150 — 임의 각도 회전 엘보는 그 bend 로 접합면 거리(face)를 잡는다.
-      const dims = elbowDims(e.type, bore, elbowBendOf(e));
+      const dims = elbowDims(e.type, bore);
       const reach = dims.face * 1.35 + 0.01;
       equipConnectFaces(e).forEach((f) => {
         let best = null;
@@ -13181,8 +13118,8 @@ class App {
     this.highlightPad();
     if (!quiet) {
       this.toast(this.dirFrame === 'me'
-        ? '내 시점 기준 — 지금 보는 화면의 좌·우·앞·뒤 그대로(대각선 포함)로 나갑니다.'
-        : '도면 축 기준 — 도면 X·Z 90° 격자에 고정으로 나갑니다.');
+        ? '내 시점 기준 — 지금 보는 화면의 좌·우·앞·뒤로 나갑니다.'
+        : '도면 축 기준 — 도면의 X·Z 축(고정)으로 나갑니다.');
     }
   }
 
@@ -13311,19 +13248,18 @@ class App {
 
   // 수평 45° — 누른 방향에서 '앞'(화면 안쪽)으로 45° 꺾인 바닥면 대각선 (v85).
   //  → = 오른쪽+앞 · ← = 왼쪽+뒤 · 앞 = 앞+왼쪽 · 뒤 = 뒤+오른쪽 — 네 방향이 서로 겹치지 않는다.
-  //  v150 — 내 시점 기준이면 카메라의 실제 right/fwd 벡터(대각선 포함)로 같은 비율을 만든다.
   horizDiagVec(axis, sign) {
     const s = sign < 0 ? -1 : 1;
     const c = Math.SQRT1_2;
     let R = { x: 1, y: 0, z: 0 };
     let F = { x: 0, y: 0, z: 1 };
     if (this.dirFrame === 'me') {
-      const b = this.viewVectors();
-      R = b.right;
-      F = b.fwd;
+      const b = this.viewBasis();
+      const vec = (t) => (t.axis === 'x' ? { x: t.sign, y: 0, z: 0 } : { x: 0, y: 0, z: t.sign });
+      R = vec(b.right);
+      F = vec(b.fwd);
     }
     const ux = axis === 'x' ? 1 : -1;          // x축은 오른쪽+앞 · z축은 앞+왼쪽
-    // R·F 는 서로 수직인 단위벡터 — |R·ux + F| = √2 이므로 c(1/√2)를 곱하면 단위벡터다.
     const v = { x: (R.x * ux + F.x) * c * s, y: 0, z: (R.z * ux + F.z) * c * s };
     return { x: r3(v.x), y: 0, z: r3(v.z) };
   }
@@ -18350,7 +18286,7 @@ class App {
             <h4>③ 관경·방향 고르기</h4>
             <ul>
               <li><b>배관</b> 탭에서 관경(15A~600A)·재질·연결방식을 고릅니다. 조이스틱 아래 줄에도 지금 설정이 보입니다.</li>
-              <li><b>내 시점 기준</b>: 지금 보는 화면의 좌·우·앞·뒤 그대로(대각선 포함, 등각 시점에서도 화면 방향 그대로) 그립니다. <b>도면 축 기준</b>: 도면 X·Z 90° 격자 고정.</li>
+              <li><b>내 시점 기준</b>을 켜면 화면에서 보는 방향대로, 끄면 도면 축(X·Z)대로 그립니다.</li>
             </ul>
           </section>
           <section class="help-sec">
