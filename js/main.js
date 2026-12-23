@@ -24,19 +24,19 @@ import {
   isSideMounted, isWallType, wallNippleLen, socketDims,
   MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
   steamTrapLen, movLen,
-} from './store.js?v=154';
-import { buildScene, setCadDetail } from './builders.js?v=154';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=154';
-import { buildOBJ } from './obj.js?v=154';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=154';
-import { parseCommand, CMD_HELP } from './cmd.js?v=154';
-import { buildDimItems } from './dims.js?v=154';
-import { buildAiImageParts } from './zoom.js?v=154';
-import { TwoD } from './twod.js?v=154';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=154';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=154';
+} from './store.js?v=155';
+import { buildScene, setCadDetail } from './builders.js?v=155';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=155';
+import { buildOBJ } from './obj.js?v=155';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=155';
+import { parseCommand, CMD_HELP } from './cmd.js?v=155';
+import { buildDimItems } from './dims.js?v=155';
+import { buildAiImageParts } from './zoom.js?v=155';
+import { TwoD } from './twod.js?v=155';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=155';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=155';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=154';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=155';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -5345,8 +5345,12 @@ class App {
     return true;
   }
 
-  // 🎯 맞춤 실행 (v153 — 3종) — 탭한 대상에 고른 것들을 0.0mm로.
-  //  · 'xz'  ↔️ 좌우 맞춤 : 수평 한 축(X 또는 Z)만 옮긴다 — 높이(Y)는 그대로.
+  // 🎯 맞춤 실행 (v153 — 3종 · v155 ↔️ 좌우 맞춤 개선) — 탭한 대상에 고른 것들을 0.0mm로.
+  //  · 'xz'  ↔️ 좌우 맞춤 : 높이(Y)는 그대로 두고 수평(X·Z)을 맞춘다.
+  //        - 대상이 배관(중심선)이면: 기존대로 축 성분을 뺀 wx·wz 중 수직인 수평 축 하나를 0.0mm 로.
+  //        - 대상이 부속·엘보·티·밸브·장비의 포트 점이면: 그 점의 수평 좌표(X·Z)에 고른 것을 맞춘다(v155).
+  //          상대 포트가 가로(X)여도 X 이동이 살아 있다 — 수평 배관 위에 얹힌 부속은 그 배관 축 방향으로만
+  //          미끄러져 배관을 벗어나지 않는다(2026-12-23 `"좌우맞춤했는데 안움직여"` · `"이미 엘보랑 일직선이래"`).
   //  · 'y'   ↕️ 높이 맞춤 : 높이(Y)만 대상 중심 높이에 맞춘다 — X·Z는 그대로.
   //  · 'all' 🎯 전체 일직선 : 높이(Y) + 수평(X·Z) 어긋난 축을 한 번에 → 가상 연장선이 초록색(#4ade80).
   alignSelectedToTarget(items, targetSpec, kind) {
@@ -5404,10 +5408,37 @@ class App {
     const srcCenterY = ref.y;
     const verticalAxis = !!(tAxis && Math.abs(tAxis.y) >= 0.5);
     const centerY = tCenterY != null ? tCenterY : tPoint.y;
+    // ── v155 — 포트 점 대상의 ↔️ 좌우 맞춤 기준 ─────────────────────────────────────
+    //  rawX·rawZ: tAxis 성분을 빼기 **전**의 실제 수평 오프셋. 기준점은 배관이면 고른 포트 끝(src.pf.p),
+    //  부속·장비면 몸체 중심(x·z) — 티 분기관처럼 수평 배관 위에 얹힌 부속의 중심이 대상 포트 점 바로 아래·위에 온다.
+    //  (src.pf.p 로 두면 티의 직진 포트 끝이 기준이 돼 중심이 티 길이 절반만큼 어긋난다.)
+    const targetIsPipe = Array.isArray(targetSpec.points);
+    const isPipeSrc = Array.isArray(src.spec.points);
+    const anchorX = isPipeSrc ? src.pf.p.x : (Number(src.spec.x) || 0);
+    const anchorZ = isPipeSrc ? src.pf.p.z : (Number(src.spec.z) || 0);
+    const rawX = tPoint.x - anchorX, rawZ = tPoint.z - anchorZ;
+    const supXZ = targetIsPipe ? null : this.supportHorizontalAxisOf(items);
+    let xzBlocked = null;     // 얹힌 배관 축은 이미 맞고 다른 수평 축만 어긋남 → 배관을 벗어나지 않게 두고 안내만
     let dx = 0, dy = 0, dz = 0;
     if (k === 'xz') {
-      const axis = this.chooseAlignAxis(items, tAxis, wx, wz);
-      if (axis === 'x') dx = wx; else dz = wz;
+      if (targetIsPipe) {
+        const axis = this.chooseAlignAxis(items, tAxis, wx, wz);
+        if (axis === 'x') dx = wx; else dz = wz;
+      } else if (supXZ) {
+        // 수평 배관 위에 얹힌 부속 — 그 배관 축 방향으로만 미끄러져 배관을 벗어나지 않는다.
+        const offSup = supXZ === 'x' ? rawX : rawZ;
+        const otherAxis = supXZ === 'x' ? 'z' : 'x';
+        const offOther = otherAxis === 'x' ? rawX : rawZ;
+        if (Math.abs(offSup) > 0.0005) {
+          if (supXZ === 'x') dx = rawX; else dz = rawZ;
+        } else {
+          xzBlocked = { sup: supXZ, other: otherAxis, off: Math.abs(offOther) > 0.0005 ? offOther : 0 };
+        }
+      } else {
+        // 얹힌 배관 없음 — 어긋난 수평 축(X·Z)을 그 포트 점에 맞춘다.
+        if (Math.abs(rawX) > 0.0005) dx = rawX;
+        if (Math.abs(rawZ) > 0.0005) dz = rawZ;
+      }
     } else if (k === 'y') {
       dy = (verticalAxis || !tAxis) ? (centerY - srcCenterY) : wy;
     } else if (!tAxis) {
@@ -5425,9 +5456,26 @@ class App {
       if (bar) bar.hidden = true;
       this.renderProps();
       this.markDirty();
-      const doneTxt = k === 'y' ? `이미 높이가 ${tLabel}와 맞습니다`
-        : (k === 'all' ? `이미 ${tLabel}와 전체 일직선입니다` : `이미 ${tLabel}와 일직선입니다`);
-      this.toast(`${doneTxt} · 0.0mm`, { type: 'ok' });
+      // v155 — 왜 안 움직였는지 바로 알 수 있게 어느 축이 이미 맞는지 이름을 붙여 알린다.
+      const AX = { x: '좌우(X)', z: '앞뒤(Z)' };
+      let doneTxt;
+      let tail = ' · 0.0mm';
+      if (k === 'y') {
+        doneTxt = `이미 높이(Y)가 ${tLabel}와 맞습니다`;
+      } else if (k === 'all') {
+        const axTxt = (!tAxis || verticalAxis) ? `${AX.x}·${AX.z}`
+          : AX[this.chooseAlignAxis(items, tAxis, wx, wz)];
+        doneTxt = `이미 ${tLabel}와 전체 일직선입니다 · 높이(Y)·${axTxt} 맞음`;
+      } else if (targetIsPipe) {
+        doneTxt = `이미 ${tLabel}와 일직선입니다 · ${AX[this.chooseAlignAxis(items, tAxis, wx, wz)]} 이미 맞음`;
+      } else if (xzBlocked && xzBlocked.off) {
+        const om = Math.round(xzBlocked.off * 1000);
+        doneTxt = `↔️ ${AX[xzBlocked.sup]} 이미 맞음 · ${AX[xzBlocked.other]} ${om >= 0 ? '+' : ''}${om}mm 차이 — 얹힌 배관(${xzBlocked.sup.toUpperCase()}축) 위라 그 축으로만 이동합니다`;
+        tail = '';
+      } else {
+        doneTxt = `이미 ${tLabel}와 ${AX.x}·${AX.z} 맞음`;
+      }
+      this.toast(`${doneTxt}${tail}`, { type: 'ok' });
       return;
     }
     const head = k === 'y' ? '↕️ 높이 맞춤' : (k === 'all' ? '🎯 전체 일직선' : '↔️ 좌우 맞춤');
