@@ -24,19 +24,19 @@ import {
   isSideMounted, isWallType, wallNippleLen, socketDims,
   MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
   steamTrapLen, movLen,
-} from './store.js?v=155';
-import { buildScene, setCadDetail } from './builders.js?v=155';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=155';
-import { buildOBJ } from './obj.js?v=155';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=155';
-import { parseCommand, CMD_HELP } from './cmd.js?v=155';
-import { buildDimItems } from './dims.js?v=155';
-import { buildAiImageParts } from './zoom.js?v=155';
-import { TwoD } from './twod.js?v=155';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=155';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=155';
+} from './store.js?v=156';
+import { buildScene, setCadDetail } from './builders.js?v=156';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=156';
+import { buildOBJ } from './obj.js?v=156';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=156';
+import { parseCommand, CMD_HELP } from './cmd.js?v=156';
+import { buildDimItems } from './dims.js?v=156';
+import { buildAiImageParts } from './zoom.js?v=156';
+import { TwoD } from './twod.js?v=156';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=156';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=156';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=155';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=156';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -829,6 +829,15 @@ class App {
     this.orbitMinD = 0.08;
     this.orbitMinStep = 0.015;        // 휠 한 칸이 코앞에서도 1.5cm 는 움직이게
     this.orbitMinStepTouch = 0.001;   // 두 손가락(프레임마다 촘촘)은 1mm 만 — 떨림을 확대로 키우지 않는다
+    // v156 — 두 손가락(핀치) 제스처 뒤 300ms 동안은 한 손가락 탭으로 보지 않는다(오작동 바닥 탭 차단).
+    //  · _pinchGesture — 두 손가락이 닿아 있던 제스처(한 손가락이 남아 있는 동안에도 true)
+    //  · _lastMultiTouchAt — 마지막 멀티터치 순간 · _pinchGuardUntil — 핀치 중·직후 panGain 완화 구간 끝
+    //  · pinchPivotAnim — 핀치 시작 때 중심만 부드럽게 옮기는 150ms 보간(카메라 위치는 그대로)
+    this.MULTI_TAP_GUARD_MS = 300;
+    this._lastMultiTouchAt = 0;
+    this._pinchGesture = false;
+    this._pinchGuardUntil = 0;
+    this.pinchPivotAnim = null;
     this.orbitFlyStep = 0.02;
     this.orbitSettleDist = 0.8;
     this.orbitPPrev = this.camera.position.clone();   // v129 — 프레임 끝 카메라 자리(확대 판단용)
@@ -13935,6 +13944,14 @@ class App {
   }
 
   updateCamAnim() {
+    // v156 — 핀치 시작 중심 이동(150ms) — 카메라 위치는 그대로, controls.target 만 옮긴다.
+    if (this.pinchPivotAnim) {
+      const pp = this.pinchPivotAnim;
+      let k = Math.min(1, (performance.now() - pp.start) / pp.dur);
+      k = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      this.controls.target.lerpVectors(pp.t0, pp.t1, k);
+      if (k >= 1) this.pinchPivotAnim = null;
+    }
     if (!this.camAnim) return;
     const a = this.camAnim;
     let k = Math.min(1, (performance.now() - a.start) / a.dur);
@@ -14034,6 +14051,14 @@ class App {
     // 자동 카메라 이동 중에는 손대지 않는다 — 다만 거리 기준값은 지금 값으로 따라가게 둔다
     // (애니메이션이 끝난 첫 프레임을 '확대'로 잘못 읽지 않도록).
     if (this.camAnim) { this._orbitD = cam.position.distanceTo(c.target); return; }
+    // v156 — 핀치 시작 직후(150ms) 중심이 손가락 밑 물체로 날아가는 동안에는 거리 변화를 확대·축소로
+    //  읽지 않는다. 중심이 멀어지며 늘어난 거리를 '축소'로 오인해 카메라를 뒤로 밀지 않도록.
+    //  (이 구간의 두 손가락 확대는 OrbitControls 의 비례 확대 그대로 동작한다)
+    if (this.pinchPivotAnim) {
+      this._orbitD = cam.position.distanceTo(c.target);
+      this._zoomIntent = 0; this._zoomSrc = '';
+      return;
+    }
     // ① 화면 이동(Pan) — 손가락을 끈 만큼 화면 픽셀에 비례해 따라오게 (v129).
     //    OrbitControls 의 이동량은 카메라-중심 거리에 비례해서, 코앞(8cm)에서는 같은 120px 를
     //    끌어도 1/25 밖에 안 움직였다. 이제 기준 거리(panGainRef 2m)의 보폭과 같아질 때까지
@@ -14045,8 +14070,11 @@ class App {
     if (Math.hypot(dx, dy, dz) > 1e-7) {
       const d = cam.position.distanceTo(c.target);
       const nearD = this.orbitMinD || 0.08;
-      const gain = Math.max(1, Math.min(this.panGainMax || 25,
+      let gain = Math.max(1, Math.min(this.panGainMax || 25,
         (this.panGainRef || 2.0) / Math.max(nearD, d)));
+      // v156 — 두 손가락 핀치 중·직후(320ms)에는 이동 보정을 최대 3배로 눌러 둔다. 손가락을 벌리면서
+      //  중간점이 살짝 밀린 것을 코앞 배율(최대 25배)로 키우면 화면이 훅 튀었다.
+      if (gain > 3 && this.pinchGuardActive()) gain = 3;
       if (gain > 1.001) {
         const k = gain - 1;
         c.target.x += dx * k; c.target.y += dy * k; c.target.z += dz * k;
@@ -14101,7 +14129,11 @@ class App {
       // v142 — 상한 0.6m 고정을 풀어 거리에 비례(Math.max(0.6, prev × 0.25), 최대 3.5m)로 다가간다 (`#48865`).
       //  멀리(30~40m) 축소해 둔 상태에서 다시 확대할 때 0.6m씩 찔끔찔끔 당겨지던 문제 — 이제 코앞에서는 예전처럼 정밀하게,
       //  멀리서는 한 번에 시원하게 들어온다.
-      const want = Math.min(Math.max(step, minStep), Math.min(3.5, Math.max(0.6, prev * 0.25)));
+      // v156 — 두 손가락 핀치는 거리 비례 보폭 그대로(먼 20~40m 에서도 3.5m 절대 상한에 막히지 않게).
+      const capIn = src === 'pinch'
+        ? Math.max(0.6, prev * 0.35)
+        : Math.min(3.5, Math.max(0.6, prev * 0.25));
+      const want = Math.min(Math.max(step, minStep), capIn);
       const room = Math.max(0, prev - nearD);       // 반경을 줄여 흡수할 수 있는 여유
       if (want <= room) {
         cam.position.copy(c.target).addScaledVector(back, prev - want);
@@ -14116,7 +14148,8 @@ class App {
       if (Number.isFinite(cam.position.x)) cam.lookAt(c.target);
     } else {
       // 축소 — 코앞에서도 최소 minStep 만큼은 물러난다(찔끔찔끔 풀리지 않게).
-      const want = Math.min(Math.max(-step, minStep), 3.0);
+      const capOut = src === 'pinch' ? Math.max(0.6, prev * 0.35) : 3.0;
+      const want = Math.min(Math.max(-step, minStep), capOut);
       const newD = Math.min(c.maxDistance || 80, Math.max(nearD, prev + want));
       cam.position.copy(c.target).addScaledVector(back, newD);
       cam.lookAt(c.target);
@@ -14143,6 +14176,11 @@ class App {
       if (it.length < 2) return 0;
       return Math.hypot(it[0].x - it[1].x, it[0].y - it[1].y);
     };
+    const mid = () => {
+      const it = [...this._ptr.values()];
+      if (it.length < 2) return null;
+      return { x: (it[0].x + it[1].x) / 2, y: (it[0].y + it[1].y) / 2 };
+    };
     el.addEventListener('wheel', (e) => {
       this.markDirty();
       this.noteManip();   // v143 — 휠 확대 중에는 낮은 해상도로
@@ -14152,7 +14190,20 @@ class App {
       this.markDirty();
       this._ptr.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false });
       this._pinch0 = this._ptr.size === 2 ? span() : 0;
-      if (this._ptr.size === 2) this.noteManip();   // v143 — 두 손가락 핀치 시작 → 조작 중 동적 해상도
+      if (this._ptr.size >= 2) {
+        // v156 — 두 손가락 제스처(핀치·두 손가락 이동) 시작: 지금부터 손가락을 모두 떼고 300ms 동안은 탭이 아니다.
+        const now = performance.now();
+        this._lastMultiTouchAt = now;
+        this._pinchGesture = true;
+        this._pinchGuardUntil = now + 320;
+        this.noteManip();   // v143 — 두 손가락 핀치 시작 → 조작 중 동적 해상도
+        if (this._ptr.size === 2) {
+          // v156 — 두 손가락 중간 지점의 배관·부속·노즐·장비(또는 바닥)로 확대·회전 중심을 옮긴다.
+          //  (노즐을 톡 찍은 것과 같은 상태 — 따로 찍지 않고 바로 두 손가락으로 시원하게 들어간다)
+          const m = mid();
+          if (m) this.pinchPivotTarget(m.x, m.y);
+        }
+      }
     }, { passive: true });
     el.addEventListener('pointermove', (e) => {
       this.markDirty();
@@ -14162,6 +14213,7 @@ class App {
       // v143 — 8px 넘게 실제로 끌기 시작했을 때만 낮은 해상도로 전환(톡 누르기·잔떨림은 그대로)
       if (!pt.moved && Math.hypot(e.clientX - pt.x0, e.clientY - pt.y0) > 8) { pt.moved = true; this.noteManip(); }
       else if (pt.moved) this._manipUntil = performance.now() + (this.MANIP_IDLE_MS || 160);
+      if (this._ptr.size >= 2) this._lastMultiTouchAt = performance.now();
       if (this._ptr.size !== 2) return;
       const s = span();
       if (!this._pinch0) { this._pinch0 = s; return; }
@@ -14171,9 +14223,36 @@ class App {
         this._pinch0 = s;
       }
     }, { passive: true });
-    const up = (e) => { this.markDirty(); this._ptr.delete(e.pointerId); this._pinch0 = 0; };
+    const up = (e) => {
+      this.markDirty();
+      this._ptr.delete(e.pointerId);
+      this._pinch0 = 0;
+      // v156 — 핀치에서 손가락이 하나씩 떨어질 때: 남은 손가락·직후 탭·이동 보정이 튀지 않게 잠시 가드.
+      //  (손가락이 모두 떨어질 때까지 _pinchGesture 는 true — 남은 손가락을 떼도 탭이 아니다)
+      if (this._pinchGesture) {
+        const now = performance.now();
+        this._lastMultiTouchAt = now;
+        this._pinchGuardUntil = now + 320;
+        if (this._ptr.size === 0) this._pinchGesture = false;
+      }
+    };
     el.addEventListener('pointerup', up, { passive: true });
     el.addEventListener('pointercancel', up, { passive: true });
+  }
+
+  // v156 — 두 손가락 제스처(핀치·두 손가락 이동) 중이거나 손가락을 떼고 300ms 안에는 한 손가락 탭으로 보지 않는다.
+  //  두 손가락 중 한 손가락이 늦게 떨어지면서 바닥 탭(`새 시작점으로 커서를 옮겼습니다`·선택 해제)으로
+  //  오인되던 문제(사용자 영상 2026-12-27 20:27 · 12~14초).
+  multiTouchTapBlocked() {
+    if (this._ptr && this._ptr.size >= 2) return true;
+    if (this._pinchGesture) return true;
+    return (performance.now() - (this._lastMultiTouchAt || 0)) < (this.MULTI_TAP_GUARD_MS || 300);
+  }
+
+  // v156 — 핀치 중·직후(320ms) 구간인가 — 이 동안에는 panGain 을 낮춰 화면이 훅 튀지 않게 한다.
+  pinchGuardActive() {
+    if (this._ptr && this._ptr.size === 2) return true;
+    return performance.now() < (this._pinchGuardUntil || 0);
   }
 
   // 확대가 멈춘 뒤 중심을 시선 앞쪽으로 다시 펴 준다 (v129).
@@ -14525,6 +14604,9 @@ class App {
       // 3D 그림창을 만지면 명령 입력칸 초점을 풀어 모바일 키보드를 내린다 —
       // 그림을 넓게 보며 손 그리기·조이스틱으로 계속 그릴 수 있게(2026-11-25 사용자 요청).
       this.blurCmdInput();
+      // v156 — 두 손가락 제스처(핀치·두 손가락 이동) 중·직후(300ms)에는 탭을 시작하지 않는다.
+      //  둘째 손가락이 내려오면 앞의 손가락으로 잡아 둔 down 도 버린다(늦게 떨어진 손가락이 바닥 탭이 되던 문제).
+      if (this.multiTouchTapBlocked()) { down = null; return; }
       if (down) return;
       down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
     }, { passive: true });
@@ -14534,6 +14616,8 @@ class App {
       const dt = performance.now() - down.t;
       if (down.id != null && e.pointerId !== down.id) return; // 다른 손가락의 이동
       down = null;
+      // v156 — 핀치 직후 300ms 안에 떨어진 손가락은 탭이 아니다(새 시작점 이동·선택 해제 차단)
+      if (this.multiTouchTapBlocked()) return;
       // 모바일 손가락은 미세하게 흔들리므로 탭으로 볼 여유를 둔다.
       if (moved > 14 || dt > 1600) return;
       this.onCanvasClick(e);
@@ -14575,6 +14659,87 @@ class App {
   onCanvasClick(ev) {
     this.fromCanvasTap = true;
     try { this.handleCanvasTap(ev); } finally { this.fromCanvasTap = false; }
+  }
+
+  // ── v156 — 두 손가락 핀치 시작: 두 손가락 중간 지점의 물체를 확대·회전 중심으로 ────────────
+  //  사용자 영상(2026-12-27 20:27): 원점(0, 1.2, -1.6)에서 -20m 떨어진 배관을 따로 찍지 않고
+  //  두 손가락으로 벌리면, 회전 중심이 그 자리에 없어 카메라가 허공으로 날아가고 카메라-중심 거리가
+  //  0.55m 로 줄어드는 순간부터 확대 보폭이 그 거리에 비례해 깔짝깔짝(1.7%×0.55m) 느려졌다.
+  //  접합면 노즐을 톡 찍으면 pivotOnPoint 가 중심을 그 끝으로 옮겨 확대가 시원하게 된 것과 같다.
+  //  이제 핀치가 시작될 때 두 손가락 중간 좌표로 레이캐스트해 배관·부속·노즐·장비(빗나가면 그 근처
+  //  nearestPick, 그래도 없으면 바닥)를 잡아 controls.target 을 그 자리로 옮긴다.
+  //  카메라 위치·거리는 그대로 두고 중심만 150ms 동안 부드럽게 옮겨(pinchPivotAnim → updateCamAnim)
+  //  시선이 툭 튀지 않고 이어진다. 화면 각도가 바뀌는 양은 손가락 중간점이 화면 가운데에서 벗어난 만큼뿐이다.
+  pinchPivotTarget(clientX, clientY) {
+    if (!this.controls || !this.camera || !this.root) return null;
+    if (this.mode !== '3d') return null;
+    const cam = this.camera;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!(rect.width > 10) || !(rect.height > 10)) return null;
+    const rc = this.pinchRay || (this.pinchRay = new THREE.Raycaster());
+    const ndc = (x, y) => new THREE.Vector2(
+      ((x - rect.left) / rect.width) * 2 - 1,
+      -((y - rect.top) / rect.height) * 2 + 1,
+    );
+    const maxD = this.controls.maxDistance || 80;
+    rc.near = 0;
+    rc.far = maxD;
+    let hit = null;
+    // ① 두 손가락 중간 한 점 — 가는 배관은 조금만 벗어나도 빗나가므로, 중간이 빗나갔을 때만 ±16px 둘레를 훑는다.
+    const ring = [[0, 0], [16, 0], [-16, 0], [0, 16], [0, -16], [11, 11], [-11, 11], [11, -11], [-11, -11]];
+    for (let i = 0; i < ring.length; i += 1) {
+      rc.setFromCamera(ndc(clientX + ring[i][0], clientY + ring[i][1]), cam);
+      const h = this.raycastNearest(rc);
+      if (!h) continue;
+      if (!hit || h.distance < hit.distance) hit = { distance: h.distance, x: h.point.x, y: h.point.y, z: h.point.z };
+      if (i === 0) break;                    // 중간 광선이 맞았으면 그 자리로 끝
+    }
+    let p = hit ? new THREE.Vector3(hit.x, hit.y, hit.z) : null;
+    // ② 빗나갔으면 화면 32px 안의 가장 가까운 배관·장비(nearestPick)의 그 자리
+    if (!p) {
+      const near = this.nearestPick({ clientX, clientY }, 32);
+      if (near) {
+        const obj = this.findObject(near);
+        if (obj) {
+          const box = new THREE.Box3().setFromObject(obj);
+          if (!box.isEmpty()) {
+            rc.setFromCamera(ndc(clientX, clientY), cam);
+            const c = box.getCenter(new THREE.Vector3());
+            const dC = cam.position.distanceTo(c);
+            const q = rc.ray.at(Math.min(maxD - 0.5, Math.max(0.2, dC)), new THREE.Vector3());
+            p = box.clampPoint(q, new THREE.Vector3());
+          }
+        }
+      }
+    }
+    // ③ 그래도 없으면 손가락 중간 밑의 바닥
+    if (!p) {
+      rc.setFromCamera(ndc(clientX, clientY), cam);
+      const fl = (this.ground && this.ground.isObject3D) ? rc.intersectObject(this.ground, false) : [];
+      if (fl && fl.length) p = fl[0].point.clone();
+      else {
+        const plane = this.pinchGroundPlane || (this.pinchGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
+        const pl = rc.ray.intersectPlane(plane, new THREE.Vector3());
+        if (pl && cam.position.distanceTo(pl) <= maxD) p = pl.clone();
+      }
+    }
+    if (!p) return null;
+    if (p.y < -0.01) p.y = 0;
+    const dNew = cam.position.distanceTo(p);
+    // 카메라 바로 코앞(0.12m 안)·최대 거리 밖은 중심으로 쓰지 않는다(OrbitControls 거리 제한으로 화면이 튐)
+    if (!(dNew > 0.12) || dNew > maxD - 0.05) return null;
+    if (this.controls.target.distanceTo(p) < 0.02) return null;
+    this._pinchPivot = { at: performance.now(), point: { x: p.x, y: p.y, z: p.z }, dist: dNew };
+    // 다른 자동 카메라 이동(보기 맞춤 등)이 겹치면 중단 — 사용자가 지금 만지고 있다.
+    this.camAnim = null;
+    // 카메라는 제자리 — 중심만 부드럽게(150ms) 옮긴다. 매 프레임 OrbitControls 가 lookAt(target) 하므로
+    //  시선이 툭 끊기지 않고 이어진다. 이 동안 stepOrbit 은 거리 변화를 확대·축소로 읽지 않는다.
+    this.pinchPivotAnim = {
+      t0: this.controls.target.clone(), t1: p,
+      start: performance.now(), dur: 150,
+    };
+    this.markDirty();
+    return p;
   }
 
   // ── 톡 / 투톡 — 회전·확대의 중심 맞추기 (v115) ──────────────────────────
@@ -14873,7 +15038,7 @@ class App {
   tick3d() {
     const now = performance.now();
     // 깨어 있을 조건: 수정 표시(dirty) · 자동 카메라 애니메이션 · 방금까지의 조작(유예) · 첫 로드 안정화
-    const awake = this._dirty || !!this.camAnim
+    const awake = this._dirty || !!this.camAnim || !!this.pinchPivotAnim
       || now < (this._activeUntil || 0) || now < (this._stableUntil || 0);
     if (!awake) {
       this._loopOn = false;
@@ -16540,7 +16705,7 @@ class App {
       }
     } catch (e) { /* ignore */ }
     try { if (this.moveDragState) { this.moveDragState = null; this.moveDrag = false; } } catch (e) { /* ignore */ }
-    try { if (this._ptr && this._ptr.clear) this._ptr.clear(); this._pinch0 = 0; } catch (e) { /* ignore */ }
+    try { if (this._ptr && this._ptr.clear) this._ptr.clear(); this._pinch0 = 0; this._pinchGesture = false; this.pinchPivotAnim = null; } catch (e) { /* ignore */ }
     try { if (this.handTouches && this.handTouches.clear) this.handTouches.clear(); this.handDown = null; } catch (e) { /* ignore */ }
     // 인쇄가 실제로 돌았다면 컷 목록·인쇄 옵션 표시를 다시 맞춘다.
     //  (인쇄 시트 #printSheet 는 인쇄 직전에 이미 지금 컷으로 만든 상태다 — WebView PrintManager 가

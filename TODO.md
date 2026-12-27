@@ -1,3 +1,23 @@
+## 완료 — v156 (2026-12-27) · v1.0.67 — **두 손가락 핀치 — 확대 중심을 손가락 밑 물체로 자동 이동 · 거리 비례 보폭 · 핀치 직후 오작동 탭 차단**
+
+사용자 영상 2건 실측(2026-12-27 20:27~20:28): 영상 1(`34972`, `"확대가 왜이렇게 안되니 ㅜㅜ"`) — 0~5초엔 배관이 커지다가 5~12초엔 밸브가 여전히 작은데도 두 손가락 확대가 확 느려지고 버벅거림, 12~14초엔 화면이 훅 밀리며 `새 시작점으로 커서를 옮겼습니다 · (-18.6, 0.4, 13.7)m` 토스트가 잘못 뜸. 영상 2(`34973`, `"여기를 찍으면 확대가 정상으로 되네"`) — 접합면 노즐 `125A`를 찍자(`selectNozzle` → `pivotOnPoint`) `controls.target` 이 `(-20.39, 0.4, …)` 로 즉시 이동했고 그 뒤 확대는 매우 시원하고 정확.
+
+- **원인** — ① 두 손가락 핀치는 `controls.target`(회전·확대 중심)을 움직이지 않는다. 중심이 원점(0, 1.2, -1.6)에 남아 배관(-18.6, 0.4, 13.7 부근)과 20m 넘게 떨어져 있으면 카메라가 허공 중심으로 날아가고, 카메라–중심 거리가 0.55m(`nearTargetDist`)로 줄어든 순간부터 `stepOrbit` 확대 보폭이 그 거리에 비례해(1.7%×0.55m) 깔짝거리다가 배관을 지나쳐 버렸다. 노즐을 찍으면 `pivotOnPoint` 가 중심을 그 자리로 옮겨 이 상태가 풀렸던 것. ② 핀치에서 손가락이 하나씩 떨어질 때 `bindSceneEvents` 의 `down`(첫 손가락)과 묶여, 움직이지 않았던 손가락이 1.6초 안에 떨어지면 바닥 탭으로 오인돼 `새 시작점으로 커서를 옮겼습니다` · `clearSelection()` 이 발동했다.
+- **① 핀치 시작 — 두 손가락 중간의 물체로 확대·회전 중심 자동 이동 (`js/main.js` `pinchPivotTarget` · `pinchPivotAnim` · `updateCamAnim` · `watchZoomIntent`)**
+  - 둘째 손가락이 닿는 순간(`this._ptr.size === 2`) 두 손가락 **중간 좌표**로 레이캐스트(중간 + ±16px 좁은 둘레 — 가는 배관 대비). 배관·부속·노즐·장비가 잡히면 `controls.target` 을 그 표면 점으로 옮긴다.
+  - 빗나가면 화면 32px 안 `nearestPick` 의 그 물체 → 그래도 없으면 바닥(`ground` 또는 y=0 평면). 코앞 0.12m 안·`maxDistance` 밖은 제외(거리 제한 clamp 로 화면이 튀지 않게).
+  - **카메라 위치·거리는 그대로** — 중심만 150ms 이지 보간(`pinchPivotAnim`)으로 옮긴다(매 프레임 OrbitControls `lookAt(target)` 로 시선이 천천히 이어짐 — 실측 시선 회전 7.9°, 카메라 위치 변동 0). 이 150ms 동안 `stepOrbit` 은 거리 변화를 확대·축소로 읽지 않는다.
+  - 실측: 먼 구도(허공 중심 21.2m)에서 핀치 시작 → 중심이 밸브 표면(밸브 중심에서 0.101m · 22.5m)으로 이동, 핀치 18걸음(약 0.4초)에 카메라→밸브 19.1m → 1.34m(수정 전엔 같은 24걸음에도 3.75m).
+- **② 핀치 보폭 · panGain (`stepOrbit` · `pinchGuardActive`)**
+  - 두 손가락(`src === 'pinch'`) 확대·축소 보폭 상한을 `prev × 0.35`(최소 0.6m) 로 — 먼 20~40m 에서도 3.5m 절대 상한에 막히지 않고 거리 비례 그대로 들어간다.
+  - 핀치 중·직후(320ms, `_pinchGuardUntil`)에는 이동 보정(panGain, 최대 25배)을 **3배로 눌러 둔다** — 손가락을 벌리며 중간점이 살짝 밀린 것을 코앞 배율로 키우면 화면이 훅 튀던 것 방지. `_pinch0` 리셋·핀치 종료 가드 정리, `recoverAfterPrint` 에서 `_pinchGesture`·`pinchPivotAnim` 초기화.
+- **③ 핀치 직후 오작동 탭 차단 (`multiTouchTapBlocked` · `_lastMultiTouchAt` · `_pinchGesture` · `MULTI_TAP_GUARD_MS = 300` · `bindSceneEvents`)**
+  - `this._ptr.size >= 2` 제스처가 한 번이라도 생기면 모든 손가락이 떨어진 뒤 **최소 300ms** 동안 단일 탭(`onCanvasClick` → 바닥 `새 시작점으로 커서를 옮겼습니다` · `clearSelection()`)을 막는다.
+  - `bindSceneEvents` pointerdown: 탭 차단 중이면 `down = null` 후 무시(둘째 손가락이 닿으면 앞 손가락의 down 도 버림). pointerup: `down` 처리 후 `multiTouchTapBlocked()` 면 `onCanvasClick` 을 부르지 않는다. 남은 손가락이 떨어질 때까지 `_pinchGesture` 유지.
+- **검증 `tools/verify-v156.py` PASS**(파일 + 실브라우저 · 실제 터치 CDP · 390×844): ① 먼 배관 핀치 시작 → 중심 이동(밸브 0.101m)·카메라 고정·시선 7.9° ② 핀치 18걸음에 카메라→밸브 19.1m → 1.34m · 오탭 0 ③ 늦게 떨어진 손가락 차단 · 300ms 뒤 정상 탭 ④ 300ms 안 한 손가락 탭 무시 ⑤ 두 손가락 팬 · ⑥ 노즐 탭 뒤 핀치 확대 정상 ⑦ 프리뷰 `preview-v156-pinch.png`·`preview-v156-pinch-mid.png` · 예시 도면 · 콘솔 0.
+- **회귀**: `verify-v155.py --browser-only` **24/24 PASS**.
+- **배포 산출물**: 웹 `?v=156` · 앱 v1.0.67(versionCode 69) · `downloads/easypipe-v1.0.67.apk` 9,825,519 B(MD5 `c26798ab71b20c80cd9c952ad436e0f7`) · `easypipe-v1.0.67.aab` 7,161,260 B · v2 서명 유지(apksigner Verifies · SHA-256 `89519bca…0f86`) · aapt2 badging `69`/`1.0.67` · APK assets `?v=156`·`pinchPivotTarget`·`multiTouchTapBlocked` · Play Console 제출 안 함.
+
 ## 완료 — v155 (2026-12-23) · v1.0.66 — **↔️ 좌우 맞춤 — 포트 점(엘보 입구)의 수평 좌표(X·Z)에 맞춤 · 안내 토스트 축 이름**
 
 사용자 제보 2026-12-23 12:06 (`34906` 캡처 — 수평 흑관 위 `티 분기관` 선택 · `↔️ 좌우 맞춤` → `이미 EL-192 90° 엘보 입구와 일직선입니다 · 0.0mm`): `"좌우맞춤했는데 안움직여"` · `"이미 엘보랑 일직선이래"`.
