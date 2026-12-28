@@ -24,19 +24,21 @@ import {
   isSideMounted, isWallType, wallNippleLen, socketDims,
   MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
   steamTrapLen, movLen,
-} from './store.js?v=156';
-import { buildScene, setCadDetail } from './builders.js?v=156';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=156';
-import { buildOBJ } from './obj.js?v=156';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=156';
-import { parseCommand, CMD_HELP } from './cmd.js?v=156';
-import { buildDimItems } from './dims.js?v=156';
-import { buildAiImageParts } from './zoom.js?v=156';
-import { TwoD } from './twod.js?v=156';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=156';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=156';
+} from './store.js?v=157';
+import { buildScene, setCadDetail } from './builders.js?v=157';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=157';
+import { buildOBJ } from './obj.js?v=157';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=157';
+import { parseCommand, CMD_HELP } from './cmd.js?v=157';
+import { buildDimItems } from './dims.js?v=157';
+import { buildAiImageParts } from './zoom.js?v=157';
+import { TwoD } from './twod.js?v=157';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=157';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=157';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=156';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=157';
+// v157 — 🧮 오프셋 계산기 (45° 엘보 절단길이 · 각도 구하기) — 3D 장면·선택을 건드리지 않는 자체 모달
+import { OffsetCalc } from './offset-calc.js?v=157';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];
@@ -677,6 +679,7 @@ class App {
     this.setupDevMode();
     this.setupTwoD();
     this.setupOffset45();
+    this.setupOffsetCalc();
     this.setupZoomGuard();
     this.setupKeyboardView();
     this.setupKbDirBar();
@@ -13363,6 +13366,13 @@ class App {
     refresh();
   }
 
+  // ── 🧮 오프셋 계산기 (v157) ──────────────────────────────────
+  // 45° 엘보 절단길이 · 각도 구하기. 모달(#offsetCalcRoot)은 offset-calc.js 가 만든다.
+  setupOffsetCalc() {
+    this.offsetCalc = new OffsetCalc({ app: this });
+    this.offsetCalc.setup();
+  }
+
   // [내 시점 기준] ↔ [도면 축 기준]
   setDirFrame(mode, quiet) {
     this.dirFrame = mode === 'plan' ? 'plan' : 'me';
@@ -14904,6 +14914,8 @@ class App {
     const tag = (e.target && e.target.tagName) || '';
     const typing = /INPUT|SELECT|TEXTAREA/.test(tag);
     if (e.key === 'Escape') {
+      // v157 — 🧮 오프셋 계산기가 열려 있으면 먼저 닫는다
+      if (this.offsetCalc && this.offsetCalc.isOpen()) { this.offsetCalc.close(); return; }
       if (!$('#modalRoot').hidden) { this.closeModal(); return; }
       if (this.mode !== '3d' && this.twoD && (this.twoD.drawMode || this.twoD.anchor)) {
         this.twoD.setDrawMode(false); this.twoD.anchor = null; this.twoD.schedule(); return;
@@ -18303,7 +18315,8 @@ class App {
     const bar = $('#viewbar');
     // 조이스틱은 상시 도구라 뒤로가기로 닫지 않는다.
     const pp = $('#printPanel');
-    return !!((modal && !modal.hidden) || (props && !props.hidden)
+    const calc = this.offsetCalc && this.offsetCalc.isOpen();
+    return !!(calc || (modal && !modal.hidden) || (props && !props.hidden)
       || (pp && !pp.hidden)
       || (bar && bar.classList.contains('open'))
       || (drawer && drawer.classList.contains('open')));
@@ -18337,7 +18350,8 @@ class App {
     // 지금 열려 있는 창을 하나씩 닫는다 — 모달 → 속성 창 → 펼친 보기 바 → 도구 서랍.
     // 방향 조이스틱은 화면에 늘 떠 있는 도구라 창으로 치지 않는다( 여기서 먼저 닫으면
     // 서랍이 열려 있어도 뒤로가기가 조이스틱만 꺼 버려 창이 안 닫히던 원인).
-    if (!$('#modalRoot').hidden) this.closeModal();
+    if (this.offsetCalc && this.offsetCalc.isOpen()) this.offsetCalc.close(true);   // v157 — 🧮 오프셋 계산기
+    else if (!$('#modalRoot').hidden) this.closeModal();
     else if (!$('#props').hidden) this.clearSelection();
     else if (this.ppOpen) this.closePrintPanel();
     else if (this.viewbarOpen) this.setViewbar(false);
