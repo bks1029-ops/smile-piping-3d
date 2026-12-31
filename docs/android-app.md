@@ -7,7 +7,7 @@
 | --- | --- |
 | 앱 이름 | 이지배관 |
 | 패키지(applicationId) | `com.smile.easypipe` |
-| 최신 버전 | **versionCode `70` · versionName `1.0.68`** (2026-12-28 · v157: `🧮 오프셋 계산기` — 45° 엘보 절단길이(가로·세로 중 하나만 넣어도 ×√2, 둘 다면 짧은 쪽 기준 + 남는 직관) · 각도 구하기(atan2 → 임의 각도 엘보 R×tan(각도/2)) · KS B 1522/ASME B16.9 표 15A~600A LR/SR · 루트 갭 양쪽 2곳 · 동적 직각삼각형 SVG 도해 · 결과 복사) |
+| 최신 버전 | **versionCode `71` · versionName `1.0.69`** (2026-12-31 · v158: 2D 도면 개선 1~4번 — 치수 글자 크기 표준화(화면 fit 10.5→근접 13px · A4 2.4mm 기본/1.8mm 하한) · 깊이 방향 배관 치수 차단(`깊이 L=` 주석) · 대각 보조선 3D 주축 정렬+이등분 틱 · 측면 태그/S·D 표기·펌프 원호 끊김 보정) |
 | SDK | minSdk 26 · targetSdk 36 · compileSdk 36 |
 | 진입 화면 | `https://appassets.androidplatform.net/assets/index.html` (WebViewAssetLoader) |
 | 결과물 | `downloads/easypipe-v1.0.68.apk` · `downloads/easypipe-v1.0.68.aab` |

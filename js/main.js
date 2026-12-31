@@ -24,21 +24,21 @@ import {
   isSideMounted, isWallType, wallNippleLen, socketDims,
   MOV_STYLES, MOV_STYLE_LABELS, MOV_ACT_COLORS, MOV_ACT_DEFAULT, movStyleOf, movActColorOf,
   steamTrapLen, movLen,
-} from './store.js?v=157';
-import { buildScene, setCadDetail } from './builders.js?v=157';
-import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=157';
-import { buildOBJ } from './obj.js?v=157';
-import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=157';
-import { parseCommand, CMD_HELP } from './cmd.js?v=157';
-import { buildDimItems } from './dims.js?v=157';
-import { buildAiImageParts } from './zoom.js?v=157';
-import { TwoD } from './twod.js?v=157';
-import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=157';
-import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=157';
+} from './store.js?v=158';
+import { buildScene, setCadDetail } from './builders.js?v=158';
+import { buildFusionScript, downloadText, timestampName } from './fusion.js?v=158';
+import { buildOBJ } from './obj.js?v=158';
+import { analyzeImages, planCommand, DEFAULT_MODEL, MODEL_OPTIONS, LEGACY_MODELS } from './ai.js?v=158';
+import { parseCommand, CMD_HELP } from './cmd.js?v=158';
+import { buildDimItems } from './dims.js?v=158';
+import { buildAiImageParts } from './zoom.js?v=158';
+import { TwoD } from './twod.js?v=158';
+import { toDXF, parseDXF, demoteToPipes, buildPlan, buildPid, fmtSigned } from './dxf.js?v=158';
+import { convert as dwgConvert, health as dwgHealth, apiBase as dwgApiBase } from './dwg.js?v=158';
 // v114 — 광고 게이트(앱 전용). 브라우저에서는 그대로 통과한다.
-import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=157';
+import { gateOutput, isDevAdFree, DEV_AD_FREE_KEY } from './monetize.js?v=158';
 // v157 — 🧮 오프셋 계산기 (45° 엘보 절단길이 · 각도 구하기) — 3D 장면·선택을 건드리지 않는 자체 모달
-import { OffsetCalc } from './offset-calc.js?v=157';
+import { OffsetCalc } from './offset-calc.js?v=158';
 
 // 콘솔 오류 감시 (검증용)
 window.__errors = window.__errors || [];

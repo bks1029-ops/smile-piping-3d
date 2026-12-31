@@ -6,7 +6,7 @@
 //  · LR(롱 1.5D): R = ELBOW_FACE[bore]×1000 (mm) · 45° 테이크오프 = ELBOW45_FACE[bore]×1000
 //  · SR(숏 1.0D): R = LR × 2/3 · 45°/임의 각 테이크오프 = R × tan(각도/2)
 // 계산기 모달은 3D 장면·선택 상태를 건드리지 않는다(자체 오버레이 #offsetCalcRoot).
-import { BORE_KEYS, ELBOW_FACE, ELBOW45_FACE } from './store.js?v=157';
+import { BORE_KEYS, ELBOW_FACE, ELBOW45_FACE } from './store.js?v=158';
 
 export const DEFAULT_BORE = '100A';
 export const TAN_225 = Math.tan(Math.PI / 8); // tan(45°/2) = √2 − 1

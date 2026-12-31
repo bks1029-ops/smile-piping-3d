@@ -9,7 +9,7 @@ import {
   BORES, boreOd, EQUIP_TYPES, equipNozzles, equipConnectFaces, teeBranch,
   equipPorts, equipFlowAxis, elbowDims, tankDims, TANK_NOZ_TYPES, equipBasis,
   pumpTypeOf, hxBody, isSideMounted, socketDims, wallNippleLen,
-} from './store.js?v=157';
+} from './store.js?v=158';
 
 // ── 레이어 ──────────────────────────────────────────────────────────────────
 export const LAYERS = {
@@ -398,6 +398,13 @@ const T_TAG = 0.095;    // 관경·서비스 이름
 const T_ELEV = 0.072;   // EL / BOP
 const T_SMALL = 0.068;  // 라이저·깊이 표시
 
+// ── v158 — 2D 도면 개선 1~4번 (제미나이 초안 + 뮤즈 검토) ─────────────────────
+// ② 깊이 방향 배관 치수 차단 — 배관 방향과 투영 평면의 각도가 75° 이상(투영 길이 < 실제 길이 26%)이면
+//   정면·측면 직교 뷰에서 선형 치수선을 만들지 않고 `깊이 L=...` 지시 주석으로 대신한다.
+const DEPTH_BLOCK_RATIO = Math.cos((75 * Math.PI) / 180);   // 0.2588 — 투영 길이 / 실제 길이
+const isDepthBlockedView = (view) => view === 'front' || view === 'side';
+const depthViewRatio = (r) => (r && r.L3 > 0.05 && r.L >= 0 ? r.L / r.L3 : 1);
+
 // 점–선분 거리 / 선분–선분 거리 (치수선 놓을 자리 고르기)
 function dPointSeg(p, a, b) {
   const dx = b[0] - a[0], dy = b[1] - a[1];
@@ -447,6 +454,65 @@ function dimArrow(sh, tip, dir, size, sel, meta) {
   sh.f(LAYERS.DIM, [tip, [bx - uy * hw, by + ux * hw], [bx + uy * hw, by - ux * hw]], { sel, ...(meta || {}) });
 }
 
+// ── v158 — 대각(좌·우대각) 뷰 보조선 3D 주축 정렬 + 끝눈금 이등분 틱 (뮤즈 검토 3번 · 문서 4번) ──
+/** 2D 단위벡터 */
+function isoUnit2(q) {
+  const l = Math.hypot(q[0], q[1]);
+  return l > 1e-6 ? [q[0] / l, q[1] / l] : null;
+}
+/** 보조선 후보: 배관의 3D 직교 주축(1순위·2순위)의 2D 투영 단위벡터 — 치수선과 20° 미만은 뺀다 */
+function isoExtensionCands(axis3, view, u) {
+  if (!axis3) return null;
+  const lav = Math.hypot(axis3.x, axis3.y, axis3.z);
+  if (!(lav > 1e-6)) return null;
+  const ax = Math.abs(axis3.x) / lav, ay = Math.abs(axis3.y) / lav, az = Math.abs(axis3.z) / lav;
+  const m = Math.max(ax, ay, az);
+  const dom = m < 0.92 ? null : (ax === m ? 'x' : ay === m ? 'y' : 'z');   // 직교 주축 배관만(방향 벡터 정규화 후)
+  if (!dom) return null;
+  const PX = isoUnit2(projectPoint({ x: 1, y: 0, z: 0 }, view));
+  const PY = isoUnit2(projectPoint({ x: 0, y: 1, z: 0 }, view));
+  const PZ = isoUnit2(projectPoint({ x: 0, y: 0, z: 1 }, view));
+  // 문서 4-1 표 — X축 배관: Y축 투영(1순위)·Z축(2순위) / Y축(수직): X축·Z축 / Z축: X축·Y축
+  const order = dom === 'x' ? [PY, PZ] : dom === 'y' ? [PX, PZ] : [PX, PY];
+  const out = [];
+  order.forEach((e) => {
+    if (!e) return;
+    if (Math.abs(u[0] * e[1] - u[1] * e[0]) < 0.35) return;              // 사잇각 20° 미만 — 납작
+    if (!out.some((q) => Math.abs(q[0] * e[0] + q[1] * e[1]) > 0.97)) out.push(e);
+  });
+  return out.length ? out : null;
+}
+/** 보조선 방향 선택 — ±e1·±e2 네 방향 중 다른 배관과 덜 부딪히고(외곽·위쪽 가점) 가까운 오프셋부터 */
+function dimPlaceIso(a, b, u, cands, others) {
+  let best = null;
+  for (const e of cands) {
+    for (const s of [1, -1]) {
+      const n = [e[0] * s, e[1] * s];
+      if (Math.abs(u[0] * n[1] - u[1] * n[0]) < 0.35) continue;
+      for (const off of [0.15, 0.27, 0.39]) {
+        const a2 = [a[0] + n[0] * off, a[1] + n[1] * off];
+        const b2 = [b[0] + n[0] * off, b[1] + n[1] * off];
+        let hits = 0;
+        for (const o of others) if (dSegSeg(a2, b2, o[0], o[1]) < 0.05) hits += 1;
+        const score = hits * 100 + off * 10 - (n[1] < -0.2 ? 0.5 : 0) - (n[0] < -0.2 ? 0.2 : 0);
+        if (!best || score < best.score) best = { n, off, score, iso: true };
+        if (hits === 0 && off === 0.15) return { n, off, iso: true };
+      }
+    }
+  }
+  return best;
+}
+/** 끝눈금 이등분 사선 틱 방향 — norm(u+e)·norm(u−e) 중 치수선 u 와의 각도가 45~90°에 더 가까운 쪽 */
+function isoBisectorTick(u, e) {
+  const t1 = isoUnit2([u[0] + e[0], u[1] + e[1]]);
+  const t2 = isoUnit2([u[0] - e[0], u[1] - e[1]]);
+  if (!t1) return t2 || [-u[1], u[0]];
+  if (!t2) return t1;
+  const d1 = Math.abs(t1[0] * u[0] + t1[1] * u[1]);
+  const d2 = Math.abs(t2[0] * u[0] + t2[1] * u[1]);
+  return d1 <= d2 ? t1 : t2;
+}
+
 /**
  * CAD 치수선 — 파이프 양 끝에서 **바깥으로 보조선(extension line)** 을 빼고,
  * 그 바깥 치수선(|← 1,000 →|) 위에 작은 숫자를 적는다. 파이프 위에는 아무것도 얹지 않는다.
@@ -456,9 +522,15 @@ function dimLine(sh, occ, a, b, opt) {
   const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
   if (L < 0.05) return;
   const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
-  let place = o.n ? { n: o.n, off: o.off || 0.15 } : dimPlace(a, b, o.others || []);
+  // v158 — 대각 뷰: 보조선을 화면 직교가 아니라 3D 주축의 투영 벡터(e)를 따라 뽑는다(뮤즈 검토 3번).
+  const isoCands = (o.view === 'iso-l' || o.view === 'iso-r') ? isoExtensionCands(o.axis3, o.view, [ux, uy]) : null;
+  let place = null;
+  if (o.n) place = { n: o.n, off: o.off || 0.15 };
+  else if (isoCands) place = dimPlaceIso(a, b, [ux, uy], isoCands, o.others || []);
+  if (!place) place = dimPlace(a, b, o.others || []);
   if (o.offMin && place.off < o.offMin) place = { n: place.n, off: o.offMin };
   const n = place.n, off = place.off;
+  const isoAxis = !!(isoCands && place && place.iso);
   const gap = 0.022;
   const a1 = [a[0] + n[0] * gap, a[1] + n[1] * gap];
   const b1 = [b[0] + n[0] * gap, b[1] + n[1] * gap];
@@ -469,9 +541,19 @@ function dimLine(sh, occ, a, b, opt) {
   sh.l(LAYERS.DIM, a1, [a2[0] + n[0] * ext, a2[1] + n[1] * ext], { thin: true, sel: o.sel, ...dg });
   sh.l(LAYERS.DIM, b1, [b2[0] + n[0] * ext, b2[1] + n[1] * ext], { thin: true, sel: o.sel, ...dg });
   sh.l(LAYERS.DIM, a2, b2, { sel: o.sel, ...dg });
-  const as = Math.min(0.045, L * 0.16);
-  dimArrow(sh, a2, [ux, uy], as, o.sel, dg);
-  dimArrow(sh, b2, [-ux, -uy], as, o.sel, dg);
+  if (isoAxis) {
+    // v158 — 끝눈금: 화살촉 대신 치수선 u·보조선 e 의 이등분 사선 틱(길이 0.08~0.12m · 살짝 굵게)
+    const bis = isoBisectorTick([ux, uy], n);
+    const half = Math.min(0.06, Math.max(0.04, L * 0.12));
+    [a2, b2].forEach((q) => {
+      sh.l(LAYERS.DIM, [q[0] - bis[0] * half, q[1] - bis[1] * half],
+        [q[0] + bis[0] * half, q[1] + bis[1] * half], { thick: 1, sel: o.sel, ...dg });
+    });
+  } else {
+    const as = Math.min(0.045, L * 0.16);
+    dimArrow(sh, a2, [ux, uy], as, o.sel, dg);
+    dimArrow(sh, b2, [-ux, -uy], as, o.sel, dg);
+  }
   const txt = String(o.text == null ? fmtInt(L * 1000) : o.text);
   const h = o.h || T_DIM;
   if (!txt) return;
@@ -588,6 +670,68 @@ function breakMark(sh, c, sel) {
 }
 
 /**
+ * v158 — 깊이 방향 배관 길이 지시 주석 `깊이 L=1,200` (뮤즈 검토 2번).
+ *  정면·측면 직교 뷰에서 투영 평면과의 각도가 75° 이상(투영 길이 < 실제 길이 26%)인 배관은
+ *  화면에서 접힌 선이 되므로 선형 치수선(양끝 화살촉 막대)을 긋지 않고,
+ *  점선 지시선 + `깊이 L=...` 글자로 대신한다 — 깊이 값임을 글자로 바로 읽게.
+ */
+function depthLeaderNote(sh, occ, c, r, sel, view) {
+  const L3 = r && r.L3 ? r.L3 : 0;
+  const mm = Math.round(L3 * 1000);
+  if (!(mm >= 120)) return false;
+  const txt = `깊이 L=${fmtInt(mm)}`;
+  const h = T_DIM;
+  const tw = approxTextW(txt, h);
+  const dg = nextDimMeta(sh, Math.max(0.30, tw + 0.12));   // 줌 연동 — 화면에서 멀면 다른 치수처럼 보류
+  const cands = [
+    [0.24, -0.14, 'l'], [-0.24, -0.14, 'r'], [0.24, 0.20, 'l'], [-0.24, 0.20, 'r'],
+    [0.38, -0.30, 'l'], [-0.38, -0.30, 'r'], [0.38, 0.30, 'l'], [-0.38, 0.30, 'r'],
+    [0.52, 0.02, 'l'], [-0.52, 0.02, 'r'], [0.62, -0.2, 'l'], [-0.62, -0.2, 'r'],
+    [0.62, 0.24, 'l'], [-0.62, 0.24, 'r'], [0.86, -0.3, 'l'], [-0.86, -0.3, 'r'],
+    [0.86, 0.3, 'l'], [-0.86, 0.3, 'r'], [1.1, 0, 'l'], [-1.1, 0, 'r'],
+  ];
+  const drawAt = (ax, ay, al) => {
+    const ey = ay - h * 0.30;
+    sh.l(LAYERS.DIM, c, [ax, ey], { thin: true, sel, dash: [0.035, 0.03], ...dg });
+    sh.c(LAYERS.DIM, c, 0.013, { thin: true, sel, ...dg });
+    sh.t(LAYERS.DIM, [ax, ay], txt, h, { al, sel, ...dg });
+  };
+  for (const [dx, dy, al] of cands) {
+    const ax = c[0] + dx, ay = c[1] + dy;
+    const tb = textBox([ax, ay], txt, h, { al });
+    const box = { x0: tb.x0 - 0.02, y0: tb.y0 - 0.02, x1: tb.x1 + 0.02, y1: tb.y1 + 0.02, w: tb.w, h: tb.h };
+    if (occ.hit(box)) continue;
+    drawAt(ax, ay, al);
+    occ.add(box);
+    return true;
+  }
+  drawAt(c[0] + cands[0][0], c[1] + cands[0][1], cands[0][2]);
+  return true;
+}
+
+/** v158 — 펌프 흡입·토출(S/D) 표기 (뮤즈 검토 4번 · 문서 3-3) — 노즐 끝 바깥에 작은 글자 */
+function nozzleSDMarks(sh, occ, e, view, sel) {
+  let nz = [];
+  try { nz = equipNozzles(e) || []; } catch (err) { nz = []; }
+  nz.forEach((n) => {
+    if (!n || !n.tip) return;
+    if (n.dir !== 'in' && n.dir !== 'out') return;
+    const t = projectPoint(n.tip, view);
+    const b = projectPoint(n.base || n.tip, view);
+    if (!Number.isFinite(t[0]) || !Number.isFinite(t[1])) return;
+    const dx = t[0] - b[0], dy = t[1] - b[1];
+    const l = Math.hypot(dx, dy);
+    const ch = n.dir === 'in' ? 'S' : 'D';
+    const hh = 0.075;
+    const p0 = l > 0.02 ? [t[0] + (dx / l) * 0.085, t[1] + (dy / l) * 0.085] : [t[0] + 0.085, t[1] - 0.085];
+    const cands = [[0, 0], [0, -hh * 1.6], [0, hh * 1.6], [hh * 1.5, 0], [-hh * 1.5, 0],
+      [hh * 1.5, -hh * 1.6], [-hh * 1.5, -hh * 1.6], [hh * 1.5, hh * 1.6], [-hh * 1.5, hh * 1.6]];
+    const wrote = putText(sh, occ, LAYERS.TEXT, p0, ch, hh, { al: 'c', sel, cands });
+    if (!wrote) sh.t(LAYERS.TEXT, p0, ch, hh, { al: 'c', sel });
+  });
+}
+
+/**
  * v136 — 이 보기에서 깊이(화면 밖) 방향으로만 가는 배관 구간의 길이 치수.
  *  정면(FRONT)에서 Z 방향·측면(SIDE)에서 X 방향·평면(TOP)에서 높이(Y) 방향 배관은 한 점으로 접혀
  *  끊김 표시(또는 라이저 원)만 남는다. 그래서 정면에서 `500` 이, 측면에서 `1,000` 이 그 보기에서만
@@ -605,6 +749,9 @@ function collapsedPipeDim(sh, occ, c, a3, b3, sel, opt) {
   const mm = Math.round(L3 * 1000);
   if (!(mm >= 120)) return false;              // v132: 120mm 미만 스텁만 생략
   const v = normView(o.view);
+  // v158 — 정면·측면의 깊이 방향(각도 75° 이상 · 투영 길이 < 실제 길이 26%)은 선형 치수선 대신
+  //  `깊이 L=...` 지시 주석으로(뮤즈 검토 2번). 평면의 수직 라이저(↑)는 예전 막대 그대로.
+  if (isDepthBlockedView(v)) return depthLeaderNote(sh, occ, c, { L3, L: 0 }, sel, v);
   const axTxt = v === 'front' ? 'Z' : v === 'side' ? 'X' : '↑';
   const txt = fmtInt(mm);
   const h = T_DIM;
@@ -763,6 +910,46 @@ export function buildPlan(state, opt) {
     });
   });
 
+  // v158 — 측면 입면 장비 태그(P-101 · T-101 · E-101 …) + 흡입/토출(S/D) + 펌프 원호 끊김 보정 (뮤즈 검토 4번 · 문서 3-3)
+  if (view === 'side') {
+    const tagSeqPl = new Map();
+    eqs.forEach((e) => {
+      if (!e || isFittingType(e.type) || e.type === 'support' || e.type === 'rack') return;
+      tagSeqPl.set(e.type, (tagSeqPl.get(e.type) || 100) + 1);
+      const tag = pidTagOf(e, tagSeqPl);
+      if (!tag) return;
+      const c0 = projectPoint(e, view);
+      const sx = Math.min(Math.max(e.d || 0.4, 0.25), 3.6);
+      const hh = PID_TAG_H;
+      const p0 = [c0[0] + sx / 2 + 0.06, c0[1] - 0.02];
+      const cands = [
+        [0, 0], [0, -hh * 1.7], [0, hh * 1.7], [0, -hh * 3.4], [0, hh * 3.4],
+        [hh * 1.4, 0], [-hh * 1.4, 0], [hh * 3.2, -hh * 1.7], [hh * 3.2, hh * 1.7],
+        [0, -hh * 5.1], [0, hh * 5.1],
+      ];
+      const wrote = putText(sh, occ, LAYERS.TEXT, p0, tag, hh, { al: 'l', sel: e.id === o.selId, cands });
+      if (!wrote) sh.t(LAYERS.TEXT, p0, tag, hh, { al: 'l', sel: e.id === o.selId });
+    });
+  }
+  if (view === 'front' || view === 'side') {
+    // 펌프 케이싱 원호 — 뒤에 그린 단면 기호의 가리기 판(MASK)이 원호를 끊지 않도록 장비 뒤에 한 번 더 긋는다
+    eqs.forEach((e) => {
+      if (!e || isFittingType(e.type)) return;
+      if (!(e.type === 'pump' || e.type === 'vpump' || e.type === 'mpump')) return;
+      const sx = Math.min(Math.max(view === 'side' ? (e.d || 0.4) : (e.w || 0.4), 0.25), 3.6);
+      const sy = Math.min(Math.max(e.h || 0.4, 0.25), 4.2);
+      const c0 = projectPoint(e, view);
+      const rc = Math.max(0.06, Math.min((sx / 2) * 0.72, sy * 0.34));
+      sh.c(LAYERS.EQUIP, [c0[0], c0[1] - sy * 0.55], rc, { sel: e.id === o.selId });
+    });
+  }
+  if (view === 'side') {
+    eqs.forEach((e) => {
+      if (!e || !(e.type === 'pump' || e.type === 'vpump' || e.type === 'mpump')) return;
+      nozzleSDMarks(sh, occ, e, view, e.id === o.selId);
+    });
+  }
+
   // ── 배관 ───────────────────────────────────────────────────────────────
   // v108 — 부속 접합면·노즐 자리를 모아 둔다(배관 끝 틈 메우기용)
   const gapTargets = [];
@@ -787,16 +974,24 @@ export function buildPlan(state, opt) {
 
   // ④′ 치수선 — 일직선으로 이어진 배관(같은 배관의 연속 구간·다른 배관의 맞대기)은
   //   **총 기장 1개**만 (사용자 2026-12-09: "두개합쳐서 일직선이면 총 기장만 나와야지").
+  const depthQ = [];
   if (o.dimAll || o.selId) {
     pipeDimRuns(lines, eqs, view).forEach((r) => {
       const sel = !!o.selId && r.pids.includes(o.selId);
       if (!(o.dimAll || sel)) return;
       if ((r.L3 || r.L) < 0.12) return;        // v132: 500 구간도 치수 (120mm 미만 스텁만 제외)
+      // v158 — 깊이 방향(각도 75° 이상 · 투영 길이 < 실제 길이 26%)은 직교 뷰에서 선형 치수선 대신 `깊이 L=` 지시 주석
+      if (isDepthBlockedView(view) && depthViewRatio(r) < DEPTH_BLOCK_RATIO) {
+        depthQ.push({ c: [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2], r, sel });
+        return;
+      }
       const others = allSegs.filter((sg) => Math.hypot(sg[0][0] - r.a[0], sg[0][1] - r.a[1]) > 0.002
         || Math.hypot(sg[1][0] - r.b[0], sg[1][1] - r.b[1]) > 0.002);
-      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000) });
+      const d3 = (r.a3 && r.b3) ? { x: r.b3.x - r.a3.x, y: r.b3.y - r.a3.y, z: r.b3.z - r.a3.z } : null;
+      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000), view, axis3: d3 });
     });
   }
+  depthQ.forEach((q) => depthLeaderNote(sh, occ, q.c, q.r, q.sel, view));
   // v140 — 접힘(깊이 방향) 치수 막대는 바툼 치수선·숫자 자리를 피해 이제 막대를 놓는다.
   o.collapseQ.forEach((q) => collapsedPipeDim(sh, occ, q.c, q.a3, q.b3, q.sel, { view: q.view }));
 
@@ -2832,6 +3027,21 @@ export function buildPid(state, opt) {
     });
   });
 
+  // v158 — 펌프 원호 끊김 보정(뮤즈 검토 4번): 뒤에 그린 단면 기호의 가리기 판(MASK)에 원호가 가리지 않도록
+  //  장비를 다 그린 뒤 펌프 케이싱 원을 다시 긋는다. 측면은 흡입·토출(S/D) 표기도 함께.
+  eqs.forEach((e) => {
+    if (!e || isFittingType(e.type)) return;
+    if (!(e.type === 'pump' || e.type === 'vpump' || e.type === 'mpump')) return;
+    const c0 = P(pidMid3(e));
+    sh.c(LAYERS.EQUIP, c0, pidPumpRadius(e, e.type), { sel: e.id === o.selId, thick: 2 });
+  });
+  if (view === 'side') {
+    eqs.forEach((e) => {
+      if (!e || !(e.type === 'pump' || e.type === 'vpump' || e.type === 'mpump')) return;
+      nozzleSDMarks(sh, occ, e, view, e.id === o.selId);
+    });
+  }
+
   // ── ②′ 장비 태그 — 기호·배관·치수 자리를 피해 마지막에 놓는다 ────────────────
   tagList.forEach((t) => {
     const h = PID_TAG_H;
@@ -2883,14 +3093,22 @@ export function buildPid(state, opt) {
       }
       return { ...ln, pts };
     });
+    const depthQ = [];
     pipeDimRuns(dimLines, eqs, view).forEach((r) => {
       const sel = !!o.selId && r.pids.includes(o.selId);
       if (!(o.dimAll || sel)) return;
       if ((r.L3 || r.L) < 0.12) return;        // v132: 짧은 구간 치수 포함
+      // v158 — 깊이 방향(각도 75° 이상)은 직교 뷰에서 선형 치수선 대신 `깊이 L=` 지시 주석
+      if (isDepthBlockedView(view) && depthViewRatio(r) < DEPTH_BLOCK_RATIO) {
+        depthQ.push({ c: [(r.a[0] + r.b[0]) / 2, (r.a[1] + r.b[1]) / 2], r, sel });
+        return;
+      }
       const others = allSegs.filter((sg) => Math.hypot(sg[0][0] - r.a[0], sg[0][1] - r.a[1]) > 0.002
         || Math.hypot(sg[1][0] - r.b[0], sg[1][1] - r.b[1]) > 0.002);
-      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000) });
+      const d3 = (r.a3 && r.b3) ? { x: r.b3.x - r.a3.x, y: r.b3.y - r.a3.y, z: r.b3.z - r.a3.z } : null;
+      dimLine(sh, occ, r.a, r.b, { others, sel, text: fmtInt((r.L3 || r.L) * 1000), view, axis3: d3 });
     });
+    depthQ.forEach((q) => depthLeaderNote(sh, occ, q.c, q.r, q.sel, view));
   }
   // v140 — 접힘(깊이 방향) 치수 막대는 바툼 치수선·숫자 자리를 피해 이제 막대를 놓는다.
   o.collapseQ.forEach((q) => collapsedPipeDim(sh, occ, q.c, q.a3, q.b3, q.sel, { view: q.view }));
@@ -2906,6 +3124,17 @@ export function buildPid(state, opt) {
 //     열교환기(쉘 윤곽 + 지그재그 코일 + 양끝 관판), 탱크·사각탱크·헤더·제어반(표준 기호) + 짧은 태그(P-101·E-101…).
 //   · 노즐은 실제 배관 끝점(노즐 tip) 자리까지 배관 선으로 이어 심볼과 배관이 자연스럽게 붙는다.
 const PID_TAG_H = 0.082;
+
+/** v158 — P&ID 펌프 심볼 원 반지름(뮤즈 검토 4번 — 원호 다시 긋기에도 같은 값을 쓴다) */
+function pidPumpRadius(e, t) {
+  const w = Math.max(0.1, e.w || 0.4);
+  const pt = t === 'pump' ? pumpTypeOf(e) : t;
+  const clipR = (x) => Math.max(0.15, Math.min(x, 2.2));
+  if (pt === 'horizontal' || pt === 'side') return clipR(0.268 * (w / 1.15));
+  if (pt === 'vertical') return clipR(0.165 * (w / 0.44));
+  if (pt === 'vpump') return clipR(0.18 * (w / 0.42));
+  return clipR(0.165 * (w / 0.62));
+}
 
 /** P&ID 심볼 중심(3D) — 장비 몸통 가운데(평면에서는 모델 원점과 같다) */
 function pidMid3(e) {
@@ -3011,16 +3240,11 @@ function pidBodySym(sh, occ, e, sel, view, tag, usedFn, tagHook) {
   const w = Math.max(0.1, e.w || 0.4), d = Math.max(0.1, e.d || 0.4), h = Math.max(0.1, e.h || 0.4);
   const c = projectPoint(pidMid3(e), v);
   const basis = pidSymBasis(e, v);
-  const clip = (x) => Math.max(0.15, Math.min(x, 2.2));
 
   // ── 원심펌프류 (pump · vpump · mpump) ──────────────────────────────────
   if (t === 'pump' || t === 'vpump' || t === 'mpump') {
     const pt = t === 'pump' ? pumpTypeOf(e) : t;
-    let R;
-    if (pt === 'horizontal' || pt === 'side') R = clip(0.268 * (w / 1.15));
-    else if (pt === 'vertical') R = clip(0.165 * (w / 0.44));
-    else if (pt === 'vpump') R = clip(0.18 * (w / 0.42));
-    else R = clip(0.165 * (w / 0.62));
+    const R = pidPumpRadius(e, t);
     // 토출 방향 — out 노즐(없으면 위)
     let u = null;
     try {

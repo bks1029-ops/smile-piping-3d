@@ -5,12 +5,12 @@
 //  · 화면 테마(어두움)와 인쇄 테마(흰 종이)를 같은 그리기 코드로 그린다.
 //  · 카메라는 (중심 u·v, 배율 px/m) 뿐 — 확대해도 원근 왜곡이 없고 초점이 튀지 않는다.
 //  · 손가락: 한 손가락 = 그리기(또는 이동·선택), 두 손가락 = 확대·이동(항상).
-import { makePipe } from './store.js?v=157';
-import { parseCommand } from './cmd.js?v=157';
+import { makePipe } from './store.js?v=158';
+import { parseCommand } from './cmd.js?v=158';
 import {
   buildPlan, buildPid, refPrims, boundsOf, LAYERS, fmtInt, fmtSigned, pipeTag,
   PLAN_VIEWS, projectPoint, normView, isIsoView, textBox,
-} from './dxf.js?v=157';
+} from './dxf.js?v=158';
 
 const FONT = '"Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif';
 const ACCENT = '#ffb340';
@@ -55,6 +55,16 @@ const hyp = (dx, dy) => Math.hypot(dx, dy);
 //   · 인쇄·흰 배경 컷·썸네일(o.print · o.cam)에서는 예전처럼 모든 치수를 그린다.
 const DIM_SCALE_ON = 30;        // px/m — 이 배율 이상에서 일반 치수 등장
 const DIM_SPAN_MIN_PX = 58;     // 치수선 화면 길이(px) 하한 — 짧은 치수는 더 확대해야
+
+// ── v158 — 치수 글자 크기 표준화 (뮤즈 검토 1번 · 문서 2번) ─────────────────
+//  · 모바일 화면: fit 10.5px → 근접 13px. 줌 배율 Z(맞춤=1)로 완만하게
+//    `clamp(10.5 + 1.25·log2 Z, 10.0, 13.0)` — 단계 점프 없이 부드럽게 커지고 상한 고정.
+//  · A4 인쇄: 화면 줌과 무관하게 물리 mm 고정 — 기본 2.4mm, 하한 1.8mm(축글자·보조표기).
+//    (인쇄 캔버스 CSS px ↔ A4 인쇄 mm 환산은 capture() 의 mmPerPx 로 넘긴다.)
+const DIM_TEXT_H = 0.09;        // dxf.js T_DIM — 치수 숫자 기본 모델 높이(m)
+function screenDimPx(zoomZ) {
+  return clamp(10.5 + 1.25 * Math.log2(Math.max(1, zoomZ || 1)), 10.0, 13.0);
+}
 
 // ── 글자 상자(OBB) — 회전한 세로 글자까지 실제 모양대로 잰다 (v102) ──────────────
 /** 화면 좌표 글자 상자 — 정렬·회전을 반영한 네 꼭짓점의 OBB */
@@ -352,6 +362,13 @@ export class TwoD {
     const X = (u) => V.x0 + V.w / 2 + (u - cam.cx) * S;
     const Y = (v) => V.y0 + V.h / 2 + (v - cam.cy) * S;
     const PT = (q) => [X(q[0]), Y(q[1])];
+    // v158 — 글자 크기 기준: 화면은 줌 배율 Z(맞춤=1), A4 인쇄는 물리 mm 환산(mmPerPx)
+    let zoomZ = o.zoomZ;
+    if (zoomZ == null) {
+      const fs = o.ui ? this.fitScaleOf(sheet, V) : null;
+      zoomZ = fs ? S / fs : 1;
+    }
+    const textScale = { zoomZ, mmPerPx: o.print ? (o.printMm || 0) : 0, cam: !!o.cam };
 
     ctx.save();
     ctx.fillStyle = T.bg;
@@ -367,7 +384,7 @@ export class TwoD {
     const used = [];
     // v144 — 화면에서만 줌 연동 치수 표시(인쇄·컷·썸네일은 예전 그대로 전부 그린다)
     const zoomDim = !!o.ui && !o.print && !o.cam;
-    sheet.prims.forEach((p) => this.paintPrim(ctx, p, T, PT, S, used, !!o.print, lwMul, zoomDim));
+    sheet.prims.forEach((p) => this.paintPrim(ctx, p, T, PT, S, used, !!o.print, lwMul, zoomDim, textScale));
 
     // ── 화면 전용 표시(스냅·미리보기·기준선) ──
     if (o.ui) {
@@ -448,7 +465,7 @@ export class TwoD {
     ctx.restore();
   }
 
-  paintPrim(ctx, p, T, PT, S, used, print, lwMul, zoomDim) {
+  paintPrim(ctx, p, T, PT, S, used, print, lwMul, zoomDim, ts) {
     // v144 — 화면 줌 연동 치수: 멀리선 선택 배관(p.sel) 치수만, 확대할수록 긴 치수부터 나타난다.
     if (zoomDim && p.layer === LAYERS.DIM && !p.sel) {
       if (S < DIM_SCALE_ON) return;
@@ -515,10 +532,27 @@ export class TwoD {
       ctx.stroke();
     } else if (p.k === 't') {
       if (!p.s) return;
-      // v132: 현장 가독성 — 화면 8~12.5px, 인쇄 11~15px (예전 6.5px 바닥값은 인쇄에서 안 읽혔다)
-      const px = print
-        ? Math.max(11, Math.min(15, (p.h || 0.16) * S))
-        : Math.max(8, Math.min(12.5, (p.h || 0.16) * S));
+      // v158 — 치수 글자 크기 표준화 (뮤즈 검토 1번)
+      //  · 화면: fit 10.5px ~ 근접 13px (줌 배율 Z(맞춤=1) 로그 보간 · 상한 13px 고정)
+      //  · A4 인쇄(흰 종이): 물리 mm 기준 — 기본 2.4mm, 하한 1.8mm
+      //  · 컷·썸네일 캔버스: 예전 클램프 유지
+      const ts2 = ts || {};
+      const hT = p.h || 0.16;
+      const ratio = clamp(hT / DIM_TEXT_H, 0.7, 1.25);   // 치수 숫자(T_DIM) 기준 상대 크기
+      let px;
+      if (print) {
+        if (ts2.mmPerPx > 0) {
+          // 기본 2.4mm(비례) · 하한 1.8mm · 상한은 모델 글자 높이×배율(다단 축소 컷에서 도면 밖으로 넘치지 않게)
+          const targetPx = (2.4 * ratio) / ts2.mmPerPx;
+          const capPx = Math.max(hT * S, 0.5);
+          const floorPx = Math.min(1.8 / ts2.mmPerPx, capPx);
+          px = Math.min(Math.max(targetPx, floorPx), capPx);
+        } else px = Math.max(11, Math.min(15, hT * S));
+      } else if (ts2.cam) {
+        px = Math.max(8, Math.min(12.5, hT * S));
+      } else {
+        px = clamp(screenDimPx(ts2.zoomZ) * ratio, 9.0, 13.0);
+      }
       ctx.font = `${p.sel ? 700 : 500} ${px}px ${FONT}`;
       const wpx = ctx.measureText(p.s).width;
       const ang = ((p.rot || 0) * Math.PI) / 180;
@@ -1034,6 +1068,30 @@ export class TwoD {
     this.schedule();
   }
 
+  /** v158 — 맞춤(fit)이 놓는 배율 — 화면 글자 크기 줌 배율 Z = 현재 배율 / 맞춤 배율 의 기준 */
+  fitScaleOf(sheet, V) {
+    try {
+      if (!sheet || !sheet.items || !sheet.items.length) return null;
+      const b = this.sheetBounds(sheet);
+      const bw = Math.max(0.5, b.max[0] - b.min[0]);
+      const bh = Math.max(0.5, b.max[1] - b.min[1]);
+      const pad = clamp(Math.min(V.w, V.h) * 0.085, 12, 34);
+      let sc = Math.min((V.w - pad * 2) / bw, (V.h - pad * 2) / bh);
+      if (!Number.isFinite(sc) || sc <= 0) return null;
+      return clamp(sc, 6, 400);
+    } catch (e) { return null; }
+  }
+
+  /** v158 — A4 인쇄 상자(mm) — 방향·한 장 컷 수에 따른 그림 상자 크기(여백 12·13mm · .ps-img padding) */
+  printBoxMm() {
+    const a = this.app || {};
+    const portrait = a.ppOrient === 'portrait';
+    const per = [1, 2, 4].includes(Number(a.ppPerPage)) ? Number(a.ppPerPage) : 1;
+    if (per === 1) return portrait ? { w: 181, h: 245 } : { w: 268, h: 155 };
+    if (per === 2) return portrait ? { w: 181, h: 125 } : { w: 131, h: 155 };
+    return portrait ? { w: 87, h: 116 } : { w: 131, h: 73 };
+  }
+
   fit() {
     const { w, h } = this.size();
     // 아직 화면에 나오지 않아 크기를 잴 수 없으면 다음 프레임으로 미룬다.
@@ -1239,6 +1297,9 @@ export class TwoD {
       print: white,
       cam,
       usable,
+      // v158 — 흰 종이 인쇄는 A4 물리 mm 기준으로 글자 크기를 고정한다
+      printMm: white ? Math.min(this.printBoxMm().w / (cvW / sc), this.printBoxMm().h / (cvH / sc)) : 0,
+      zoomZ: 1,
     });
     if (white) this.paintSheetFrame(ctx, w, h, THEME.paper, { ...opt, cam });
     return { url: cv.toDataURL('image/png'), w: cv.width, h: cv.height, white };
